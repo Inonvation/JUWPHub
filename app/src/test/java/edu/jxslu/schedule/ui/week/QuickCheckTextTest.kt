@@ -77,7 +77,26 @@ class QuickCheckTextTest {
 
         assertEquals(NoticeTone.Warning, feedback.tone)
         assertTrue(feedback.hasChanges)
-        assertEquals("已检查：发现 2 处调课差异；考试无变动", feedback.text)
+        // 差异已由 check 直接并进课表（2026-12-11），文案必须说「已合并」
+        assertEquals("已检查：已自动合并 2 处调课差异；考试无变动", feedback.text)
+    }
+
+    @Test
+    fun `冲突没并进去要单独报待确认`() {
+        // 全部差异都与本机修改冲突：一条都没落库，只说「已合并」会骗人
+        val feedback = quickCheckFeedback(
+            ScheduleSync.CheckResult.Ok(
+                term = "2026-2027-1",
+                changes = emptyList(),
+                repeated = false,
+                leftover = 2,
+            ),
+            examUpdated(),
+        )
+
+        assertEquals(NoticeTone.Warning, feedback.tone)
+        assertTrue(feedback.hasChanges)
+        assertEquals("已检查：2 处调课差异与你改过的课冲突，待确认；考试无变动", feedback.text)
     }
 
     @Test

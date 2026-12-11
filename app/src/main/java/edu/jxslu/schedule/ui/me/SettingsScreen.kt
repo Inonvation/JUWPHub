@@ -176,8 +176,8 @@ fun SettingsScreen(
                     onClick = { onOpen(SubpageScreen.SCHEDULE_CHANGES) },
                 )
                 SettingItem(
-                    title = "AI 调课",
-                    subtitle = "适合国庆等大规模调课，需自备 API Key",
+                    title = "智能调课",
+                    subtitle = "粘贴通知文字本地识别 · 也可用 AI 读截图",
                     icon = HugeIcons.AiBrain01,
                     onClick = { onOpen(SubpageScreen.AI_SCHEDULE) },
                 )

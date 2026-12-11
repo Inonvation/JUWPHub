@@ -26,16 +26,18 @@ import edu.jxslu.schedule.subpageLaunchIntent
  *
  * 编排搭 [ScoreAlertReminder] 的周期任务（第四路，间隔共用 `alert_interval_hours`，
  * 不为新链单开 WorkManager 任务——2026-09-24 下线的旧版带着后台自动登录的成本，
- * 这一版只在既有核对醒来时顺带查一次）。闸门在 [ScheduleSync.check]（开关 + 间隔 +
- * 成功才落时刻），本类只管「拿到差异后发通知、点通知去哪」。
+ * 这一版只在既有核对醒来时顺带查一次）。闸门与**写库**都在 [ScheduleSync.check]
+ * （开关 + 间隔 + 成功才落时刻；2026-12-11 起差异自动并进课表），本类只管
+ * 「拿到结果后发通知、点通知去哪」。
  *
  * 三条口径（改之前先读）：
- * 1. **首跑 / 换学期 / 重复差异不通知**：`ScheduleSync.check` 返回的 changes 已经
- *    滤掉这些情形（空列表），这里只按非空差异发；
- * 2. **绝不写库**：点通知落处置页（`SubpageScreen.SCHEDULE_CHANGES`），差异列表、
- *    勾选合并、忽略都在那里由用户逐条决定——后台静默改课表是红线；
+ * 1. **首跑 / 换学期 / 重复差异不通知**：`ScheduleSync.check` 返回的 changes 与 leftover
+ *    已经滤掉这些情形，两者都空才静默；
+ * 2. **通知描述的是已经发生的事**：差异已由 `ScheduleSync.check` 并进课表，正文用
+ *    「已自动更新」；与本机修改冲突、没能并入的那几处才写成「待确认」，点通知落
+ *    处置页（`SubpageScreen.SCHEDULE_CHANGES`）逐条处理；
  * 3. **通知与 pending 缓存同生**：发通知的前提就是 `check` 写了新的待处置缓存，
- *    合并/忽略后缓存清空，同一次差异不会再发第二条。
+ *    处置页合并/忽略后缓存清空，同一次差异不会再发第二条。
  */
 object ScheduleAlertReminder {
 
@@ -77,10 +79,23 @@ object ScheduleAlertReminder {
     suspend fun check(context: Context) {
         when (val result = Graph.scheduleSync(context).check()) {
             is ScheduleSync.CheckResult.Ok -> {
-                if (result.repeated || result.changes.isEmpty()) return
+                if (result.repeated) return
+                if (result.changes.isEmpty() && result.leftover == 0) return
                 // 展示单位是「一次调课」：单周调课在教务课表里是两行，按组计数
                 // 才是用户看到的条数（与处置页、收件箱同一口径）
-                val groups = ScheduleDiff.group(result.changes)
+                val applied = ScheduleDiff.group(result.changes)
+                val title = when {
+                    applied.isEmpty() -> "有 ${result.leftover} 处课程变动待确认"
+                    applied.size == 1 -> "课表已自动更新 1 处"
+                    else -> "课表已自动更新 ${applied.size} 处"
+                }
+                val text = buildString {
+                    if (applied.isNotEmpty()) append(changesText(applied))
+                    if (result.leftover > 0) {
+                        if (applied.isNotEmpty()) append('\n')
+                        append("另有 ${result.leftover} 处与你改过的课冲突，未自动合并，需在「变动检测」里确认")
+                    }
+                }
                 // 免扰时段（DESIGN §3.7）：调课差异是事实型通知（eventAt=null），
                 // 拦下入队待时段结束后补发。入箱在 ScheduleSync 内已完成
                 val held = QuietHoursGate.intercept(
@@ -90,9 +105,8 @@ object ScheduleAlertReminder {
                         notificationId = NOTIFICATION_ID,
                         channelId = CHANNEL_ID,
                         category = NotificationCompat.CATEGORY_REMINDER,
-                        title = if (groups.size == 1) "课程安排有变动"
-                        else "有 ${groups.size} 处课程变动",
-                        text = changesText(groups),
+                        title = title,
+                        text = text,
                         enqueuedAt = System.currentTimeMillis(),
                         launch = PendingLaunch(
                             kind = PendingLaunch.Kind.SUBPAGE,
@@ -102,7 +116,7 @@ object ScheduleAlertReminder {
                         ),
                     ),
                 )
-                if (!held) post(context, groups)
+                if (!held) post(context, title, text)
             }
             else -> Unit // Skipped / Failed 一律静默，失败闸门不落时刻
         }
@@ -152,13 +166,12 @@ object ScheduleAlertReminder {
     private fun slotText(course: Course): String =
         AiSchedulePrompt.weekdayLabel(course.day) + AiSchedulePrompt.sectionLabel(course)
 
-    /** 通知：正文列「调课/调整/新增/删除：课程 摘要」，超出 [MAX_LINES] 折叠。点击落处置页。 */
-    private fun post(context: Context, groups: List<ScheduleDiff.ChangeGroup>) {
-        val text = changesText(groups)
+    /** 通知：标题说结论（已自动更新 / 待确认），正文列「调课/调整/新增/删除：课程 摘要」。 */
+    private fun post(context: Context, title: String, text: String) {
         ensureChannel(context)
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_bell)
-            .setContentTitle(if (groups.size == 1) "课程安排有变动" else "有 ${groups.size} 处课程变动")
+            .setContentTitle(title)
             .setContentText(text.lines().firstOrNull().orEmpty())
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setCategory(NotificationCompat.CATEGORY_REMINDER)

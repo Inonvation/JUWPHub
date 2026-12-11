@@ -24,7 +24,7 @@
 ## 收件箱是旁路，不反向打断业务链
 
 - 投递只发生在各业务链「数据已到手并完成对比」的结果点上（`ExamSync` 落快照后 /
-  `ScoreSync` 写库后 / `ScheduleSync.check` 落待处置缓存处 / `SelectionAlertReminder`
+  `ScoreSync` 写库后 / `ScheduleSync.check` 自动合并后 / `SelectionAlertReminder`
   发通知成功处 / `BalanceAlertReminder` 判定处 / `DormRepairSync` 对比出
   「上次未结束 → 这次结束」处 / `ScheduleTermImport` 归档完成与新学期已出处）。
   **收件箱链路自己不发任何网络请求**；
@@ -64,6 +64,8 @@
   `post(..., silent = true)`——插入即已读、静默重投（`refreshSilent`）保持已读，**不产生未读红点**；
   它们是可回查的流水，不是待办（红点只属于待办类）。**今日卡标题「今日 N 条」数今天全部消息**
   （2026-10-21 二次修正：只数待办类会出现「今日 1 条」却铺着 5 行的矛盾，数字必须和列表对得上）。
+  **课表变动（`SCHEDULE_CHANGE`）自 2026-12-11 起也走静默**：差异已由检测链自动并进课表，
+  它不再是「等你处理」的待办；消息保留、正文写已合并几处，只有冲突组才需要去处置页。
   落点：快趣 → `KVCX`（本机骑行记录），胖乖 → `WATER`，趣智 → `QZXY`，
   U净 → `UJING_HISTORY`（历史账单），一卡通两笔与电费 → `CAMPUS_STATEMENT` / `POWER_BILL`。
   挂点：充值在 `CampusCardViewModel.markArrived`（三路到账判定收口，键 = `startedAt`）；

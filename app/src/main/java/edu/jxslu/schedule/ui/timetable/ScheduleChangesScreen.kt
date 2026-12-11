@@ -44,6 +44,7 @@ import edu.jxslu.schedule.data.repo.ScheduleSync
 import edu.jxslu.schedule.domain.Course
 import edu.jxslu.schedule.domain.InboxKind
 import edu.jxslu.schedule.domain.ScheduleAlertDefaults
+import edu.jxslu.schedule.domain.ScheduleChangeRow
 import edu.jxslu.schedule.domain.ScheduleDiff
 import edu.jxslu.schedule.domain.SchedulePendingChanges
 import edu.jxslu.schedule.domain.scheduleApplySummary
@@ -60,27 +61,25 @@ import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.History
 
 /**
- * 调课处置页（DESIGN §4.17，2026-10-04 重立）：教务课表与基线比对出的差异在这里
- * 按组处置（2026-10-21：单周调课的两行合成一张「调课」卡，组内仍逐条落库）——
- * 勾选合并入当前课表，或忽略本轮。
+ * 变动检测页（DESIGN §4.17，2026-10-04 重立；2026-12-11 改为自动合并）：
+ * 教务课表与基线比对出的差异**已由 `ScheduleSync.check` 直接并进课表**，这里只处理
+ * 自动并不了的那部分——与本机修改冲突（`ScheduleDiff.isConflicted`）的组，按组勾选
+ * 合并或忽略。开关、检查间隔与「调课记录」入口也收在本页。
  *
  * 数据源是检查链落的「待处置缓存」（`SchedulePendingChanges`）：进页不重新抓教务，
- * 看到的就是通知里那份差异；顶栏「重新检查」才 force 再查一次（结果更新缓存）。
+ * 看到的就是本轮没并进去的差异；顶栏「重新检查」才 force 再查一次（结果更新缓存）。
  *
  * 状态机：
  * - 合并所选：`ScheduleRepository.applyScheduleChanges` 事务内逐条应用（用户改过的
  *   条目指纹对不上就跳过，不硬套）→ 基线推进为应用后的实际课表 → 本次完整差异记
- *   「已阅」→ 清缓存。没勾的差异下次检查仍会如实报出。
+ *   「已阅」→ 清缓存。
  * - 忽略：写已阅指纹 → 清缓存。基线不动，同一次差异不再重复提醒；教务再出新差异
  *   指纹才会变。
- * - 冲突条目（`ScheduleDiff.isConflicted`：REMOVED/MODIFIED 与你修改过的课相关；
- *   ADDED 是「已有同一节课」，合并会跳过）默认不勾，采纳与否由用户逐条决定——
- *   REMOVED/MODIFIED 应用会覆盖你自己的修改。
  *
  * 每次**真正落库**的合并向 `AiApplyHistoryStore` 记一条留痕（2026-11-03）：顶栏历史图标
- * 进「调课记录」页，与 AI 调课的应用记录同列、按来源标注。这类记录**不可撤销**——
- * 合并推进了检测基线，只反向撤课表而不退基线会让 App 以为已与教务一致、差异从此
- * 不再提醒（取舍见 store 类注释）。
+ * 进「调课记录」页，与 AI 调课的应用记录同列、按来源标注，点开能看本次的变动卡片
+ * （2026-12-11）。这类记录**不可撤销**——合并推进了检测基线，只反向撤课表而不退基线
+ * 会让 App 以为已与教务一致、差异从此不再提醒（取舍见 store 类注释）。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -109,7 +108,7 @@ fun ScheduleChangesScreen(
     // 不能用「当前课表」近似。唯一挡的是「那张表已被用户删除」。
     val timetables by repo.timetables.collectAsStateWithLifecycle(initialValue = emptyList())
     val currentTimetableId by repo.currentTimetableId.collectAsStateWithLifecycle(initialValue = 0L)
-    val alertOn by prefs.scheduleAlertEnabled.collectAsStateWithLifecycle(initialValue = false)
+    val alertOn by prefs.scheduleAlertEnabled.collectAsStateWithLifecycle(initialValue = true)
     val targetTimetableId = pending?.timetableId ?: currentTimetableId
     val targetExists = pending == null || timetables.any { it.id == targetTimetableId }
     val targetCoursesFlow = remember(targetTimetableId) { repo.observeCoursesFor(targetTimetableId) }
@@ -163,9 +162,12 @@ fun ScheduleChangesScreen(
             val result = runCatching { Graph.scheduleSync(context).check(force = true) }
             busy = false
             val message = when (val r = result.getOrNull()) {
-                is ScheduleSync.CheckResult.Ok ->
-                    if (r.changes.isEmpty()) "已检查：暂无新的课程变动"
-                    else "发现 ${ScheduleDiff.group(r.changes).size} 处课表变动"
+                is ScheduleSync.CheckResult.Ok -> when {
+                    r.changes.isNotEmpty() -> "已自动合并 ${ScheduleDiff.group(r.changes).size} 处课表变动" +
+                        if (r.leftover > 0) "，另有 ${r.leftover} 处待确认" else ""
+                    r.leftover > 0 -> "${r.leftover} 处变动与你改过的课冲突，待确认"
+                    else -> "已检查：暂无新的课程变动"
+                }
                 is ScheduleSync.CheckResult.Failed -> r.reason
                 else -> "检查被跳过（提醒开关未开启或间隔未到）"
             }
@@ -202,8 +204,9 @@ fun ScheduleChangesScreen(
             }
             val skippedGroups = acceptedGroups - appliedGroups
             // 留痕（DESIGN §4.17 / §4.39）：真正落库才记一条，零落库的一轮不留痕
-            // （与 AI 调课「零落库不算应用」同口径）。只存摘要与计数、不存反向存档行——
-            // 这条链不可撤销，理由见 AiApplyHistoryStore 类注释
+            // （与 AI 调课「零落库不算应用」同口径）。不存反向存档行——这条链不可撤销，
+            // 理由见 AiApplyHistoryStore 类注释；但存差异明细（2026-12-11），
+            // 「调课记录」点开能看这次并了什么
             if (report.applied > 0) {
                 // 留痕的「处」= **有落库的组**，不是「整组全部生效」：一组里一行被指纹挡掉
                 // （用户只改过两行里的一行）时，这处变动客观上已经改了一半，记成 0 处是假账；
@@ -220,6 +223,9 @@ fun ScheduleChangesScreen(
                         skipped = skippedGroups,
                         timetableId = snapshot.timetableId,
                         summary = scheduleApplySummary(report.entries, 0),
+                        changes = changes.filterIndexed { index, _ ->
+                            index in accepted && index in report.appliedIndexes
+                        }.map { ScheduleChangeRow.of(it) },
                     ),
                 )
             }
@@ -308,7 +314,8 @@ fun ScheduleChangesScreen(
                         )
                         Spacer(Modifier.padding(top = 6.dp))
                         Text(
-                            "开启变动检测后，每次核对会与教务最新课表比对，发现差异会在这里列出",
+                            "开启变动检测后，每次核对会与教务最新课表比对，差异自动并入课表；" +
+                                "改动明细在「调课记录」里",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
                         )
@@ -446,9 +453,9 @@ private fun AlertSwitchRow(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("课表变动提醒", style = MaterialTheme.typography.titleSmall)
+                Text("课表变动检测", style = MaterialTheme.typography.titleSmall)
                 Text(
-                    "开启后按下方间隔自动与教务比对，发现差异发通知",
+                    "开启后按下方间隔自动与教务比对，差异直接并入课表",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                 )

@@ -356,6 +356,7 @@ object Graph {
                 repo = repository(context),
                 prefs = displayPrefs(context),
                 inbox = inboxRepository(context),
+                history = aiApplyHistoryStore(context),
             ).also { scheduleSync = it }
         }
 

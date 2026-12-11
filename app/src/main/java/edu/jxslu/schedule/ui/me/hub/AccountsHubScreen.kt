@@ -365,8 +365,8 @@ fun AccountsHubScreen(
                     subtitle = "不用也不影响其他功能",
                 ) {
                     AccountRow(
-                        title = "AI 调课",
-                        subtitle = "自带 API Key · 可选功能",
+                        title = "智能调课",
+                        subtitle = "文字识别免配置 · AI 分析需 Key",
                         icon = HugeIcons.AiBrain01,
                         state = if (aiKey.isNullOrBlank()) LoginState.NotLoggedIn else LoginState.LoggedIn,
                         labels = StatusLabels(loggedIn = "已配置", login = "去配置"),

@@ -80,11 +80,12 @@ import me.rerere.hugeicons.stroke.Undo02
  * （摘要行保留「撤销」直达）；撤销不进底栏——它跟着回执行走。
  */
 
-/** AI 页的明细措辞：这些改动是模型给的建议，不是教务的口径。 */
-internal val AiDetailLabels = ChangeDetailLabels(
-    added = "建议新增",
-    removed = "建议删除",
-)
+/** AI 页的明细措辞：这些改动是「建议」，不是教务的口径。本地识别同样只是建议（2026-12-11）。 */
+internal fun aiDetailLabels(engine: AiEngine) = if (engine == AiEngine.LOCAL) {
+    ChangeDetailLabels(added = "识别新增", removed = "识别删除")
+} else {
+    ChangeDetailLabels(added = "建议新增", removed = "建议删除")
+}
 
 /** 思考过程展开后的高度上限——它一直长，不设限会把下面的结果顶出屏幕。 */
 private val REASONING_MAX_HEIGHT = 132.dp
@@ -248,7 +249,7 @@ private fun collapseSub(work: AiWorkState): String = buildString {
         if (parts.isNotEmpty()) append(" · ").append(parts.joinToString(" · "))
         append(" · 点开查看明细")
     } else {
-        append("点开查看模型回复")
+        append(if (work.resultEngine == AiEngine.LOCAL) "点开查看识别说明" else "点开查看模型回复")
     }
     append(" · ").append(work.receipt?.at ?: work.analyzedAt)
 }
@@ -272,7 +273,11 @@ private fun ProposalHeader(work: AiWorkState, onToggleCollapsed: () -> Unit) {
             if (work.isEmptyResult) "正在分析…" else "已整理 ${work.totalCount} 处改动 · 分析中"
 
         else -> work.headline.ifBlank {
-            if (work.isEmptyResult) "模型认为没有需要改动的课程" else "已整理 ${work.totalCount} 处改动"
+            if (work.isEmptyResult) {
+                if (work.resultEngine == AiEngine.LOCAL) "没识别出需要改动的课程" else "模型认为没有需要改动的课程"
+            } else {
+                "已整理 ${work.totalCount} 处改动"
+            }
         }
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -375,7 +380,7 @@ private fun ProposalBody(
             Spacer(Modifier.height(6.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "模型没有给出可应用的改动。",
+                    if (work.resultEngine == AiEngine.LOCAL) "没识别出可应用的改动。" else "模型没有给出可应用的改动。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                     modifier = Modifier.weight(1f),
@@ -521,7 +526,7 @@ private fun DetailGroups(
                     checked = index in work.effectiveSelection,
                     onCheckedChange = { onToggleChange(index, it) },
                     note = work.result?.reasons?.getOrNull(index)?.takeIf { it.isNotBlank() },
-                    labels = AiDetailLabels,
+                    labels = aiDetailLabels(work.resultEngine),
                     onRowToggle = { onToggleChange(index, index !in work.effectiveSelection) },
                 )
             }

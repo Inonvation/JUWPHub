@@ -38,9 +38,9 @@ internal fun quickCheckFeedback(
     firstTerm: String? = null,
 ): QuickCheckFeedback {
     // 计数单位是「一次调课」而不是行级差异（与处置页 / 通知 / hub 入口行同口径）
-    val groups = (schedule as? ScheduleSync.CheckResult.Ok)
-        ?.let { ScheduleDiff.group(it.changes).size }
-        ?: 0
+    val ok = schedule as? ScheduleSync.CheckResult.Ok
+    val groups = ok?.let { ScheduleDiff.group(it.changes).size } ?: 0
+    val leftover = ok?.leftover ?: 0
     val failed = schedule is ScheduleSync.CheckResult.Failed || exam is ExamSync.Result.Failed
     val examChanged = (exam as? ExamSync.Result.Updated)?.changes?.isNotEmpty() == true
     val newTerm = (probe as? ScheduleTermImport.ProbeResult.Found)?.let {
@@ -50,8 +50,16 @@ internal fun quickCheckFeedback(
 
     val parts = buildList {
         when (schedule) {
-            is ScheduleSync.CheckResult.Ok ->
-                add(if (groups > 0) "发现 $groups 处调课差异" else "课表无变动")
+            // 差异已由 check 直接并进课表（2026-12-11），文案必须说「已合并」；
+            // 冲突组没并进去，单独报「待确认」，别让人以为全改完了
+            is ScheduleSync.CheckResult.Ok -> add(
+                when {
+                    groups > 0 -> "已自动合并 $groups 处调课差异" +
+                        if (leftover > 0) "（另有 $leftover 处待确认）" else ""
+                    leftover > 0 -> "$leftover 处调课差异与你改过的课冲突，待确认"
+                    else -> "课表无变动"
+                },
+            )
             is ScheduleSync.CheckResult.Failed -> add("课表检测失败（${schedule.reason}）")
             ScheduleSync.CheckResult.Skipped -> add("课表未比对（没有带学期号的课表，先从教务导入一次）")
         }
@@ -77,9 +85,9 @@ internal fun quickCheckFeedback(
             parts.joinToString("；"),
         tone = when {
             failed -> NoticeTone.Error
-            groups > 0 || examChanged -> NoticeTone.Warning
+            groups > 0 || leftover > 0 || examChanged -> NoticeTone.Warning
             else -> NoticeTone.Info
         },
-        hasChanges = groups > 0,
+        hasChanges = groups > 0 || leftover > 0,
     )
 }

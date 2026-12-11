@@ -55,9 +55,16 @@ internal fun AiNoticeCard(
     onRemoveImage: (String) -> Unit,
     onOpenImage: (String) -> Unit,
     onClear: () -> Unit,
+    /** 本地文字识别只吃文字（2026-12-11）：截图入口只在 AI 模式出现。 */
+    allowImages: Boolean = true,
 ) {
     val analyzing = work.phase == AiPhase.ANALYZING
-    val dirty = noticeDirty(work, draft, attachments)
+    // 只比「上一次分析真正吃过的东西」：本地识别不吃截图，挂着图也不该显示「内容有改动」
+    val dirty = noticeDirty(
+        work,
+        draft,
+        if (work.resultEngine == AiEngine.AI) attachments else emptyList(),
+    )
     val onSurface = MaterialTheme.colorScheme.onSurface
     val status: Pair<String, Color>? = when {
         analyzing -> "分析中" to onSurface.copy(alpha = 0.45f)
@@ -90,7 +97,7 @@ internal fun AiNoticeCard(
                 .heightIn(min = 68.dp, max = 180.dp),
             placeholder = {
                 Text(
-                    "粘贴调课通知的文字，或加一张截图",
+                    if (allowImages) "粘贴调课通知的文字，或加一张截图" else "粘贴调课通知的文字",
                     style = MaterialTheme.typography.bodySmall,
                     color = onSurface.copy(alpha = 0.45f),
                 )
@@ -118,25 +125,27 @@ internal fun AiNoticeCard(
             Spacer(Modifier.height(6.dp))
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(
-                onClick = onPickImages,
-                enabled = !analyzing,
-                modifier = Modifier.heightIn(min = 44.dp),
-                contentPadding = PaddingValues(horizontal = 10.dp),
-            ) {
-                Icon(HugeIcons.ImageAdd01, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("添加截图", style = MaterialTheme.typography.labelLarge, maxLines = 1)
-            }
-            TextButton(
-                onClick = onPasteImage,
-                enabled = !analyzing,
-                modifier = Modifier.heightIn(min = 44.dp),
-                contentPadding = PaddingValues(horizontal = 10.dp),
-            ) {
-                Icon(HugeIcons.ClipboardPaste, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("粘贴图片", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            if (allowImages) {
+                TextButton(
+                    onClick = onPickImages,
+                    enabled = !analyzing,
+                    modifier = Modifier.heightIn(min = 44.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp),
+                ) {
+                    Icon(HugeIcons.ImageAdd01, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("添加截图", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                }
+                TextButton(
+                    onClick = onPasteImage,
+                    enabled = !analyzing,
+                    modifier = Modifier.heightIn(min = 44.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp),
+                ) {
+                    Icon(HugeIcons.ClipboardPaste, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("粘贴图片", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                }
             }
             Spacer(Modifier.weight(1f))
             TextButton(
@@ -149,7 +158,13 @@ internal fun AiNoticeCard(
             }
         }
         Text(
-            "点「分析」前不发送任何内容 · 教师名默认已脱敏",
+            if (allowImages) {
+                "点「分析」前不发送任何内容 · 教师名默认已脱敏"
+            } else if (attachments.isNotEmpty()) {
+                "本地识别只处理文字，${attachments.size} 张截图切到「AI 分析」才会发送"
+            } else {
+                "本地识别 · 文字不离开手机，也不需要 API Key"
+            },
             style = MaterialTheme.typography.labelSmall,
             color = onSurface.copy(alpha = 0.45f),
         )

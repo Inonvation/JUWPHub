@@ -101,7 +101,7 @@ fun AiSettingsScreen(onBack: () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("AI 调课服务") },
+                title = { Text("智能调课 · AI 服务") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
@@ -137,7 +137,7 @@ fun AiSettingsScreen(onBack: () -> Unit) {
                 )
                 SettingSwitchRow(
                     title = "支持图片识别",
-                    subtitle = "开启后可以在 AI 调课里发通知截图",
+                    subtitle = "开启后可以在「AI 分析」里发通知截图",
                     checked = supportsImage,
                     onCheckedChange = viewModel::setSupportsImage,
                     icon = HugeIcons.Image01,

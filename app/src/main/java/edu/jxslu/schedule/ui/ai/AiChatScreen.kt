@@ -34,6 +34,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -81,9 +84,10 @@ import me.rerere.hugeicons.stroke.LockPassword
 import me.rerere.hugeicons.stroke.Settings02
 
 /**
- * AI 调课 · 单页工作单（DESIGN §3.25 v2，2026-10-07 重构；技术见 §4.39 / §4.40）。
+ * 智能调课 · 单页工作单（DESIGN §3.25 v2，2026-10-07 重构；技术见 §4.39 / §4.40）。
  *
- * 结构（上→下，水平 16dp、卡间距 10dp，与「调课检测」页同构）：
+ * 顶部引擎切换（2026-12-11）：「文字识别」（本地 `NoticeParser`，不联网、不需要 Key）
+ * 与「AI 分析」（`AiScheduleClient`，可看截图）。两者产物同型，下面的结构完全共用：
  * ① 通知输入卡（[AiNoticeCard]：文字 + 截图，状态词在卡头）；
  * ② 上次应用条（回执跨轮保留，撤销直达）；
  * ③ 结果区（[AiProposalCard] / [AiFailCard]）；
@@ -170,7 +174,9 @@ fun AiChatScreen(
         }
     }
 
-    val hasInput = draft.isNotBlank() || attachments.isNotEmpty()
+    // 本地识别只吃文字：只挂了截图时「识别」按钮不该亮（否则点了才被告知要切 AI）
+    val hasInput = draft.isNotBlank() ||
+        (attachments.isNotEmpty() && work.engine == AiEngine.AI)
     val barSpec = aiBarSpec(work, hasInput)
     // 「上次应用」条：回执跨轮保留；本轮自己的回执由提案卡内的回执行展示
     val receiptStrip = work.receipt?.takeIf { !it.undone && work.phase != AiPhase.APPLIED }
@@ -182,7 +188,7 @@ fun AiChatScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("AI 调课", style = MaterialTheme.typography.titleMedium) },
+                title = { Text("智能调课", style = MaterialTheme.typography.titleMedium) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
@@ -218,11 +224,18 @@ fun AiChatScreen(
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                EngineSwitch(
+                    engine = work.engine,
+                    enabled = work.phase != AiPhase.ANALYZING && work.phase != AiPhase.APPLYING,
+                    onSelect = viewModel::setEngine,
+                )
+
                 AiNoticeCard(
                     work = work,
                     draft = draft,
                     attachments = attachments,
                     onDraftChange = viewModel::setDraft,
+                    allowImages = work.engine == AiEngine.AI,
                     onPickImages = {
                         imagePicker.launch(
                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
@@ -245,8 +258,9 @@ fun AiChatScreen(
                     onClear = viewModel::clearInputs,
                 )
 
-                // 未配 Key 时先给引导（不拦截发送，失败路径照常给「去配置」）
-                if (!hasApiKey && work.phase == AiPhase.IDLE) {
+                // 未配 Key 时先给引导（不拦截发送，失败路径照常给「去配置」）。
+                // 只在 AI 模式显示：本地文字识别不需要任何配置。
+                if (!hasApiKey && work.phase == AiPhase.IDLE && work.engine == AiEngine.AI) {
                     ConfigureGuideRow(onOpenSettings)
                 }
 
@@ -351,9 +365,10 @@ fun AiChatScreen(
     if (privacyPrompt) {
         AppConfirmDialog(
             title = "使用前确认",
-            message = "使用「AI 调课」时，当前课表的课程名 / 时间 / 周次 / 地点、" +
+            message = "使用「AI 分析」时，当前课表的课程名 / 时间 / 周次 / 地点、" +
                 "你粘贴的通知与图片会发送到「配置」里填写的服务。" +
-                "不会发送学号、姓名或其它学期的数据；教师名可在配置里脱敏。此确认只出现一次。",
+                "不会发送学号、姓名或其它学期的数据；教师名可在配置里脱敏。此确认只出现一次。" +
+                "（「文字识别」在本机完成，不发送任何内容。）",
             confirmLabel = "同意并分析",
             onConfirm = viewModel::confirmPrivacyAndAnalyze,
             onDismiss = viewModel::dismissPrivacyPrompt,
@@ -474,12 +489,53 @@ private fun AiBottomBar(
     }
 }
 
-private fun barLabel(action: AiBarAction, work: AiWorkState): String = when (action) {
-    AiBarAction.ANALYZE -> "分析"
-    AiBarAction.STOP -> "停止"
-    AiBarAction.RETRY -> "重试"
-    AiBarAction.REANALYZE -> "重新分析"
-    AiBarAction.APPLY -> "应用所选（${work.selectedCount}）"
-    AiBarAction.APPLYING -> "应用中…"
-    AiBarAction.NEW_NOTICE -> "分析新通知"
+private fun barLabel(action: AiBarAction, work: AiWorkState): String {
+    val local = work.engine == AiEngine.LOCAL
+    return when (action) {
+        AiBarAction.ANALYZE -> if (local) "识别" else "分析"
+        AiBarAction.STOP -> "停止"
+        AiBarAction.RETRY -> "重试"
+        AiBarAction.REANALYZE -> if (local) "重新识别" else "重新分析"
+        AiBarAction.APPLY -> "应用所选（${work.selectedCount}）"
+        AiBarAction.APPLYING -> "应用中…"
+        AiBarAction.NEW_NOTICE -> if (local) "识别新通知" else "分析新通知"
+    }
+}
+
+/**
+ * 识别引擎切换（2026-12-11）：文字识别（本地，无需 Key）/ AI 分析（可看截图，需配置）。
+ *
+ * 两种引擎的产物同型（`AiScheduleTool.Result`），切换只换「谁来读通知」，
+ * 勾选 / 应用 / 撤销 / 留痕完全共用。
+ */
+@Composable
+private fun EngineSwitch(
+    engine: AiEngine,
+    enabled: Boolean,
+    onSelect: (AiEngine) -> Unit,
+) {
+    val options = AiEngine.entries
+    Column {
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            options.forEachIndexed { index, option ->
+                SegmentedButton(
+                    selected = engine == option,
+                    onClick = { onSelect(option) },
+                    enabled = enabled,
+                    shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size),
+                ) {
+                    Text(option.label, maxLines = 1)
+                }
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            when (engine) {
+                AiEngine.LOCAL -> "本地识别：不联网、不需要 API Key，只认粘贴的文字"
+                AiEngine.AI -> "AI 分析：能看截图，需要先在「配置」里填服务与 Key"
+            },
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
+        )
+    }
 }

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -17,11 +18,13 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -39,11 +42,13 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import edu.jxslu.schedule.Graph
 import edu.jxslu.schedule.data.repo.AiApplyHistoryStore
 import edu.jxslu.schedule.data.repo.AiApplyRecord
+import edu.jxslu.schedule.domain.ScheduleDiff
 import edu.jxslu.schedule.ui.common.AppCard
 import edu.jxslu.schedule.ui.common.AppConfirmDialog
 import edu.jxslu.schedule.ui.common.AppNoticeVisuals
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
 import edu.jxslu.schedule.ui.common.NoticeTone
+import edu.jxslu.schedule.ui.common.ScheduleChangeGroupCard
 import edu.jxslu.schedule.ui.common.rememberAppHaptics
 import edu.jxslu.schedule.ui.common.showNotice
 import java.time.Instant
@@ -52,9 +57,12 @@ import java.time.format.DateTimeFormatter
 
 /**
  * 「调课记录」页（DESIGN §3.25 / §4.39 / §4.17，2026-10-07）：课表改动的本机留痕，
- * 两个写入口同列——AI 调课（跨会话可撤销，栈式：只能撤最近一条未撤销，见
- * [AiHistoryViewModel]）与调课检测的「合并所选」（**只留痕、不可撤销**，见
- * `AiApplyHistoryStore` 类注释）。入口：AI 调课页顶栏历史图标、调课检测页顶栏历史图标。
+ * 两个写入口同列——智能调课（跨会话可撤销，栈式：只能撤最近一条未撤销，见
+ * [AiHistoryViewModel]）与教务变动检测的自动合并（**只留痕、不可撤销**，见
+ * `AiApplyHistoryStore` 类注释）。入口：智能调课页顶栏历史图标、变动检测页顶栏历史图标。
+ *
+ * 检测记录点开能看本次的变动卡片（2026-12-11）：明细存在记录里（`AiApplyRecord.changes`），
+ * 不再需要用户回到处置页去猜当时改了什么。
  *
  * 列表观感与全 App 一致：`AppCard` + 16dp 横距。
  */
@@ -75,6 +83,8 @@ fun AiHistoryScreen(onBack: () -> Unit) {
     val haptics = rememberAppHaptics()
 
     var confirming by remember { mutableStateOf<AiApplyRecord?>(null) }
+    // 点开的记录：非 null 时弹明细（只对存了变动明细的检测记录生效）
+    var detail by remember { mutableStateOf<AiApplyRecord?>(null) }
 
     LaunchedEffect(notice) {
         notice?.let {
@@ -112,8 +122,8 @@ fun AiHistoryScreen(onBack: () -> Unit) {
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        "在「AI 调课」里应用所选、或在「调课检测」里合并差异后，每次都会记在这里\n" +
-                            "AI 调课最近一次可以撤销；教务合并只留痕",
+                        "在「智能调课」里应用所选、或教务变动自动合并后，每次都会记在这里\n" +
+                            "智能调课最近一次可以撤销；教务合并只留痕，点开可看明细",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
                         textAlign = TextAlign.Center,
@@ -127,7 +137,7 @@ fun AiHistoryScreen(onBack: () -> Unit) {
             }
             Column(Modifier.fillMaxSize().padding(padding)) {
                 Text(
-                    "AI 调课只能撤销最近一次未撤销的应用；教务合并的记录仅留痕",
+                    "智能调课只能撤销最近一次未撤销的应用；教务合并的记录仅留痕，点开可看明细",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -149,6 +159,8 @@ fun AiHistoryScreen(onBack: () -> Unit) {
                             deadTimetable = record.undoable && !record.undone &&
                                 aliveIds?.let { record.timetableId !in it } == true,
                             onUndo = { confirming = record },
+                            // 只有存了变动明细的记录可点开（2026-12-11）
+                            onShowDetail = if (record.changes.isEmpty()) null else ({ detail = record }),
                         )
                     }
                     Spacer(Modifier.height(16.dp))
@@ -173,18 +185,54 @@ fun AiHistoryScreen(onBack: () -> Unit) {
             danger = true,
         )
     }
+
+    // 变动明细（2026-12-11）：检测记录点开看「这次到底调了什么」，卡片与处置页同源
+    detail?.let { record ->
+        val groups = remember(record) {
+            ScheduleDiff.group(record.changes.mapNotNull { it.toChange() })
+        }
+        ModalBottomSheet(
+            onDismissRequest = { detail = null },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        ) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text("变动明细", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    timeText(record.id),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+                )
+                groups.forEach { group ->
+                    ScheduleChangeGroupCard(
+                        group = group,
+                        checked = true,
+                        onCheckedChange = {},
+                        showCheckbox = false,
+                    )
+                }
+            }
+        }
+    }
 }
 
 /** 一条应用记录：时间 + 来源 + 摘要 + 计数；右侧按状态给「撤销 / 已撤销 / 课表已删除」。
- *  教务合并的记录没有右侧动作（不可撤销）。 */
+ *  教务合并的记录没有右侧动作（不可撤销），但整卡可点开看变动明细。 */
 @Composable
 private fun AiHistoryRow(
     record: AiApplyRecord,
     canUndo: Boolean,
     deadTimetable: Boolean,
     onUndo: () -> Unit,
+    onShowDetail: (() -> Unit)?,
 ) {
-    AppCard {
+    AppCard(onClick = onShowDetail) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(
@@ -219,6 +267,7 @@ private fun AiHistoryRow(
                             }
                         }
                         if (record.skipped > 0) append(" · 跳过 ").append(record.skipped)
+                        if (record.changes.isNotEmpty()) append(" · 点开看明细")
                     },
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
@@ -248,7 +297,7 @@ private fun AiHistoryRow(
 
 /** 来源标签：两个写入口同列展示，一眼分得清哪条是教务合并（不可撤销）。 */
 private fun sourceLabel(record: AiApplyRecord): String =
-    if (record.source == AiApplyRecord.SOURCE_DETECT) "教务合并" else "AI 调课"
+    if (record.source == AiApplyRecord.SOURCE_DETECT) "教务合并" else "智能调课"
 
 private val SAME_YEAR = DateTimeFormatter.ofPattern("M月d日 HH:mm")
 private val OTHER_YEAR = DateTimeFormatter.ofPattern("yyyy年M月d日 HH:mm")

@@ -3,6 +3,7 @@ package edu.jxslu.schedule.data.repo
 import android.content.Context
 import edu.jxslu.schedule.data.local.MirroredJsonStore
 import edu.jxslu.schedule.domain.AppliedEntry
+import edu.jxslu.schedule.domain.ScheduleChangeRow
 import edu.jxslu.schedule.domain.ScheduleCourseRow
 import edu.jxslu.schedule.domain.ScheduleDiff
 import java.io.File
@@ -23,10 +24,11 @@ private const val TAG = "AiApplyHistory"
  * 两个来源（[AiApplyRecord.source]）：
  * - [AiApplyRecord.SOURCE_AI]：AI 调课（`applyLocalChanges`）。存档行带 before/after，
  *   可栈式撤销。
- * - [AiApplyRecord.SOURCE_DETECT]：调课检测的「合并所选」（`applyScheduleChanges`）。
+ * - [AiApplyRecord.SOURCE_DETECT]：调课检测的自动合并（`applyScheduleChanges`）。
  *   只留痕**不可撤销**——那次合并推进了检测基线，反向撤课表却不退基线会让 App
  *   以为已与教务一致、差异从此不再提醒（要撤得连基线一起退，见 §4.17 的取舍）。
- *   因此这类记录不存 entries，只存摘要与计数。
+ *   因此这类记录不存 entries，只存摘要、计数与**本次落库的差异明细**
+ *   （[AiApplyRecord.changes]，2026-12-11 起「调课记录」点开看变动卡片）。
  *
  * 为什么不是 Room：这层只是「用户做过什么」的旁路账本——语义与收件箱（留痕层）同类，
  * 与业务表没有外键关系；文件坏了按空处理，不影响主链路。选型与 `ScheduleBaselineStore`
@@ -137,6 +139,12 @@ data class AiApplyRecord(
     val summary: String = "",
     /** 撤销所需的存档行；[SOURCE_DETECT] 不存（不可撤销）。 */
     val entries: List<AiAppliedEntryRow> = emptyList(),
+    /**
+     * 本次落库的差异明细（2026-12-11，只给 [SOURCE_DETECT] 用）：记录卡点开能看
+     * 具体调了哪几门（与待处置缓存同型，展示口径复用 `ScheduleDiff.group`）。
+     * AI 记录留空——它已有 [entries]，明细在 AI 调课页。
+     */
+    val changes: List<ScheduleChangeRow> = emptyList(),
     val overrideIds: List<Long> = emptyList(),
     val undone: Boolean = false,
 ) {

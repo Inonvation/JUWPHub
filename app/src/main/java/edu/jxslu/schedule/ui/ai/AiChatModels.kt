@@ -24,6 +24,19 @@ import edu.jxslu.schedule.ui.common.NoticeTone
 /** 一次性提示（应用 / 撤销的结果），由 UI 消费后清。 */
 data class AiNotice(val text: String, val tone: NoticeTone)
 
+/**
+ * 识别引擎（2026-12-11）：同一个工作单，两种「通知 → 改动」的生产者。
+ *
+ * - [LOCAL]：本地文字识别（`NoticeParser`），不联网、不需要 Key，只吃粘贴的文字；
+ * - [AI]：AI 分析（`AiScheduleClient`），可带截图，需要配置服务。
+ *
+ * 两者的产物都是 [AiScheduleTool.Result]，下游（勾选 / 应用 / 撤销 / 留痕）完全共用。
+ */
+enum class AiEngine(val label: String) {
+    LOCAL("文字识别"),
+    AI("AI 分析"),
+}
+
 /** 工作单所处阶段（驱动贴底动作条与结果区的呈现）。 */
 enum class AiPhase {
     /** 待输入：通知为空（或只有没发过的草稿）。 */
@@ -130,6 +143,15 @@ class AiNothingApplied(val skipped: Int) :
  */
 data class AiWorkState(
     val phase: AiPhase = AiPhase.IDLE,
+
+    /** 本轮用的识别引擎（2026-12-11）。默认本地：不配 Key 也能用。 */
+    val engine: AiEngine = AiEngine.LOCAL,
+
+    /**
+     * **产出当前结果**的引擎（2026-12-11）。与 [engine] 分开：用户切了引擎但没重新分析时，
+     * 卡片上的措辞仍要说结果是谁给的（AI 的结果不该写「识别说明」）。
+     */
+    val resultEngine: AiEngine = AiEngine.LOCAL,
 
     /** 本轮提案序号：每次发起请求（分析 / 重试 / 重新分析）+1。 */
     val proposalSeq: Int = 0,

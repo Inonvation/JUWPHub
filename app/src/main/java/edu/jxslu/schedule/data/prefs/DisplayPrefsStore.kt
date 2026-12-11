@@ -506,13 +506,26 @@ class DisplayPrefsStore(internal val context: Context) {
 
     // ---- 调课检测（DESIGN §4.17，2026-10-04 重立）----
 
-    /** 课表变动提醒开关。默认关（通知是打扰型能力，与成绩/考试/选课提醒同一口径）。
-     *  只管「差异提醒」；新学期课表探测**不受它控制**（2026-11-19 起恒开）。 */
+    /** 课表变动检测开关。**默认开**（2026-12-11 用户口径：上游课表就是真值，差异自动并表）。
+     *  只管「差异比对与自动合并」；新学期课表探测**不受它控制**（2026-11-19 起恒开）。 */
     val scheduleAlertEnabled: Flow<Boolean> =
-        context.displayDataStore.data.map { p -> p[KEY_SCHEDULE_ALERT_ENABLED] ?: false }
+        context.displayDataStore.data.map { p -> p[KEY_SCHEDULE_ALERT_ENABLED] ?: true }
 
     suspend fun setScheduleAlertEnabled(value: Boolean) {
         context.displayDataStore.edit { p -> p[KEY_SCHEDULE_ALERT_ENABLED] = value }
+    }
+
+    /**
+     * 老用户一次性强制开启（2026-12-11）：改默认值只影响「从没落过盘」的设备，之前显式
+     * 关过、或存着旧默认 false 的老用户不会自己变 true——冷启动时覆盖一次。
+     * 标记落盘后不再重复；用户之后自己关掉是有效设置，不会被再翻回来。
+     */
+    suspend fun forceScheduleAlertOnOnce() {
+        context.displayDataStore.edit { p ->
+            if (p[KEY_SCHEDULE_ALERT_FORCED_ON] == true) return@edit
+            p[KEY_SCHEDULE_ALERT_ENABLED] = true
+            p[KEY_SCHEDULE_ALERT_FORCED_ON] = true
+        }
     }
 
     /** 调课上次成功检查时刻（epoch millis）。0 = 从没成功过。失败不写（同成绩/考试纪律）。 */

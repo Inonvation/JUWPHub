@@ -71,6 +71,12 @@ class JuwApplication : Application() {
             // 且无任何留痕（appScope 有 handler 只留痕不阻止 launch 的失败继续往下）。
             runCatching { repo.ensureDefaults() }
                 .onFailure { CrashReporter.logCoroutine(this@JuwApplication, "ensureDefaults", it) }
+            // 变动检测默认开启（DESIGN §4.17，2026-12-11）：新装走默认值，老用户存过的
+            // false 在这里一次性翻成 true（标记落盘后不再覆盖，用户之后自己关掉仍有效）。
+            runCatching { Graph.displayPrefs(this@JuwApplication).forceScheduleAlertOnOnce() }
+                .onFailure {
+                    CrashReporter.logCoroutine(this@JuwApplication, "forceScheduleAlertOn", it)
+                }
             // 桌面小组件（DESIGN §3.6）：冷启动主动刷一次 + 排 15 分钟周期兜底。
             // refreshNow 内部无 widget 绑定时是廉价的空跑（getGlanceIds 为空），
             // 不会白做 RemoteViews 组装。

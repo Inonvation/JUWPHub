@@ -509,7 +509,7 @@ deviceFallback`（UI 不另写 if）。
 - **去重键**（`dedupeKey` 唯一索引 + upsert，同键重复投递只留一行）：
   考试 = `exam|` + `ExamChangeDetector.keyOf`（courseNo|date，时间/考场再变 = 内容刷新）；
   成绩 = `score|term|name|新分数`（分数参与键，改分是新事实）；
-  调课 = `schedule|` + 差异指纹（与「已阅指纹 + 待处置指纹」双闸同源）；
+  调课 = `schedule|` + 差异指纹（与「已阅指纹 + 待处置指纹」双闸同源；静默投递，不点红点）；
   轮次 = `selection|` + 提醒键（`轮次id|start/end`，与已发键同源）；
   余额 = 每来源固定一条（`balance|power|low` / `balance|ykt|low`）。
 - **投递三态**：无键插入（未读）；未删重投刷新内容并**重新置未读**（状态型靠它实现
@@ -529,7 +529,7 @@ deviceFallback`（UI 不另写 if）。
 |------|------|
 | `ExamSync` 落快照后 | 检测出的每条变更入箱（手动「更新」与周期检查同源，谁先发现都入） |
 | `ScoreSync` 写库后 | 出分/改分入箱；首导豁免（基线不是变动）。**changes 恒计算**（2026-10-06 与 `scoreAlertEnabled` 解耦：纯内存比对零成本，`alertOn` 只在提醒层管通知） |
-| `ScheduleSync.check` 落待处置缓存处 | 差异入箱；处置页合并/忽略完成后 `markKindRead(SCHEDULE_CHANGE)` 标已读 |
+| `ScheduleSync.check` 自动合并后 | 差异入箱（**静默**，2026-12-11：课表已改好，不再点红点）；处置页处理冲突组后 `markKindRead(SCHEDULE_CHANGE)` 标已读 |
 | `SelectionAlertReminder` 核对到期点处 | 与通知共用同一份文案（`reminderCopy`，两处各写迟早漂）。已发键在「通知真发出」或「通知被系统整体关闭」时都落（后者事实已进收件箱，且不落键会让重排闹钟把这个已过去的点反复排成立即触发的空转）；只有「通知开着但发送异常」留给下一轮 |
 | `BalanceAlertReminder.checkPower/checkYkt` | 低于阈值入箱（状态型）、回升消解；正文与系统通知同一份 |
 | `WenquActivityAlertReminder.check` 发现新活动处（2026-10-08） | 键 `wenqu\|activity\|<本批最大 id>`：一次核对只留一条痕，之后再出现更新的活动才算新事实。通知被 ROM 吞掉时它是唯一兜底 |
@@ -547,10 +547,11 @@ deviceFallback`（UI 不另写 if）。
 
 ---
 
-### 4.39 AI 调课（2026-10-06，P6；UI 见 §3.25）
+### 4.39 智能调课（2026-10-06，P6；UI 见 §3.25）
 
 用户自备 OpenAI 兼容服务的「调课通知 → 结构化改动 → 勾选落库」链路，**单页工作单**
-（不做对话，2026-10-07 口径）。红线与口径见 `.agents/rules/ai-schedule.md`，这里只列结构。
+（不做对话，2026-10-07 口径）；2026-12-11 起同页并列一个**本地文字识别**引擎
+（不需要 Key，见下）。红线与口径见 `.agents/rules/ai-schedule.md`，这里只列结构。
 
 > **参考来源的许可证边界**：界面形态参考了 rikkahub，但它是 **AGPL-3.0**、本项目是 GPL-3.0。
 > 只借鉴交互形态与结构思路，**代码一律自己写**（与项目对 NcepuJw 的既有口径一致）。
@@ -561,6 +562,7 @@ deviceFallback`（UI 不另写 if）。
 |----|------|
 | `domain/AiSchedulePrompt` | system 提示（**禁客套**）+ **编号清单**（1 起始）+ 学期日历 + 教师名脱敏 + `overridesBrief`（已生效的日期安排）。纯 JVM |
 | `domain/AiScheduleTool` | 工具 JSON Schema（`PARAMETERS_JSON`，含 `readback`）+ `tool_calls[].function.arguments` → `ScheduleDiff.Change` + `parsePartial`（流式增量）。纯 JVM |
+| `domain/NoticeParser` | **本地文字识别**（2026-12-11）：归一化 + 时间/课程/教室/动词抽取 + 事件归类 → `AiScheduleTool.Result`。不联网、不需要 Key；`NoticeParserTest` 19 条语料钉住 |
 | `domain/AiScheduleConfig` | 默认地址 / 默认模型 / 备选模型 / `looksVisionModel`（视觉模型**关键字建议**） |
 | `domain/ScheduleUndo` | 撤销的反向规划（纯函数，JVM 可测）+ `AppliedEntry` |
 | `data/ai/AiScheduleClient` | `/chat/completions`（流式，支持 `images` → 多模态 `content` 数组）与 `/models`；**无日志拦截器** |
@@ -573,6 +575,20 @@ deviceFallback`（UI 不另写 if）。
 | `ui/ai/AiThumb` | AI 图片缩略图 + LRU 缓存；全屏看大图走 `ImageViewerDialog`（`ImageSource.AiNotice`） |
 | `ui/ai/SchedulePreviewGrid` | 预览网格（纯渲染；`changedCellSet` + `previewWeeksOf` 两个伴生纯函数） |
 | `ui/ai/AiSettingsViewModel` + `AiSettingsScreen` | 配置页（含「能力 · 支持图片识别」） |
+
+**本地文字识别**（2026-12-11，与 AI 并列的第二个生产者）：`NoticeParser.parse(text, Context)`
+把粘贴的通知文字解析成**同一个** `AiScheduleTool.Result`——不联网、不需要 Key，因此
+提案卡 / 勾选 / `applyLocalChanges` / 撤销 / 留痕全部原样复用，AI 那条链一行没改。
+四步：归一化（全角→半角、中文数字→阿拉伯，**只在「第X周 / 第X节 / 周X」上下文里换**）→
+按句号/分号/换行切句 → 抽实体（时间组 / 课程 / 教室 / 动词，各是一组小正则）→
+按动词归类成改动。
+
+口径必须与 AI 那条链逐条对齐（同一份通知两个引擎不能给出两种结果）：
+单次调课 = 缩周 `MODIFIED` + 目标周 `ADDED`；停**一门课的一次** = 缩周
+（**不是** `SUSPENDED`——那是整天停课，会误伤同一天别的课）；放假 / 整天停课 =
+`SUSPENDED`；「某日按某周某天的课表上课」= `FOLLOW`；没写周次的换教室 / 换教师 = 整门课。
+认不出的句子进 `Result.rejected`（原文 + 原因，提案卡拒绝项可见）；既没时间也没课程的
+句子**静默跳过**（「补课时间另行通知」这类）。课程名对不上时明说，**不退回「整天停课」去猜**。
 
 **工具调用**：工具名 `propose_schedule_changes`，请求体带 `tools` +
 **指定函数名的 `tool_choice`**（强制调用）。`modify` / `remove` 只认编号

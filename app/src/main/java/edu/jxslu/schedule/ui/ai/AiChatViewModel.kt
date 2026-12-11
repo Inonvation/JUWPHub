@@ -17,6 +17,7 @@ import edu.jxslu.schedule.domain.AiSchedulePrompt
 import edu.jxslu.schedule.domain.AiScheduleTool
 import edu.jxslu.schedule.domain.Course
 import edu.jxslu.schedule.domain.CourseKind
+import edu.jxslu.schedule.domain.NoticeParser
 import edu.jxslu.schedule.domain.ScheduleOverride
 import edu.jxslu.schedule.domain.SemesterConfig
 import edu.jxslu.schedule.domain.scheduleApplySummary
@@ -24,6 +25,7 @@ import edu.jxslu.schedule.ui.common.NoticeTone
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -38,7 +40,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * AI 调课 · 单页工作单的状态容器（DESIGN §3.25 / §4.39 / §4.40，2026-10-07 v2 重构）。
+ * 智能调课 · 单页工作单的状态容器（DESIGN §3.25 / §4.39 / §4.40，2026-10-07 v2 重构）。
+ *
+ * 两个识别引擎（2026-12-11）：本地文字识别（`NoticeParser`，同步、不联网、无需 Key）
+ * 与 AI 分析（流式 + 工具调用）。产物同型，`apply` / `undo` / 留痕完全共用。
  *
  * 一轮分析的完整生命周期收在一份 [AiWorkState] 里：`分析 → 停止 → 重新分析 →
  * 应用所选 → 撤销`。v2 的交互修复（相对首版单页工作单）：
@@ -275,6 +280,17 @@ class AiChatViewModel(
     // 分析（底栏：分析 / 停止 / 重试 / 重新分析）
     // ------------------------------------------------------------------
 
+    /**
+     * 切换识别引擎（2026-12-11）。分析 / 应用中不许切——在途结果与引擎会对不上。
+     * 已出的结果不随切换清空：换引擎后点「重新分析」才用新引擎重跑。
+     */
+    fun setEngine(engine: AiEngine) {
+        val phase = _work.value.phase
+        if (phase == AiPhase.ANALYZING || phase == AiPhase.APPLYING) return
+        if (_work.value.engine == engine) return
+        _work.update { it.copy(engine = engine) }
+    }
+
     /** 底栏「分析 / 重新分析」：用当前草稿发起（或重发）一次分析。 */
     fun analyze() {
         val phase = _work.value.phase
@@ -282,6 +298,15 @@ class AiChatViewModel(
         val text = _draft.value.trim()
         val images = _attachments.value
         if (text.isBlank() && images.isEmpty()) return
+        // 本地文字识别：不联网、不需要 Key，也没有「发出去什么」的隐私确认——放在所有 AI 闸门之前
+        if (_work.value.engine == AiEngine.LOCAL) {
+            if (text.isBlank()) {
+                _notice.value = AiNotice("文字识别需要粘贴通知文字；截图请切到「AI 分析」", NoticeTone.Warning)
+                return
+            }
+            startLocalAnalyze(text)
+            return
+        }
         if (!privacyAcknowledged.value && !privacyAckLocal) {
             _privacyPrompt.value = true
             return
@@ -354,8 +379,7 @@ class AiChatViewModel(
         )
     }
 
-    private fun startAnalyze(text: String, images: List<String>) {
-        job?.cancel()
+    private fun startAnalyze(text: String, images: List<String>) {        job?.cancel()
         // 通知文本与图片**保留在输入区**（改完再点「重新分析」= 重来）；不清空。
         // v2：更新而不是整体换 state——回执跨轮保留（撤销入口不丢）。
         // 不碰 `applying`：apply 事务有自己的出入口闸（phase = APPLYING 期间 analyze 进不来）。
@@ -378,6 +402,62 @@ class AiChatViewModel(
             )
         }
         runStream(text = text, images = images)
+    }
+
+    /**
+     * 本地文字识别（2026-12-11）：同步解析，不走网络、不弹隐私确认。
+     *
+     * 产物与 AI 那条链**同型**（`AiScheduleTool.Result`），所以勾选 / 应用 / 撤销 / 留痕
+     * 全部共用，这里只负责把文字换成提案。解析本身是纯函数，放 Default 线程跑（长通知
+     * 里有几十条正则，别占主线程）。
+     */
+    private fun startLocalAnalyze(text: String) {
+        job?.cancel()
+        _work.update {
+            it.copy(
+                phase = AiPhase.ANALYZING,
+                proposalSeq = it.proposalSeq + 1,
+                noticeText = text,
+                noticeImages = emptyList(),
+                analyzedAt = "",
+                reasoning = "",
+                content = "",
+                result = null,
+                failure = "",
+                failureIsImage = false,
+                selected = null,
+                selectedOverrides = null,
+                undoSkipped = 0,
+                collapsed = false,
+            )
+        }
+        job = viewModelScope.launch {
+            val ctx = NoticeParser.Context(
+                courses = courses.value,
+                semester = semester.value,
+                today = todayProvider(),
+                existingOverrides = overrides.value,
+            )
+            val result = try {
+                withContext(Dispatchers.Default) { NoticeParser.parse(text, ctx) }
+            } catch (e: CancellationException) {
+                // 用户点了停止：本地解析基本是瞬时的，走到这里说明刚好被打断
+                _work.update { it.copy(phase = AiPhase.IDLE) }
+                throw e
+            } catch (e: Throwable) {
+                // 解析器内部已按句兜异常；这里兜的是极端情况（超长文本 / 正则栈溢出）
+                AiScheduleTool.Result(message = "识别失败：${e.message ?: "未知错误"}")
+            }
+            _work.update {
+                it.copy(
+                    phase = AiPhase.READY,
+                    result = result,
+                    resultEngine = AiEngine.LOCAL,
+                    content = "",
+                    analyzedAt = now(),
+                )
+            }
+        }
     }
 
     /**
@@ -481,6 +561,7 @@ class AiChatViewModel(
                         it.copy(
                             phase = AiPhase.READY,
                             result = parsed,
+                            resultEngine = AiEngine.AI,
                             content = "",
                             analyzedAt = now(),
                         )
@@ -493,6 +574,7 @@ class AiChatViewModel(
                             phase = AiPhase.READY,
                             content = "",
                             analyzedAt = now(),
+                            resultEngine = AiEngine.AI,
                             result = AiScheduleTool.Result(
                                 message = prose.ifBlank { "模型没有返回内容" },
                             ),

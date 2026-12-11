@@ -22,6 +22,7 @@ import edu.jxslu.schedule.domain.ScheduleChangeRow
 import edu.jxslu.schedule.domain.ScheduleCourseRow
 import edu.jxslu.schedule.domain.ScheduleDiff
 import edu.jxslu.schedule.domain.SchedulePendingChanges
+import edu.jxslu.schedule.domain.scheduleApplySummary
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.CancellationException
@@ -39,10 +40,10 @@ import kotlinx.coroutines.CancellationException
  * - [fetch]：纯读。理论页学期以页面学期下拉为准；请求带了学期时校验
  *   「请求学期 = 返回学期」，不一致直接报错（同 `scripts/fetch_courses.py` 纪律——
  *   拿错学期的数据当基线会刷一屏假差异）；
- * - [check]：变动检测的差异段。抓最新教务课表与基线比对，差异落「待处置缓存」并交给
- *   提醒层发通知。基线**不在检查后更新**（这点与 `ExamSync` 相反）：课表基线的
- *   语义是「上次与用户达成一致的状态」，只有合并成功 / 重新导入才推进；
- *   重复打扰由「已阅指纹 + 待处置指纹」双闸挡住。
+ * - [check]：变动检测的差异段。抓最新教务课表与基线比对，**差异直接并进课表**
+ *   （2026-12-11 用户口径：上游课表就是真值，不再等用户逐条确认），基线随合并推进。
+ *   与本机修改冲突的组（`ScheduleDiff.isConflicted`，写路径同样按指纹跳过）不并，
+ *   落「待处置缓存」交给处置页手动确认；缓存同时充当「这批差异已报过」的记忆。
  *
  * 首启与历史学期的整批导入走 `ScheduleTermImport`（2026-11-19 起），它复用 [fetch]，
  * 不再有「只为当前课表空表导一次」的第二条写库路径。
@@ -54,8 +55,10 @@ class ScheduleSync(
     private val cas: CasSession,
     private val repo: ScheduleRepository,
     private val prefs: DisplayPrefsStore,
-    /** 收件箱留痕（DESIGN §4.38）：新差异落待处置缓存的同时入箱。 */
+    /** 收件箱留痕（DESIGN §4.38）：差异并入课表后静默入箱。 */
     private val inbox: InboxRepository,
+    /** 调课记录留痕（DESIGN §4.17 / §4.39）：自动合并成功才记一条，带差异明细。 */
+    private val history: AiApplyHistoryStore,
     private val nowMillis: () -> Long = System::currentTimeMillis,
 ) {
 
@@ -100,14 +103,16 @@ class ScheduleSync(
 
     sealed interface CheckResult {
         /**
-         * [changes] 是需要用户处置的差异（已滤掉「已阅」与「已提醒过未处置」的重复），
-         * 为空 = 没动静或只是重复检查。[repeated] = 差异与上次提醒的相同（未处置/已忽略），
-         * 提醒层据此不再发通知。
+         * [changes] 是本次**自动并进课表**的差异（已滤掉「已阅」与「已报过」的重复），
+         * 为空 = 没动静、重复检查或全被冲突挡下。[leftover] 是因与本机修改冲突而没能
+         * 并入、留给处置页的**处数**（按「一次调课」计，与处置页 / 通知同口径）。
+         * [repeated] = 差异与上次报过的相同，提醒层据此不再发通知。
          */
         data class Ok(
             val term: String,
             val changes: List<ScheduleDiff.Change>,
             val repeated: Boolean,
+            val leftover: Int = 0,
         ) : CheckResult
 
         data object Skipped : CheckResult
@@ -199,8 +204,9 @@ class ScheduleSync(
     }
 
     /**
-     * 变动检测：抓最新教务课表与基线比对。差异非空时落「待处置缓存」并随
-     * [CheckResult.Ok] 交提醒层；指纹与已阅记录或待处置缓存相同的差异不重复上报。
+     * 变动检测：抓最新教务课表与基线比对，差异**直接并进课表**（2026-12-11）；
+     * 与本机修改冲突的组落「待处置缓存」交提醒层与处置页。指纹与已阅记录或
+     * 待处置缓存相同的差异不重复处理。
      */
     suspend fun check(force: Boolean = false): CheckResult {
         if (!force) {
@@ -260,31 +266,88 @@ class ScheduleSync(
             return CheckResult.Ok(term = term, changes = emptyList(), repeated = false)
         }
         val fingerprint = ScheduleDiff.fingerprintOf(changes)
-        if (fingerprint == prefs.scheduleIgnoredFingerprint() ||
-            fingerprint == prefs.schedulePendingChanges()?.fingerprint
-        ) {
-            // 已忽略 / 已提醒过还没处置：不再重复打扰，待处置缓存原样保留
+        if (fingerprint == prefs.scheduleIgnoredFingerprint()) {
+            // 用户明确忽略过这批差异：课表不动，也不再打扰
             return CheckResult.Ok(term = term, changes = emptyList(), repeated = true)
         }
-        prefs.setSchedulePendingChanges(
-            SchedulePendingChanges(
-                timetableId = ttId,
-                term = term,
-                changes = changes.map { ScheduleChangeRow.of(it) },
-                fingerprint = fingerprint,
-                savedAt = nowMillis(),
-            ),
+        // 与待处置缓存同指纹 = 上一轮报过但没并进去（冲突组）。**仍然再试一次**：
+        // 用户可能刚把自己的调课改回去，冲突消失后这一轮就该并上；还是并不进去才不打扰
+        val reported = fingerprint == prefs.schedulePendingChanges()?.fingerprint
+
+        // 自动合并（2026-12-11 用户口径）：教务是上游真值，差异直接落库，不再等用户
+        // 逐条勾选。**按组并**——单周调课在库里是「缩周 + 插行」两行，只并一行会让
+        // 那一周从课表里消失；组里有任何一条与本机修改冲突（用户自己调过 / 已有同一
+        // 节课）就整组不并，留给处置页手动确认。
+        val current = repo.observeCoursesFor(ttId).first()
+        val autoIndexes = ScheduleDiff.group(changes)
+            .filter { group -> group.indexes.none { ScheduleDiff.isConflicted(changes[it], current) } }
+            .flatMap { it.indexes }
+            .toSet()
+        val report = if (autoIndexes.isEmpty()) {
+            null
+        } else {
+            runCatching { repo.applyScheduleChanges(changes, autoIndexes, ttId) }.getOrNull()
+        }
+        val appliedIndexes = report?.appliedIndexes.orEmpty()
+        val applied = changes.filterIndexed { index, _ -> index in appliedIndexes }
+        // 没能并进课表的部分留在待处置缓存：既是处置页的数据源，也是「这批差异已经
+        // 报过」的记忆——下一轮同样的差异靠它判 repeated，不会每个周期重发一次通知
+        val leftover = changes.filterIndexed { index, _ -> index !in appliedIndexes }
+        if (leftover.isNotEmpty()) {
+            prefs.setSchedulePendingChanges(
+                SchedulePendingChanges(
+                    timetableId = ttId,
+                    term = term,
+                    changes = leftover.map { ScheduleChangeRow.of(it) },
+                    fingerprint = ScheduleDiff.fingerprintOf(leftover),
+                    savedAt = nowMillis(),
+                ),
+            )
+        }
+
+        val appliedGroups = ScheduleDiff.group(applied).size
+        val leftoverGroups = ScheduleDiff.group(leftover).size
+        if (report != null && applied.isNotEmpty()) {
+            // 留痕（DESIGN §4.17 / §4.39）：真正落库才记一条，存明细供「调课记录」点开看
+            history.append(
+                AiApplyRecord(
+                    id = nowMillis(),
+                    source = AiApplyRecord.SOURCE_DETECT,
+                    appliedCourses = report.applied,
+                    appliedGroups = appliedGroups,
+                    skipped = leftoverGroups,
+                    timetableId = ttId,
+                    summary = scheduleApplySummary(report.entries, 0),
+                    changes = applied.map { ScheduleChangeRow.of(it) },
+                ),
+            )
+        }
+        // 同一批差异再跑一遍（上轮没并进去）不重投：没有新事实，也不该让那条消息的
+        // 时间戳每轮往前挪
+        val repeated = applied.isEmpty() && reported
+        if (!repeated) {
+            // 收件箱留痕（DESIGN §4.38）：**静默投递**——课表已经改好了，这是可回查的
+            // 事实，不是待办，不点红点（2026-12-11 用户口径）；消息本身保留在收件箱里
+            inbox.post(
+                kind = InboxKind.SCHEDULE_CHANGE,
+                dedupeKey = InboxKeys.SCHEDULE_PREFIX + fingerprint,
+                title = if (applied.isEmpty()) "有课程变动未能自动合并" else "课表已自动更新",
+                body = if (applied.isEmpty()) {
+                    "教务课表有 $leftoverGroups 处变动与你改过的课冲突，需在「变动检测」里确认。"
+                } else {
+                    "教务课表检测到 $appliedGroups 处差异，已自动并入课表" +
+                        if (leftover.isNotEmpty()) "；另有 $leftoverGroups 处待确认。" else "。"
+                },
+                route = SubpageScreen.SCHEDULE_CHANGES.name,
+                silent = true,
+            )
+        }
+        return CheckResult.Ok(
+            term = term,
+            changes = applied,
+            repeated = repeated,
+            leftover = leftoverGroups,
         )
-        // 收件箱留痕（DESIGN §4.38）：去重键 = 差异指纹，与双闸同源——同一批差异
-        // 重投只会刷新那一条；合并/忽略后处置页会把这类消息标为已读。
-        inbox.post(
-            kind = InboxKind.SCHEDULE_CHANGE,
-            dedupeKey = InboxKeys.SCHEDULE_PREFIX + fingerprint,
-            title = "课程安排有变动",
-            body = "教务课表检测到 ${ScheduleDiff.group(changes).size} 处差异，逐项确认后合并或忽略。",
-            route = SubpageScreen.SCHEDULE_CHANGES.name,
-        )
-        return CheckResult.Ok(term = term, changes = changes, repeated = false)
     }
 
     companion object {

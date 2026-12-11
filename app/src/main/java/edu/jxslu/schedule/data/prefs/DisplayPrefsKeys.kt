@@ -206,7 +206,10 @@ internal val KEY_SELECTION_WISHES_JSON = stringPreferencesKey("selection_wishes_
         // 设备上残留的旧键不再读写（DataStore 不清理孤儿键，无副作用）。
 
         // 变动检测（DESIGN §4.17，2026-10-04 重立）：提醒开关 + 检查时刻 + 已阅指纹 + 待处置差异
+        //   forced_on —— 2026-12-11「默认开启」的一次性标记：老用户存过的 false 也要翻成 true，
+        //   翻过一次就落它，之后用户自己关掉不再被冷启动覆盖
 internal val KEY_SCHEDULE_ALERT_ENABLED = booleanPreferencesKey("schedule_alert_enabled")
+internal val KEY_SCHEDULE_ALERT_FORCED_ON = booleanPreferencesKey("schedule_alert_forced_on")
 internal val KEY_SCHEDULE_CHECK_MILLIS = longPreferencesKey("schedule_check_millis")
 internal val KEY_SCHEDULE_IGNORED_FP = stringPreferencesKey("schedule_ignored_fingerprint")
 internal val KEY_SCHEDULE_PENDING_JSON = stringPreferencesKey("schedule_pending_changes_json")

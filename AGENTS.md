@@ -1,4 +1,4 @@
-﻿# JUWPHub · Agent 工作规范
+# JUWPHub · Agent 工作规范
 
 本文件给 AI Agent / 结对工具读。人看 `README.md` 与 `DESIGN.md`。
 
@@ -29,7 +29,7 @@
 | 卡片 / 弹层 / 一次性提示 | `.agents/rules/ui-common.md` |
 | 今日页 / 课表网格 / 作息表 / 课程时间 | `.agents/rules/today-ui.md` |
 | 收件箱（入箱挂点 · 去重 · 保留策略） | `.agents/rules/inbox.md` |
-| AI 调课（prompt · 工具调用 · API Key · 落库语义） | `.agents/rules/ai-schedule.md` |
+| 智能调课（本地文字识别 · prompt · 工具调用 · API Key · 落库语义） | `.agents/rules/ai-schedule.md` |
 | 桌面小组件 / 快捷设置磁贴 | `.agents/rules/widget.md` |
 | 教务课表导入 / 考试 / 成绩 / 教材 / 选课 / 教学日历 / 评教 / 实习基地 | `.agents/rules/import-jw.md` |
 | 登录 / 凭证 / 会话 / 自动填表 / 首启引导 | `.agents/rules/login-session.md` |

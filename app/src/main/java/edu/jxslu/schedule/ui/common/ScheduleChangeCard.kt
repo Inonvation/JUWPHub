@@ -40,7 +40,8 @@ data class ChangeDetailLabels(
  * [conflicted] 与 [conflictText] 供处置页用（与用户本地修改冲突的提示）；
  * [note] 供 AI 页展示模型给的理由（可空）；[labels] 切换明细行的措辞；
  * [onRowToggle] 非空时整卡可点切换勾选（涟漪与触感走 `AppCard` 的统一口径，
- * 勾选框自身的点击不冒泡、不会双触发）。
+ * 勾选框自身的点击不冒泡、不会双触发）；[showCheckbox] = false 用于**只读回看**
+ * （调课记录的明细，2026-12-11：已经落库的改动不需要再勾一遍）。
  */
 @Composable
 fun ScheduleChangeCard(
@@ -52,6 +53,7 @@ fun ScheduleChangeCard(
     note: String? = null,
     labels: ChangeDetailLabels = ChangeDetailLabels(),
     onRowToggle: (() -> Unit)? = null,
+    showCheckbox: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     AppCard(modifier = modifier.fillMaxWidth(), onClick = onRowToggle) {
@@ -93,13 +95,15 @@ fun ScheduleChangeCard(
                     )
                 }
             }
-            Checkbox(
-                checked = checked,
-                onCheckedChange = onCheckedChange,
-                colors = CheckboxDefaults.colors(
-                    disabledCheckedColor = MaterialTheme.colorScheme.outlineVariant,
-                ),
-            )
+            if (showCheckbox) {
+                Checkbox(
+                    checked = checked,
+                    onCheckedChange = onCheckedChange,
+                    colors = CheckboxDefaults.colors(
+                        disabledCheckedColor = MaterialTheme.colorScheme.outlineVariant,
+                    ),
+                )
+            }
         }
     }
 }
@@ -117,6 +121,7 @@ fun ScheduleChangeGroupCard(
     conflicted: Boolean = false,
     conflictText: String = "与你修改过的课冲突，采纳会覆盖你的修改",
     onRowToggle: (() -> Unit)? = null,
+    showCheckbox: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val move = group.move
@@ -128,6 +133,7 @@ fun ScheduleChangeGroupCard(
             conflicted = conflicted,
             conflictText = conflictText,
             onRowToggle = onRowToggle,
+            showCheckbox = showCheckbox,
             modifier = modifier,
         )
         return
@@ -158,13 +164,15 @@ fun ScheduleChangeGroupCard(
                     )
                 }
             }
-            Checkbox(
-                checked = checked,
-                onCheckedChange = onCheckedChange,
-                colors = CheckboxDefaults.colors(
-                    disabledCheckedColor = MaterialTheme.colorScheme.outlineVariant,
-                ),
-            )
+            if (showCheckbox) {
+                Checkbox(
+                    checked = checked,
+                    onCheckedChange = onCheckedChange,
+                    colors = CheckboxDefaults.colors(
+                        disabledCheckedColor = MaterialTheme.colorScheme.outlineVariant,
+                    ),
+                )
+            }
         }
     }
 }
