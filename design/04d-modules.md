@@ -1397,6 +1397,11 @@ RGBA_F16 / RGBA_1010102 这类非常规配置，不该漏给出图侧。
      （`DormRepairSync.AUTO_LOGIN_INTERVAL_MS`）；手动刷新不受限。这样既能在关掉 App
      后仍发现办结，又不会每个冷启动都完整登一次统一认证（教务脚本踩过 CAS 风控）。
   两条都不可用 → 静默 `Skipped`，保留旧快照；不在今日页弹错误。
+  **只认 `success:true` 的应答**：office 接口在会话没建好时会回 HTTP 200 +
+  `{"success":false,"msg":"您当前未登录"}`。这段 JSON 不是数据——当成功应答交给解析器，
+  用户只会看到一句「您当前未登录」，CAS 兜底也因为「已有 Ok 应答」不跑，卡片永远停在旧快照
+  （2026-12-11 用户报「一直停在已派单、无法更新」）。判据是 `DormRepairParser.isUsable`，
+  WebView 与 CAS 两条链路都必须过。
 - **解析**（`data/xg/DormRepairParser`，纯 JVM 可测）：
   - `formsConfig` 建 `id → label` 映射，再按 **label** 取 `formData`：
     「当前状态」→ 报修状态（待处理 / 已派单 / 已完成）；「宿舍信息」（没有则「宿舍」）、
@@ -1409,7 +1414,7 @@ RGBA_F16 / RGBA_1010102 这类非常规配置，不该漏给出图侧。
     审批通过后表单来不及改成「已完成」时，卡片主状态按「已完成」，详情页把表单的
     「已派单」并列列出，不藏差异。
 - **本机快照**（`data/repo/DormRepairStore`）：`filesDir/dorm_repair.json`，含最近 20 条、
-  `dismissedIds`（用户点过「完成并隐藏」）、`notifiedIds`（已发过办结通知）、
+  `dismissedIds`（用户点过「完成并隐藏」/「不再显示这条」）、`notifiedIds`（已发过办结通知）、
   `checkedOnce` / `tracking`（打开 App 检查的闸门）。**已登记进两份备份排除 XML**。
   失败宁旧勿空；`tracking` 一旦用户用过报修就保持（进程重启后仍会检查）。
   **退出学校统一认证时 `JwAccountScreen` 调 `DormRepairStore.clear()` 删掉快照**，
@@ -1421,8 +1426,10 @@ RGBA_F16 / RGBA_1010102 这类非常规配置，不该漏给出图侧。
     当前态——写库会被去重刷新反复置未读、被 30/90 天保留策略误裁。渲染层直接消费
     `DormRepairStore.snapshot`，与卡片同一数据源。
   - 详情页 `SubpageScreen.DORM_REPAIR`：状态英雄卡 + 报修信息 + 审批流程 + 当前处理人；
-    「去学工报修页核对」打开现有 `XgFormActivity`；「完成并隐藏（仅本机）」只写
-    `dismissedIds`，不向学工提交任何写操作。
+    「去学工报修页核对」打开现有 `XgFormActivity`；「完成并隐藏 / 不再显示这条（仅本机）」
+    只写 `dismissedIds`，不向学工提交任何写操作。**未办结的记录也能收起来**：学工侧可能
+    长期停在「已派单」（楼栋管理员不处理就没有下一跳），用户得有一个不伪造状态的出口；
+    收起来不影响办结入箱与通知（两者看的是 `notifiedIds`，不是可见性）。
 - **办结通知与收件箱**（`ui/reminder/DormRepairReminder`）：
   - 只在**回到前台**时核对（不做后台轮询）；同一进程 30 分钟内不重复请求。
   - 首跑只建基线；只有「上次同一条未结束 → 这次结束」才入箱

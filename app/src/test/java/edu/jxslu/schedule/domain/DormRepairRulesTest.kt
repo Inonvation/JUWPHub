@@ -78,6 +78,17 @@ class DormRepairRulesTest {
     }
 
     @Test
+    fun `dismissed unfinished record drops off the card`() {
+        // 学工长期停在「已派单」时，用户可以把这条从今日页收起来（只动本机）
+        val pending = record(1)
+        assertTrue(DormRepairRules.shouldShow(pending, snapshot(pending), now))
+        assertFalse(
+            DormRepairRules.shouldShow(pending, snapshot(pending, dismissed = listOf(1L)), now),
+        )
+        assertNull(DormRepairRules.cardRecord(snapshot(pending, dismissed = listOf(1L)), now))
+    }
+
+    @Test
     fun `card prefers active record over older finished one`() {
         val finished = record(1, repair = "已完成", submittedAt = now - 200_000, finishedAt = now - 1_000)
         val active = record(2, submittedAt = now - 100_000)

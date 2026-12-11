@@ -175,7 +175,14 @@ class DormRepairSync(
         // 1) 先试 WebView 现成的 office 会话：不登录、最便宜，刚用过报修页时一定新鲜。
         //    这也是自动检查的主路径——用户提交后关窗/回前台，卡片立刻能拿到新记录。
         val fallback = webClient.fetch()
-        if (fallback is DormRepairWebClient.Result.Ok) return Fetch.Ok(fallback.body)
+        // 只认 `success:true` 的应答：学工在会话没建好时回 HTTP 200 +
+        // `{"success":false,"msg":"您当前未登录"}`，把它当数据会让 CAS 兜底永远不跑，
+        // 用户只能看到一句「您当前未登录」（2026-12-11 用户报「无法更新」）。
+        if (fallback is DormRepairWebClient.Result.Ok &&
+            DormRepairParser.isUsable(fallback.body)
+        ) {
+            return Fetch.Ok(fallback.body)
+        }
 
         // 2) 再考虑 CAS：手动刷新不设限；自动检查只在「进程里已有 CAS cookie
         //    （别的同步刚登过）」或「距上次自动登录 ≥ 12 小时」时才走。
@@ -188,6 +195,7 @@ class DormRepairSync(
         } else {
             null
         }
+        var casRejection: String? = null
         if (ensure is CasEnsureResult.Ready) {
             val viaCas = runCatching {
                 // 报修这条链是「WebView 优先、CAS 兜底」：CAS 失败的原因由下面的兜底文案承担，
@@ -203,20 +211,39 @@ class DormRepairSync(
                     ).bodyOrNull()
                 }
             }.getOrNull()
-            // 只认 JSON：手登链路偶尔会回一张 CAS 登录页 HTML（200），那是「会话没建好」，
-            // 不是数据；别把登录页丢给解析器。
-            if (viaCas != null && viaCas.trimStart().startsWith("{")) return Fetch.Ok(viaCas)
+            // 只认 JSON + `success:true`：手登链路偶尔会回一张 CAS 登录页 HTML（200），
+            // office 会话没建好时则回 `success:false`——两者都不是数据，别丢给解析器。
+            if (viaCas != null) {
+                if (DormRepairParser.isUsable(viaCas)) return Fetch.Ok(viaCas)
+                casRejection = viaCas
+            }
         }
 
         return when (fallback) {
-            is DormRepairWebClient.Result.Ok -> Fetch.Ok(fallback.body)
+            is DormRepairWebClient.Result.Ok -> Fetch.Failed(rejectionMessage(fallback.body))
             DormRepairWebClient.Result.NoSession -> when {
+                casRejection != null -> Fetch.Failed(rejectionMessage(casRejection))
                 ensure == null -> Fetch.NoSession
                 ensure is CasEnsureResult.Ready ->
                     Fetch.Failed("没取到学工报修数据（学工会话或网络异常）")
                 else -> Fetch.Failed(describeCas(ensure))
             }
-            is DormRepairWebClient.Result.Failed -> Fetch.Failed(fallback.message)
+            is DormRepairWebClient.Result.Failed ->
+                if (casRejection != null) {
+                    Fetch.Failed(rejectionMessage(casRejection))
+                } else {
+                    Fetch.Failed(fallback.message)
+                }
+        }
+    }
+
+    /** 学工拒绝应答的原因：登录/会话类统一引导回报修页，其余把服务端原文带给用户。 */
+    private fun rejectionMessage(body: String): String {
+        val server = DormRepairParser.failureMessage(body)
+        return if (server == null || "登录" in server) {
+            "学工会话已失效，打开报修页登录一次再刷新"
+        } else {
+            "学工报修列表没有取到：$server"
         }
     }
 

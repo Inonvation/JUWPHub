@@ -157,6 +157,22 @@ class DormRepairParserTest {
     }
 
     @Test
+    fun `success false is not usable and keeps the server message`() {
+        // 会话没建好时学工回的就是这一句（HTTP 200），不能当列表数据
+        val rejected = """{"success":false,"msg":"您当前未登录"}"""
+        assertFalse(DormRepairParser.isUsable(rejected))
+        assertEquals("您当前未登录", DormRepairParser.failureMessage(rejected))
+
+        assertTrue(DormRepairParser.isUsable(response(pending)))
+        assertNull(DormRepairParser.failureMessage(response(pending)))
+
+        // 空应答 / HTML 登录页同样不可用，也不给「原因」
+        assertFalse(DormRepairParser.isUsable(""))
+        assertFalse(DormRepairParser.isUsable("<html>login</html>"))
+        assertNull(DormRepairParser.failureMessage("<html>login</html>"))
+    }
+
+    @Test
     fun `unknown labels degrade without crashing`() {
         val body = """
             {"success":true,"data":{"formsConfig":"[]","formsUserList":[

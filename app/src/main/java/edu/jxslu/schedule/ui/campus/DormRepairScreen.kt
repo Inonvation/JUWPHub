@@ -56,7 +56,7 @@ import kotlinx.coroutines.launch
  * 宿舍报修详情（DESIGN §3.15 / §4.49，2026-10-19）：今日页卡片 / 收件箱通知的落点。
  *
  * 纯原生只读页：状态、报修字段、审批流程、当前处理人。底部「去学工报修页核对」
- * 打开现有 `XgFormActivity`，需要看官方页面时用；「完成并隐藏」**只写本机快照**，
+ * 打开现有 `XgFormActivity`，需要看官方页面时用；「完成并隐藏 / 不再显示这条」**只写本机快照**，
  * 不向学工提交任何写操作（真正的办结/评价在官方页面里由用户自己操作）。
  */
 @Composable
@@ -386,6 +386,7 @@ private fun RepairActionsCard(
     onOpenWeb: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val finished = DormRepairRules.isFinished(record)
     AppCard {
         OutlinedButton(
             onClick = onOpenWeb,
@@ -393,17 +394,21 @@ private fun RepairActionsCard(
         ) {
             Text("去学工报修页核对")
         }
-        if (DormRepairRules.isFinished(record)) {
-            Spacer(Modifier.height(8.dp))
-            Button(
-                onClick = onDismiss,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text("完成并隐藏（仅本机）")
-            }
-            SettingsNote("只隐藏本机卡片，报修状态仍以学工系统为准。")
-        } else {
-            SettingsNote("报修状态由学工系统更新；本页只读，不会修改你的单据。")
+        Spacer(Modifier.height(8.dp))
+        Button(
+            onClick = onDismiss,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            // 学工那边可能长期停在「已派单」（楼栋管理员不处理就没有下一跳），
+            // 用户得有个出口把这条从今日页收起来；只动本机快照，不伪造状态。
+            Text(if (finished) "完成并隐藏（仅本机）" else "不再显示这条（仅本机）")
         }
+        SettingsNote(
+            if (finished) {
+                "只隐藏本机卡片，报修状态仍以学工系统为准。"
+            } else {
+                "学工那边还没办结时也能先收起来；进度仍以学工系统为准，本页不会修改你的单据。"
+            },
+        )
     }
 }

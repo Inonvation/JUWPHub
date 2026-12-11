@@ -42,7 +42,7 @@ class DormRepairStore(context: Context) : MirroredJsonStore<DormRepairSnapshot>(
 
     /**
      * 解析结果 + 最近 20 条记录；**UI 侧字段以当前内存为准合并**：
-     * 网络请求在飞的时候用户可能刚点过「完成并隐藏」，直接用请求开始时的快照覆盖会把隐藏弄丢。
+     * 网络请求在飞的时候用户可能刚点过「隐藏」，直接用请求开始时的快照覆盖会把隐藏弄丢。
      * `tracking` 只增不减——用户用过报修一次，之后的 App 打开检查就长期保留（用户选择的能力）。
      */
     suspend fun save(fetched: DormRepairSnapshot) {
@@ -74,7 +74,7 @@ class DormRepairStore(context: Context) : MirroredJsonStore<DormRepairSnapshot>(
      */
     suspend fun clear() = clearStored()
 
-    /** 详情页「完成并隐藏」：只影响本机卡片，不改学工状态。 */
+    /** 详情页收起一条（「完成并隐藏」/「不再显示这条」）：只影响本机卡片，不改学工状态。 */
     suspend fun dismiss(formUserId: Long) = mutate { current ->
         current.copy(
             dismissedIds = (current.dismissedIds + formUserId).distinct().takeLast(MAX_DISMISSED),

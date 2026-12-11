@@ -55,8 +55,8 @@ import me.rerere.hugeicons.stroke.Repair
  *
  * 自上而下：
  * 1. **标题行**：「收件箱」+ 今日条数 + 右侧「查看更多」；整行点开收件箱页；
- * 2. **宿舍报修行**（[DormRepairRules.cardRecord] 口径：在途优先，否则 3 天内已完成且
- *    未被「完成并隐藏」）——在途状态不是 inbox 消息，不写 `inbox_messages`（收件箱只收
+ * 2. **宿舍报修行**（[DormRepairRules.cardRecord] 口径：在途优先，否则 3 天内已完成；
+ *    用户收起的不显示）——在途状态不是 inbox 消息，不写 `inbox_messages`（收件箱只收
  *    「发生过的事实」，在途是随时会刷新的当前态），渲染在这里只是**状态展示**；
  *    点行进 `DORM_REPAIR` 详情页。没有可见记录时整行不渲染；
  * 3. **今天的消息**：只列今天（`InboxRules.timeGroupOf` 的 TODAY 桶同口径，本地时区）；

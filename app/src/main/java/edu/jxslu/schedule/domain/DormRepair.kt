@@ -52,7 +52,7 @@ data class DormRepairFlowNode(
  * 本机快照（`filesDir/dorm_repair.json`）。
  *
  * - [records] 只存列表接口最近 20 条，个人字段已在解析时丢掉；
- * - [dismissedIds] = 用户在详情页点过「完成并隐藏」的记录，今日页不再渲染；
+ * - [dismissedIds] = 用户在详情页收起来（「完成并隐藏」/「不再显示这条」）的记录，今日页不再渲染；
  * - [notifiedIds] = 已经为它发过「已完成」通知/入箱的记录，防重复；
  * - [checkedOnce] / [tracking] 是「打开 App 时要不要查」的闸门：
  *   首装/升级后查一次建基线；只有用户用过报修（打开过报修页或有在途记录）才持续查，

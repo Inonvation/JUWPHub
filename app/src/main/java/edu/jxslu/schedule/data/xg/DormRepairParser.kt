@@ -76,6 +76,28 @@ object DormRepairParser {
             .take(MAX_RECORDS)
     }
 
+    /**
+     * 应答能不能当数据用：只认 `success == true`。
+     *
+     * 学工 office 接口在会话没建好时回 **HTTP 200** + `{"success":false,"msg":"您当前未登录"}`。
+     * 旧实现把这段 JSON 当成功应答交给 [parse]，用户看到的就是那句「您当前未登录」，
+     * 而 CAS 兜底因为「已经有 Ok 应答」永远不跑——卡片只能停在旧快照上
+     * （2026-12-11 用户报「报修一直停在已派单、无法更新」）。
+     */
+    fun isUsable(jsonText: String): Boolean = successFlag(jsonText) == true
+
+    /** 失败应答里的 `msg`（给用户看的原因）；不是 JSON 或没有 msg 返回 null。 */
+    fun failureMessage(jsonText: String): String? = runCatching {
+        Json.parseToJsonElement(jsonText).jsonObject["msg"]
+            ?.jsonPrimitive
+            ?.contentOrNull
+            ?.takeIf { it.isNotBlank() }
+    }.getOrNull()
+
+    private fun successFlag(jsonText: String): Boolean? = runCatching {
+        Json.parseToJsonElement(jsonText).jsonObject["success"]?.jsonPrimitive?.booleanOrNull
+    }.getOrNull()
+
     /** config 是 JSON 字符串（正常形态），也兼容直接给数组的形态。 */
     private fun parseLabels(element: JsonElement?): Map<Long, String> {
         if (element == null) return emptyMap()
