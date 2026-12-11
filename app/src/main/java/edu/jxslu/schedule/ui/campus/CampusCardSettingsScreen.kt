@@ -340,7 +340,18 @@ fun CampusCardSettingsScreen(
                                     "${YktArrival.arrivalPollIntervalMs(System.currentTimeMillis() - watching.startedAt) / 1000} 秒检测一次",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.weight(1f),
                             )
+                            // 手动收场（2026-12-11 用户要求）：点错「我已付款」/ 码没人扫时，
+                            // 不该被锁在等待里干等 30 分钟。只停本机轮询，不动钱。
+                            TextButton(onClick = {
+                                viewModel.cancelArrivalWatch()
+                                scope.launch {
+                                    snackbar.showNotice(
+                                        AppNoticeVisuals("已停止等待到账（未扣款）", tone = NoticeTone.Info),
+                                    )
+                                }
+                            }) { Text("停止等待", style = MaterialTheme.typography.bodySmall) }
                         }
                     }
                     Row(
@@ -689,8 +700,13 @@ fun CampusCardSettingsScreen(
                     }
                 }
             },
+            // 他人扫码给我充：按填好的金额下单，出「收银台」二维码（金额固定、扫码方免登录付款）
+            onScanPay = { yuan, toElectric -> viewModel.requestShareQr(yuan, toElectric) },
         )
     }
+
+    // 出码弹窗（与侧栏充值宿主共用同一个实现）
+    CampusScanPayHost(viewModel)
 
     // 「正在确认到账」弹窗（微信返回且未立即到账时；关闭不影响轮询）
     val pendingConfirm by viewModel.pendingConfirmVisible.collectAsStateWithLifecycle()

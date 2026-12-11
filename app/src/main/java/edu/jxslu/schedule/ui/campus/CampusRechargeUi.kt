@@ -1,18 +1,23 @@
 package edu.jxslu.schedule.ui.campus
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.text.KeyboardOptions
@@ -24,15 +29,24 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import edu.jxslu.schedule.domain.MoneyFormat
+import edu.jxslu.schedule.domain.YktPayCode
 import edu.jxslu.schedule.domain.YktPayment
 import edu.jxslu.schedule.ui.common.AmountHeroText
 import edu.jxslu.schedule.ui.common.AppConfirmDialog
 import edu.jxslu.schedule.ui.common.AppInfoDialog
+import edu.jxslu.schedule.ui.common.CodeBitmaps
+import edu.jxslu.schedule.ui.common.GallerySaveResult
 import edu.jxslu.schedule.ui.common.ImeAwareModalBottomSheet
+import edu.jxslu.schedule.ui.common.NoticeTone
 import edu.jxslu.schedule.ui.common.RechargeRiskNote
+import edu.jxslu.schedule.ui.common.saveBitmapToGallery
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * 校园卡充值/到账共享 UI（DESIGN §4.19「充值」、§3.10）。
@@ -69,6 +83,11 @@ fun RechargeSheet(
     onDismiss: () -> Unit,
     /** [toElectricAccount] = true 表示充到电子账户（`yktcard` 走 accinfo type）。 */
     onLaunch: (yuan: String, toElectricAccount: Boolean) -> Unit,
+    /**
+     * 「他人扫码给我充值」入口（2026-12-11）。null = 不显示这一行（例如凭证未开启）。
+     * 金额取本页填好的值：点下去由宿主按该金额下单、出收银台二维码。
+     */
+    onScanPay: ((yuan: String, toElectricAccount: Boolean) -> Unit)? = null,
 ) {
     var amount by rememberSaveable { mutableStateOf("") }
     var confirmStep by remember { mutableStateOf(false) }
@@ -166,11 +185,29 @@ fun RechargeSheet(
                     ) { Text(preset) }
                 }
             }
-            androidx.compose.material3.Button(
-                onClick = { confirmStep = true },
-                enabled = valid,
+            // 「下一步」在右、「他人扫码充」在左（2026-12-11 用户要求的位置）。
+            // 金额取本页填的那个，宿主据此下单，扫码方扫开就是这笔单的收银台。
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text(if (toElectric) "立即支付" else "下一步") }
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (onScanPay != null) {
+                    OutlinedButton(
+                        onClick = {
+                            val yuanValue = amount
+                            onDismiss()
+                            onScanPay(yuanValue, toElectric)
+                        },
+                        enabled = valid,
+                        modifier = Modifier.weight(1f),
+                    ) { Text("他人扫码充") }
+                }
+                androidx.compose.material3.Button(
+                    onClick = { confirmStep = true },
+                    enabled = valid,
+                    modifier = Modifier.weight(1f),
+                ) { Text(if (toElectric) "立即支付" else "下一步") }
+            }
         }
     }
 
@@ -394,5 +431,214 @@ fun CampusPayResultDialogHost() {
         }
     }
     paid?.let { CampusPaymentDialog(payment = it, onDismiss = { paid = null }) }
+}
+
+/**
+ * 「他人扫码给我充值」出码弹窗（2026-12-11 用户要求做成正式功能）。
+ *
+ * 码里是官方 H5 的深链＋本机会话：`…/campus-card/?name=cardRecharge&synjones-auth=<token>`。
+ * 官方 H5 自己就这么内嵌（`frontConfig.campusCard + "?name=cardRecharge&synjones-auth=" + token`），
+ * 页面 `created` 从 URL 取 `synjones-auth` 直接进 store——**所以扫开就是充值页，免登录**
+ * （2026-12-11 真机实测：没有 App 会话的浏览器直接显示「正式卡 + 余额」）。扫码方只要输金额、
+ * 用自己微信付款，钱进这张卡；金额没法预填，官方页只读 `rechargeType` 一个参数。
+ *
+ * **警告文案不许删**：同一个 token 能调 `codebarPayinfo` 取付款码，扫到这张码 = 能刷这张卡，
+ * 不只是"能给我充值"。作废只能改查询密码（平台没有单 token 吊销接口）。
+ */
+@Composable
+fun ScanPayQrDialog(
+    link: String,
+    /** 本单固定金额（元，展示用）。 */
+    amountYuan: String,
+    /** 充到的卡号（6 位；空 = 拿不到，不显示数字，宁缺勿错）。 */
+    cardAccount: String,
+    onDismiss: () -> Unit,
+    onNotice: (String, NoticeTone) -> Unit,
+) {
+    val context = LocalContext.current
+    // 恒出**黑码白底**（不跟随深色主题）：这张码要给另一台手机的微信扫，
+    // 反色码在部分扫码器/相册识别上不稳（本机深色主题下实测只能反色解出）。
+    val bitmap = remember(link) { CodeBitmaps.render(YktPayCode.qrMatrix(link), dark = false) }
+    val scope = rememberCoroutineScope()
+    val muted = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+    AppConfirmDialog(
+        title = "让他人扫码充值",
+        confirmLabel = "保存到相册",
+        onConfirm = {
+            scope.launch {
+                val name = "ykt_sharepay_${System.currentTimeMillis()}.png"
+                val result = withContext(Dispatchers.IO) {
+                    runCatching { saveBitmapToGallery(context, bitmap, name) }.getOrNull()
+                }
+                when (result) {
+                    is GallerySaveResult.Saved ->
+                        onNotice("已存入相册：微信「扫一扫 → 相册」选这张图", NoticeTone.Success)
+                    is GallerySaveResult.Failed -> onNotice(result.message, NoticeTone.Error)
+                    null -> onNotice("保存失败（相册写入异常）", NoticeTone.Error)
+                }
+            }
+        },
+        onDismiss = onDismiss,
+        danger = false,
+        dismissLabel = "关闭",
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            amountYuan.toBigDecimalOrNull()?.let {
+                AmountHeroText("¥" + it.setScale(2, java.math.RoundingMode.HALF_UP).toPlainString())
+            }
+            // 充到哪张卡：与二次确认弹窗同一口径（充错账户是钱的事）；卡号拿不到就不显示数字
+            Text(
+                text = cardAccount.takeIf { it.isNotBlank() }?.let { "充到 正式卡（卡号 $it）" } ?: "充到 正式卡",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            // 二维码居中（2026-12-11 用户要求）
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                androidx.compose.foundation.layout.Box(
+                    modifier = Modifier
+                        .background(
+                            color = androidx.compose.ui.graphics.Color.White,
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
+                        )
+                        .padding(8.dp),
+                ) {
+                    Image(
+                        bitmap = bitmap.asImageBitmap(),
+                        contentDescription = "他人扫码充值二维码",
+                        modifier = Modifier.size(200.dp),
+                    )
+                }
+            }
+            Text(
+                text = "对方扫码 → 官方收银台（金额已定）→ 立即付款，钱进这张卡；30 分钟内有效、一码一单。",
+                style = MaterialTheme.typography.bodySmall,
+                color = muted,
+            )
+            Text(
+                text = "可使用其他信任的微信账号扫码充值，请勿随意分享给他人，否则后果自负。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+            Text(
+                text = "请先小额充值确认到账成功并且能支付再使用；接口可能变更，请以「水宝宝」充值为准，损失概不负责。",
+                style = MaterialTheme.typography.bodySmall,
+                color = muted,
+            )
+        }
+    }
+}
+
+/**
+ * 出码弹窗宿主：订阅 [CampusCardViewModel.shareQrLink]，非 null 就弹。
+ *
+ * 两个出码入口（侧栏充值宿主、一卡通设置页）都挂这一个实现，别各写一份。
+ */
+@Composable
+fun CampusScanPayHost(viewModel: CampusCardViewModel) {
+    val link by viewModel.shareQrLink.collectAsStateWithLifecycle()
+    val yuan by viewModel.shareQrYuan.collectAsStateWithLifecycle()
+    val cardAccount by viewModel.shareQrCard.collectAsStateWithLifecycle()
+    val loading by viewModel.shareQrLoading.collectAsStateWithLifecycle()
+    val arrival by viewModel.arrivalState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    // 关掉码之后问一句「付了没」：不付的话要能把等待清掉，否则充值入口会灰 30 分钟
+    var askPaidAfterClose by remember { mutableStateOf(false) }
+
+    // 码还在屏幕上、本机已经检测到到账 → 自动收码，把「充值成功」弹窗让出来（2026-12-11 用户要求）
+    LaunchedEffect(arrival) {
+        if (arrival is CampusCardViewModel.ArrivalState.Arrived) viewModel.closeShareQr()
+    }
+
+    if (loading) {
+        RechargeQrLoadingDialog(yuan)
+    }
+
+    link?.let { value ->
+        if (value.isBlank()) {
+            AppInfoDialog(
+                title = "没能生成二维码",
+                onDismiss = { viewModel.closeShareQr() },
+                dismissLabel = "关闭",
+            ) {
+                Text(
+                    "下单或取会话失败：确认凭证已开启、网络可用、当前在充值服务时间内，再重试。",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+        } else {
+            ScanPayQrDialog(
+                link = value,
+                amountYuan = yuan,
+                cardAccount = cardAccount,
+                onDismiss = {
+                    viewModel.closeShareQr()
+                    askPaidAfterClose = true
+                },
+                onNotice = { text, _ ->
+                    android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_SHORT).show()
+                },
+            )
+        }
+    }
+
+    if (askPaidAfterClose) {
+        AppConfirmDialog(
+            title = "对方付了吗？",
+            confirmLabel = "已支付，继续等",
+            onConfirm = { askPaidAfterClose = false },
+            onDismiss = {
+                askPaidAfterClose = false
+                viewModel.cancelArrivalWatch()
+            },
+            // 只是停本机等待，不动钱
+            danger = false,
+            dismissLabel = "还没付",
+        ) {
+            Text(
+                "「已经付了」会继续在本机等余额变化（最多 30 分钟）；" +
+                    "「还没付」则停止等待、解锁充值入口，不涉及扣款，订单由平台自动失效。",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+    }
+}
+
+/**
+ * 出码等待层（2026-12-11 用户要求：出码别再看起来没反应）。
+ *
+ * 下单要两跳（`queryCard?scene=recharge` → `thirdOrder`），1–3 秒里屏幕上原本什么都没有。
+ * 这里用不可关闭的小窗顶住，出码后由 [CampusScanPayHost] 换成二维码。
+ */
+@Composable
+private fun RechargeQrLoadingDialog(amountYuan: String) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = {}, properties = androidx.compose.ui.window.DialogProperties(
+        dismissOnBackPress = false,
+        dismissOnClickOutside = false,
+    )) {
+        androidx.compose.material3.Surface(
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surface,
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 20.dp),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+            ) {
+                androidx.compose.material3.CircularProgressIndicator(
+                    modifier = Modifier.size(20.dp),
+                    strokeWidth = 2.dp,
+                )
+                androidx.compose.foundation.layout.Spacer(Modifier.size(12.dp))
+                Text(
+                    text = amountYuan.toBigDecimalOrNull()?.let { "正在下单并生成二维码（¥$amountYuan）…" }
+                        ?: "正在下单并生成二维码…",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+        }
+    }
 }
 

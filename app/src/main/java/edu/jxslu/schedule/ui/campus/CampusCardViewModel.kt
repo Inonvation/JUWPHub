@@ -581,6 +581,149 @@ class CampusCardViewModel(
         }
     }
 
+    /**
+     * 「他人扫码给我充值」的二维码内容（2026-12-11 用户要求做成正式功能）。
+     *
+     * 链路：本机按填好的金额**只建单**（`rechargeCreate(startPayment = false)`），
+     * 二维码 = 收银台深链 `…/payment/?orderid=…&synjones-auth=<token>&payid=63`。
+     * 扫码方扫开就是这笔单的收银台：免登录、金额固定、微信渠道已预选，点一次「立即付款」
+     * 就唤起他自己的微信支付（`getInfo` 读 `token/orderid/payid`，见收银台 app.js）。
+     *
+     * 两次踩坑记在这里，别再试：
+     * - 再带 `paytypeid`+`paytype` 会让收银台的 `payMethod.payid` watcher 多发一次支付请求，
+     *   平台回「请求重入时，参数与首次请求时不一致」；
+     * - 本机若先跑一次 `payDirect`（发起支付），收银台再发同样会被判重入——所以只建单。
+     *
+     * 自动跳微信做不到（`weixin://` 需要用户手势），扫码后必须点一次。
+     * **这条链接等于账户钥匙**（token 能调 `codebarPayinfo` 取付款码），且一码一单、30 分钟失效
+     * （平台 `delayTime=30`）。作废只能改查询密码。
+     */
+    private val _shareQrLink = MutableStateFlow<String?>(null)
+
+    /** 非 null = UI 弹二维码；空串 = 下单/取会话失败。 */
+    val shareQrLink: StateFlow<String?> = _shareQrLink
+
+    /** 本次出码固定的金额（元，展示用；二维码里它已经落在订单上，改不了）。 */
+    private val _shareQrYuan = MutableStateFlow("")
+
+    val shareQrYuan: StateFlow<String> = _shareQrYuan
+
+    /**
+     * 本次出码充到的卡号（6 位，与下单链路同一个 `cardAccount`）。
+     *
+     * 必须显示：充值二次确认那一屏的口径是「充错账户是钱的事」（DESIGN §4.19），
+     * 出码这一屏同样得让人看见充到哪张卡；账户下有多张卡/换过卡时尤其重要。
+     */
+    private val _shareQrCard = MutableStateFlow("")
+
+    val shareQrCard: StateFlow<String> = _shareQrCard
+
+    /**
+     * 出码进行中（2026-12-11 用户要求「出码别再干等」）。
+     *
+     * 下单要两跳（`queryCard?scene=recharge` → `thirdOrder`），正常 1–3 秒；这段时间
+     * 弹层已经关了、屏幕上什么都没有，观感就是「点了没反应」。UI 用这个状态先弹一个
+     * 「正在生成二维码」的等待层，出码后再切成二维码。
+     */
+    private val _shareQrLoading = MutableStateFlow(false)
+
+    val shareQrLoading: StateFlow<Boolean> = _shareQrLoading
+
+    /**
+     * 按 [yuan] 下单并出「他人扫码付」的码。金额必须已在本机填好——预填不了金额，
+     * 只能先在本地把单建出来（这也顺便把到账轮询接上：扫码方付完本机照样弹「充值成功」）。
+     */
+    fun requestShareQr(yuan: String, toElectric: Boolean = false) {
+        if (_shareQrLoading.value) return
+        _shareQrLoading.value = true
+        viewModelScope.launch {
+            try {
+                val saved = credentialStore.read()
+                if (saved == null) {
+                    _shareQrLink.value = ""
+                    return@launch
+                }
+                val orderFen = parsedFenOf(yuan)
+                if (orderFen <= 0) {
+                    _shareQrLink.value = ""
+                    return@launch
+                }
+                val target = if (toElectric) {
+                    runCatching { repo.electricAccountType(saved.username, saved.password) }.getOrNull()
+                } else {
+                    null
+                }
+                val placed = runCatching {
+                    withTimeoutOrNull(RECHARGE_TIMEOUT_MS) {
+                        // startPayment = false：只建单。本机再打一次 /blade-pay/pay 的话，
+                        // 扫码方在收银台点「立即付款」时平台会回「请求重入时，参数与首次请求时不一致」
+                        repo.rechargeCreate(
+                            saved.username,
+                            saved.password,
+                            yuan,
+                            targetAccount = target,
+                            startPayment = false,
+                        )
+                    }
+                }.getOrNull()
+                val token = runCatching { repo.sessionToken(saved.username, saved.password) }.getOrNull()
+                val orderId = placed?.order?.orderId
+                if (placed == null || token.isNullOrBlank() || orderId.isNullOrBlank()) {
+                    _shareQrLink.value = ""
+                    return@launch
+                }
+                // 到账基线 + 落盘（与普通充值同口径：扫码方在另一台手机付完，本机也要能确认到账）
+                val startedAt = System.currentTimeMillis()
+                _arrivalBaseFen = placed.cardBalanceBeforeFen
+                _arrivalAccount = placed.cardAccount
+                _arrivalTarget = placed.targetAccount
+                _arrivalWalletBaseFen = placed.walletBalanceBeforeFen
+                prefs.setPendingRecharge(
+                    fen = orderFen,
+                    at = startedAt,
+                    balanceBeforeFen = placed.cardBalanceBeforeFen,
+                    cardAccount = placed.cardAccount,
+                    targetAccount = placed.targetAccount,
+                    walletBalanceBeforeFen = placed.walletBalanceBeforeFen,
+                )
+                startArrivalWatch(saved.username, saved.password, orderFen, startedAt)
+                _shareQrYuan.value = yuan
+                _shareQrCard.value = placed.cardAccount
+                // 只带 `payid`（预选渠道），**不要**再带 `paytypeid`+`paytype`：那两个会让收银台
+                // 的 `payMethod.payid` watcher 再发一次支付请求，平台直接回
+                // 「请求重入时，参数与首次请求时不一致」（2026-12-11 真机踩到）。
+                _shareQrLink.value = "https://yktwx.juwp.edu.cn/payment/?orderid=$orderId" +
+                    "&synjones-auth=$token&payid=$PAY_TYPE_ID_WECHAT_FOR_SHARE"
+            } finally {
+                // 无论成功、失败还是提前 return，等待层都要收掉（漏了就是一直转圈）
+                _shareQrLoading.value = false
+            }
+        }
+    }
+
+    fun closeShareQr() {
+        _shareQrLink.value = null
+    }
+
+    /**
+     * 手动停止「等待到账」（2026-12-11 用户要求）：不再等这笔，解锁充值入口。
+     *
+     * 场景：出过码没人扫 / 点了「我已付款」其实没付——30 分钟窗口里充值按钮会一直灰着，
+     * 之前只有「我没有付款」一个出口，错过就干等。**只停本机的等待与轮询**，
+     * 已下的订单由平台 30 分钟自动失效，不涉及扣款。
+     */
+    fun cancelArrivalWatch() {
+        watchJob?.cancel()
+        watchJob = null
+        _pendingConfirmVisible.value = false
+        _arrivalState.value = ArrivalState.Idle
+        _arrivalBaseFen = null
+        _arrivalAccount = null
+        _arrivalTarget = null
+        _arrivalWalletBaseFen = null
+        viewModelScope.launch { runCatching { prefs.clearPendingRecharge() } }
+    }
+
     /** 下单后启动轮询（基线/持久化已就绪；startedAt=下单时刻，进程重启恢复也用它）。 */
     private fun watchRechargeArrivalLaunch(username: String, password: String, orderFen: Long, startedAt: Long) {
         startArrivalWatch(username, password, orderFen, startedAt)
@@ -893,6 +1036,9 @@ class CampusCardViewModel(
 
     companion object {
         private const val LOGIN_TOTAL_TIMEOUT_MS = 30_000L
+
+        /** 收银台深链里预选的支付方式（63 = 微信充值，平台 `getpayinfo` 的 payList 里只有它）。 */
+        private const val PAY_TYPE_ID_WECHAT_FOR_SHARE = "63"
 
         /** 充值下单总超时（queryCard + thirdOrder 两跳，正常 1–3 秒）。 */
         private const val RECHARGE_TIMEOUT_MS = 20_000L

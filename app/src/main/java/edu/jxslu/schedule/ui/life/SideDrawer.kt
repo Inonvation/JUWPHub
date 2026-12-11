@@ -80,6 +80,8 @@ import edu.jxslu.schedule.domain.AccountMask
 import edu.jxslu.schedule.domain.MoneyFormat
 import edu.jxslu.schedule.domain.ShortcutSettings
 import edu.jxslu.schedule.ui.campus.CampusCardViewModel
+import edu.jxslu.schedule.ui.campus.CampusWatchCancelBus
+import edu.jxslu.schedule.ui.common.AppConfirmDialog
 import edu.jxslu.schedule.ui.common.NoticeTone
 import edu.jxslu.schedule.ui.common.ShortcutLauncher
 import edu.jxslu.schedule.ui.common.ShortcutPinner
@@ -711,6 +713,17 @@ private fun WalletHero(
     val primary = MaterialTheme.colorScheme.primary
     val onSurface = MaterialTheme.colorScheme.onSurface
     val muted = onSurface.copy(alpha = 0.55f)
+    // 等待到账时点「充值」不再是死按钮：先问要不要停止等待（2026-12-11 用户要求）
+    var showWatchStop by remember { mutableStateOf(false) }
+    if (showWatchStop) {
+        WatchStopDialog(
+            onDismiss = { showWatchStop = false },
+            onStop = {
+                showWatchStop = false
+                CampusWatchCancelBus.requestStop()
+            },
+        )
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -779,11 +792,10 @@ private fun WalletHero(
             }
             // 与余额数字同一行、垂直居中：上一版挂在「校园卡余额」小标题那一行，看着没对齐。
             RechargeButton(
-                onClick = onRecharge,
-                // 一卡通充值有到账等待时锁入口（2026-10-22）：等待中再下一单会覆盖基线
-                // 与 pendingRecharge，第一笔的到账判定就丢了——与设置页「充值」按钮的
-                // enabled = watching == null 同一道闸。
-                enabled = !arrivalWatching,
+                // 等待中：给「停止等待」的出口，而不是让按钮点不动（2026-12-11 用户要求）；
+                // 锁的是「再下一单」（会覆盖基线与 pendingRecharge），不是「点不动」。
+                onClick = { if (arrivalWatching) showWatchStop = true else onRecharge() },
+                enabled = true,
             )
         }
         // 电子账户与寝室电费并成一行（2026-10-21 用户口径）：两项都是可点的余额，
@@ -933,6 +945,17 @@ private fun WalletDetailSheet(
     // 按钮动作先播完弹层退场再执行（账单页 / 充值弹层不会和这张弹层重叠一帧）
     val sheetState = rememberModalBottomSheetState()
     val dismissThen = rememberSheetDismisser(sheetState, onDismiss)
+    // 等待到账时点「充值」同样给出口（2026-12-11）：与钱包卡上的按钮同一套弹窗
+    var showWatchStop by remember { mutableStateOf(false) }
+    if (showWatchStop) {
+        WatchStopDialog(
+            onDismiss = { showWatchStop = false },
+            onStop = {
+                showWatchStop = false
+                CampusWatchCancelBus.requestStop()
+            },
+        )
+    }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
             modifier = Modifier
@@ -991,10 +1014,13 @@ private fun WalletDetailSheet(
                     modifier = Modifier.weight(1f),
                 ) { Text("账单") }
                 Button(
-                    onClick = { dismissThen(onRecharge) },
+                    onClick = {
+                        // 等待到账中：先问要不要停止等待，别让按钮点了没反应
+                        if (isCampus && campusRechargeLocked) showWatchStop = true else dismissThen(onRecharge)
+                    },
                     modifier = Modifier.weight(1f),
-                    // 只锁一卡通那格的充值；电费充值没有到账轮询，不受影响
-                    enabled = !isCampus || !campusRechargeLocked,
+                    // 只锁一卡通那格的「再下一单」；电费充值没有到账轮询，不受影响
+                    enabled = true,
                 ) { Text("充值") }
             }
         }
@@ -1365,3 +1391,31 @@ private const val BALANCE_NOTE =
 
 /** 电费说明（钱包详情弹层，2026-09-24 用户给的原话；只有这一处口径）。 */
 private const val ELECTRICITY_NOTE = "受服务器影响，实际费用可能有延迟，电费不足时请及时缴费"
+
+/**
+ * 「上一笔充值还在等确认」的出口（2026-12-11 用户要求）。
+ *
+ * 之前这里只有一条路：等满 30 分钟，或者抓住那个只弹一次的「我没有付款」——
+ * 点错「我已付款」之后，充值入口就一直灰着，用户没法自己收场。
+ * 「停止等待」只停本机的轮询与等待（`CampusCardViewModel.cancelArrivalWatch`），
+ * 不动钱：已下的订单由平台 30 分钟自动失效。
+ */
+@Composable
+private fun WatchStopDialog(onDismiss: () -> Unit, onStop: () -> Unit) {
+    AppConfirmDialog(
+        title = "上一笔充值还在等确认",
+        confirmLabel = "停止等待",
+        onConfirm = onStop,
+        onDismiss = onDismiss,
+        // 只是停本机等待，不动钱：确认键不染红
+        danger = false,
+        dismissLabel = "继续等",
+    ) {
+        Text(
+            "这笔是先前发起、还没确认到账的充值。它的码可能没人扫，微信里也可能没付。" +
+                "不停止的话本机会一直等到 30 分钟窗口结束，期间充值入口是锁着的。\n\n" +
+                "「停止等待」只停本机的等待与轮询，不涉及扣款；已下的订单由平台自动失效。",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+    }
+}

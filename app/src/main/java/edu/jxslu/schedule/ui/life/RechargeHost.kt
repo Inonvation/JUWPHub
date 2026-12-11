@@ -24,6 +24,8 @@ import edu.jxslu.schedule.startActivityOutsideApp
 import edu.jxslu.schedule.ui.campus.CampusArrivalDialog
 import edu.jxslu.schedule.ui.campus.CampusCardViewModel
 import edu.jxslu.schedule.ui.campus.CampusPendingConfirmDialog
+import edu.jxslu.schedule.ui.campus.CampusScanPayHost
+import edu.jxslu.schedule.ui.campus.CampusWatchCancelBus
 import edu.jxslu.schedule.ui.campus.RechargeSheet
 import edu.jxslu.schedule.ui.common.AppNoticeVisuals
 import edu.jxslu.schedule.ui.common.NoticeTone
@@ -191,6 +193,12 @@ fun RechargeHost(
         }
     }
 
+    // 「停止等待到账」信号（2026-12-11）：侧栏那类拿不到本宿主 VM 的入口发这条流，
+    // 收到就停本机轮询并解锁充值入口（不动钱，已下的订单由平台 30 分钟自动失效）。
+    LaunchedEffect(Unit) {
+        CampusWatchCancelBus.requests.collect { campusViewModel.cancelArrivalWatch() }
+    }
+
     val showNotice: (String, NoticeTone) -> Unit = { message, tone ->
         scope.launch { snackbar.showNotice(AppNoticeVisuals(message, tone = tone)) }
     }
@@ -232,8 +240,13 @@ fun RechargeHost(
                     ) { notice -> showNotice(notice.text, notice.tone) }
                 }
             },
+            // 他人扫码给我充：按填好的金额下单，出「收银台」二维码（金额固定、扫码方免登录付款）
+            onScanPay = { yuan, toElectric -> campusViewModel.requestShareQr(yuan, toElectric) },
         )
     }
+
+    // 出码弹窗（两条充值入口共用同一个宿主实现）
+    CampusScanPayHost(campusViewModel)
 
     if (showRoomPicker) {
         PowerRoomPickerSheet(

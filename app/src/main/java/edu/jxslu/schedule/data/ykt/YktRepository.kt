@@ -132,6 +132,17 @@ class YktRepository(
     suspend fun electricAccountType(username: String, password: String): String? =
         rechargeAccountDetail(username, password)?.first
 
+    /**
+     * 当前会话 token（内存里没有就真登录一次）。
+     *
+     * 用途只有一个：「他人扫码给我充值」要把 token 拼进收银台深链，让扫码方免登录
+     * （收银台 `getInfo` 从 URL 读 `synjones-auth`；`/campus-card/` 同理）。
+     * 同一个 token 也能调 `codebarPayinfo` **取付款码**，所以它只许进自己设备的二维码，
+     * 不许落日志、不许外发，见 [edu.jxslu.schedule.ui.campus.CampusCardViewModel.requestShareQr]。
+     */
+    suspend fun sessionToken(username: String, password: String): String =
+        cachedToken ?: doLogin(username, password)
+
     // ------------------------------------------------------------------
     // 充值（DESIGN §4.19「充值」；用户主动触发，无自动充值）
     // ------------------------------------------------------------------
@@ -162,6 +173,15 @@ class YktRepository(
          * null = 正式卡（`yktcard` 传 6 位卡号，2026-09-21 实测口径）。
          */
         targetAccount: String? = null,
+        /**
+         * 是否立刻发起一次支付（`payDirect`，本机直拉微信）。
+         *
+         * **给「他人扫码付」传 false**（2026-12-11）：那种流程只建单、出收银台二维码，
+         * 支付请求由扫码方在自己的微信里发。本机若先打一次 `/blade-pay/pay`，
+         * 收银台再打就会被平台当成重入并回
+         * 「请求重入时，参数与首次请求时不一致」（本机与收银台的 UA/参数必然不同）。
+         */
+        startPayment: Boolean = true,
     ): YktRechargeStart {
         val token = cachedToken ?: doLogin(username, password)
 
@@ -226,7 +246,10 @@ class YktRepository(
                 ?: throw YktException.Protocol(
                     "下单重定向未带订单号（跳转至 ${location.substringBefore('?')}，平台可能已改版）",
                 )
-            payDirect(orderId, token)?.let { return started(it) }
+            // 「他人扫码付」只建单不发起支付：支付请求必须由扫码方那一侧发（见 startPayment）
+            if (startPayment) {
+                payDirect(orderId, token)?.let { return started(it) }
+            }
             return started(YktRechargeOrder.Cashier(orderId = orderId, cashierUrl = location))
         }
         val orderId = extractOrderId(raw.text, raw.httpCode)
@@ -234,6 +257,12 @@ class YktRepository(
                 if (raw.httpCode in 200..299) "下单未返回订单号（平台可能已改版）"
                 else "下单失败（HTTP ${raw.httpCode}，平台可能已改版）",
             )
+        // 只要建单的链路（他人扫码付）：拿到订单号就停，别打 /blade-pay/pay
+        if (!startPayment) {
+            return started(
+                YktRechargeOrder.Cashier(orderId = orderId, cashierUrl = buildCashierUrl(orderId, token)),
+            )
+        }
         // 直拉微信：paystep=2（CAMPUSCARD 渠道免密）→ checkmweb → weixin:// 拉起微信。
         // 官方收银台对 CAMPUSCARD 渠道**不发任何账户字段**（accountno/ccctype 只属于
         // ACCOUNT 系渠道），yktcard 也不能带（带了服务端拒绝，2026-09-23/24 实测）——

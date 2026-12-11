@@ -30,13 +30,7 @@ object YktPayCode {
      * 上游校验，这里不做格式假设——能与不能编码由 zxing 决定。
      */
     fun matrices(code: String): Matrices {
-        val qr = QRCodeWriter().encode(
-            code,
-            BarcodeFormat.QR_CODE,
-            QR_SIZE_PX,
-            QR_SIZE_PX,
-            mapOf(EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.M, EncodeHintType.MARGIN to 1),
-        )
+        val qr = qrMatrix(code)
         val barcode = Code128Writer().encode(
             code,
             BarcodeFormat.CODE_128,
@@ -46,4 +40,16 @@ object YktPayCode {
         )
         return Matrices(qr, barcode)
     }
+
+    /**
+     * 任意内容 → QR 位阵。付款码与「他人扫码充值」共用同一套编码参数
+     * （容错 M、白边 1 模块，理由同 [EbikeQr.qrMatrix]）。
+     */
+    fun qrMatrix(content: String): BitMatrix = QRCodeWriter().encode(
+        content,
+        BarcodeFormat.QR_CODE,
+        QR_SIZE_PX,
+        QR_SIZE_PX,
+        mapOf(EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.M, EncodeHintType.MARGIN to 1),
+    )
 }
