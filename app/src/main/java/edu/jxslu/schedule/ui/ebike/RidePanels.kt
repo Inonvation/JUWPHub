@@ -34,6 +34,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -73,6 +76,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.text.AnnotatedString
@@ -84,6 +88,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import edu.jxslu.schedule.Graph
@@ -1117,7 +1122,7 @@ private fun RideRidingUpper(
                 }
             }
             // 倒计时块按「有没有在案计时」**整块进出、不做动画**：它出现/消失会改变常驻块
-            // 高度，页面据此把地图整幅平移（`liveBlockDp`，图层变换、不 resize、不重绘瓦片），
+            // 高度，页面据此把地图整幅平移（`liveBlock`，图层变换、不 resize、不重绘瓦片），
             // 所以这里不需要额外的冻结窗口。要给它加过渡也可以（地图会跟着平滑上移）。
             if (timerActive) {
                 RideCountdown(
@@ -1352,7 +1357,8 @@ internal fun RideBikePanel(
     refLat: Double,
     refLng: Double,
     refFromUser: Boolean,
-    panelHeight: Dp,
+    /** 面板高度：**给 lambda 而不是 Dp**（见 [panelHeightOf] 的注释）。 */
+    panelHeight: () -> Dp,
     onResize: (Float) -> Unit,
     onResizeFinished: () -> Unit,
     onClusterTap: (String) -> Unit,
@@ -1374,37 +1380,76 @@ internal fun RideBikePanel(
     val scrollState = rememberScrollState()
     // 点地图标记 / 识别定位要滚到对应分组卡片：记录每张卡在滚动内容里的 y 偏移
     val clusterOffsets = remember { mutableMapOf<String, Int>() }
-    // 「按车辆」模式的平铺列表：点地图上的车辆图标后滚到这一行（2026-10-29）
-    val bikeOffsets = remember { mutableMapOf<String, Int>() }
-    LaunchedEffect(state.byBike, selectedCarNum) {
-        if (!state.byBike) return@LaunchedEffect
+    // 每张卡**展开后多出来的高度**（px）：预测「上一张展开的卡正在收起、会把下面所有卡顶上去
+    // 多少」。只在卡处于展开态时量（收起动画中途的值不覆盖），见 focus 那个 effect。
+    val expandedExtraPx = remember { mutableMapOf<String, Int>() }
+    // 这一帧之前展开的是哪张卡：预测收起位移用；收起 / 点空白时清空
+    var previousExpandedKey by remember { mutableStateOf<String?>(null) }
+    // 「按车辆」模式的平铺列表：点地图上的车辆图标后滚到这一行（2026-10-29；2026-12-11 起
+    // 走 LazyColumn，滚动交给 `animateScrollToItem`，不再逐行记账）
+    val bikeListState = rememberLazyListState()
+    LaunchedEffect(state.byBike, selectedCarNum, showSpots) {
+        if (!state.byBike || showSpots) return@LaunchedEffect
         val carNum = selectedCarNum ?: return@LaunchedEffect
-        if (showSpots) return@LaunchedEffect
-        val y = awaitSettledOffset(carNum, bikeOffsets) ?: return@LaunchedEffect
-        scrollState.animateScrollTo((y - 8).coerceAtLeast(0))
+        val index = state.bikes.indexOfFirst { it.carNum == carNum }
+        if (index < 0) return@LaunchedEffect
+        // `animateScrollToItem` 自己会分趟逼近移动中的目标（旧版手写偏移才需要
+        // `awaitSettledOffset` 那套保护）：这里直接按行号滚，不留 300ms 的等待
+        bikeListState.animateScrollToItem(index)
     }
     LaunchedEffect(state.focusNonce) {
-        val key = state.focusKey ?: return@LaunchedEffect
+        val key = state.focusKey
+        if (key == null) {
+            // 收起（再点同一个数字 / 点地图空白处）：把「上一张展开的卡」的记账清掉，
+            // 否则下一次展开会把一张已经收起的卡当成正在收起、预测出一个不存在的位移
+            previousExpandedKey = null
+            return@LaunchedEffect
+        }
         // 面板里现在不是车辆列表（骑行态让位给还车点）：记账里留着的是**上一批车辆卡**的偏移，
         // 拿去滚还车点列表只会跳到不相干的位置。按车号定位那条路（`focusCar`）在骑行态也会
         // 设 focusKey，所以这道闸必须留着。
-        if (showSpots) return@LaunchedEffect
-        // 「按车辆」模式没有停车点卡：记账里是上一批簇卡的偏移，滚过去只会跳错位置
-        if (state.byBike) return@LaunchedEffect
-        // **等这张卡的位置落定再滚**（判据见 [awaitSettledOffset]）：点地图上的数字时，
-        // 列表里上一张展开的卡正在收起（[Motion.stateMillis] 的高度动画），目标卡还在往上走——
-        // 按当场记下的位置直接滚过去会**滚过头**，卡片落到视口上方，用户看到的是"列表滚了、
-        // 要找的那张卡没了"（2026-10-01 真机报的「点了地图上的圆圈，有时候不会滚到对应卡片」）。
-        // 旧版是 LazyColumn + `animateScrollToItem`，它内部会分趟逼近移动中的目标；换成手写
-        // 偏移之后那层保护没了，**别退回"读一次记账就 animateScrollTo"的写法**。
-        val y = awaitSettledOffset(key, clusterOffsets) ?: return@LaunchedEffect
-        scrollState.animateScrollTo((y - 8).coerceAtLeast(0))
+        // 「按车辆」模式没有停车点卡：那边由 `animateScrollToItem` 自己滚（见上面那个 effect）
+        if (showSpots || state.byBike) {
+            previousExpandedKey = state.expandedKey
+            return@LaunchedEffect
+        }
+        // —— 滚到这张卡 ——
+        // 目标卡的位置会因为「上一张展开的卡正在收起」（[Motion.stateMillis] 的高度动画）
+        // 一路往上走。旧版只能等它落定再启程（[awaitSettledOffset]，最多 300ms），用户看到的
+        // 是「点了数字，列表没动」。现在把那张卡**展开时多出来的高度**量下来、先减掉再滚：
+        // 一次到位、不白等（2026-12-11）。量不到就退回等落定——那条路是对的，只是慢。
+        val old = previousExpandedKey?.takeIf { it != key }
+        // 立刻推进记账：动画期间再点一次，下一次要以这张为准
+        previousExpandedKey = state.expandedKey
+        val target = clusterOffsets[key] ?: run {
+            val y = awaitSettledOffset(key, clusterOffsets) ?: return@LaunchedEffect
+            scrollState.animateScrollTo((y - 8).coerceAtLeast(0))
+            return@LaunchedEffect
+        }
+        // 上一张展开的卡必须在**目标卡上方**（在下方时目标卡的位置根本不动），而且还在这一批里
+        //（换了一批车、它已经不在了，那个高度就不该再减）
+        val shift = if (
+            old != null &&
+            state.clusters.any { it.key == old } &&
+            (clusterOffsets[old] ?: Int.MAX_VALUE) < target
+        ) {
+            expandedExtraPx[old]
+        } else {
+            0
+        }
+        if (shift != null) {
+            scrollState.animateScrollTo((target - shift - 8).coerceAtLeast(0))
+        } else {
+            val y = awaitSettledOffset(key, clusterOffsets) ?: return@LaunchedEffect
+            scrollState.animateScrollTo((y - 8).coerceAtLeast(0))
+        }
     }
 
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .height(panelHeight)
+            // 高度在**测量相位**读（见 [panelHeightOf]）：拖动时只让布局失效，不重组
+            .panelHeightOf(panelHeight)
             .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
             // 导航栏那份内边距归页面底部的常驻块（动作条 + 免责说明），面板飘在它上面
             .background(MaterialTheme.colorScheme.surface),
@@ -1436,7 +1481,14 @@ internal fun RideBikePanel(
                         .padding(bottom = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    // 头行整条也能拖面板（2026-12-11）：把手只有 22dp 高，手指稍偏就捏不住。
+                    // 按钮不受影响——竖直方向过了 slop 才被这里接走，没过 slop 仍是按钮的点击。
+                    .panelDragGesture(onResize, onResizeFinished),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = when {
@@ -1531,88 +1583,101 @@ internal fun RideBikePanel(
                 )
             }
 
-            Column(
+            // 列表区：两种显示方式共用一个**有界**容器（`weight(1f)`）。
+            // **「按车辆」那份必须是 LazyColumn，而且不能塞进 verticalScroll**（2026-12-11）：
+            // 一百多行全量组合，首帧 / 换批 / 滚动都是 O(车数)；LazyColumn 放进
+            // verticalScroll 里则会被量成无限高，直接崩。所以滚动容器按模式各用各的。
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f)
-                    .verticalScroll(scrollState),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                    .weight(1f),
             ) {
                 when {
-                    !state.queried -> LoadingHint(
-                        title = "正在查附近的车",
+                    !state.queried -> Column(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 24.dp),
-                    )
+                            .fillMaxSize()
+                            .verticalScroll(scrollState),
+                    ) {
+                        LoadingHint(
+                            title = "正在查附近的车",
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 24.dp),
+                        )
+                    }
 
                     // 空态走公共的 EmptyHint：标题 + 正文 + 一个出口，与其它页的空态同一套观感。
                     // 「查失败」与「这一带真没车」分开说：失败时上面已经挂着一条网络提示，
                     // 底下再写一句「附近没有车」等于把"查询没成"说成"这里没车"（2026-10-01）
-                    state.clusters.isEmpty() -> EmptyHint(
-                        title = if (state.failure != null) "这次没查到" else "附近没有车",
-                        body = if (state.failure != null) {
-                            // 走到这个分支说明列表本身就是空的（上一次的结果若还在，
-                            // `failQuery` 不会清它，上面那条提示行会挂着）——别写「里是上一次的结果」
-                            "查询没成功；点右上角刷新重试，或把地图拖到别处看看。"
-                        } else {
-                            when {
-                                state.onlyOurCampus && state.onlyAvailable ->
-                                    "这一带没有可用的本校车，可关掉「只看本校」或「只看可用」看看全部"
-                                state.onlyOurCampus -> "这一带没有本校的车，关掉「只看本校」看看全部"
-                                state.onlyAvailable -> "这一带没有可用的车，关掉「只看可用」看看全部"
-                                // 缩小视图只查中心一页（2026-11-18）：没开车筛选时先解释范围
-                                state.zoomedOut ->
-                                    "视图缩得较小时只刷新中心附近的车辆；放大地图再看看，或拖到别处试试"
-                                // 还车点图层按校区出（2026-11-18）：人离校区太远、这一带又没有车时，
-                                // 拿不到任何校区当上下文，红框整片画不出来——说清楚，别让人以为坏了
-                                else ->
-                                    "这一带暂时没有车，把地图拖到别处再看看。" +
-                                        "还车点范围是按校区提供的，离校区太远时画不出来"
-                            }
-                        },
-                        actionLabel = "回到校区",
-                        onAction = onResetToCampus,
-                    )
+                    state.clusters.isEmpty() -> Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(scrollState),
+                    ) {
+                        EmptyHint(
+                            title = if (state.failure != null) "这次没查到" else "附近没有车",
+                            body = if (state.failure != null) {
+                                // 走到这个分支说明列表本身就是空的（上一次的结果若还在，
+                                // `failQuery` 不会清它，上面那条提示行会挂着）——别写「里是上一次的结果」
+                                "查询没成功；点右上角刷新重试，或把地图拖到别处看看。"
+                            } else {
+                                when {
+                                    state.onlyOurCampus && state.onlyAvailable ->
+                                        "这一带没有可用的本校车，可关掉「只看本校」或「只看可用」看看全部"
+                                    state.onlyOurCampus -> "这一带没有本校的车，关掉「只看本校」看看全部"
+                                    state.onlyAvailable -> "这一带没有可用的车，关掉「只看可用」看看全部"
+                                    // 缩小视图只查中心一页（2026-11-18）：没开车筛选时先解释范围
+                                    state.zoomedOut ->
+                                        "视图缩得较小时只刷新中心附近的车辆；放大地图再看看，或拖到别处试试"
+                                    // 还车点图层按校区出（2026-11-18）：人离校区太远、这一带又没有车时，
+                                    // 拿不到任何校区当上下文，红框整片画不出来——说清楚，别让人以为坏了
+                                    else ->
+                                        "这一带暂时没有车，把地图拖到别处再看看。" +
+                                            "还车点范围是按校区提供的，离校区太远时画不出来"
+                                }
+                            },
+                            actionLabel = "回到校区",
+                            onAction = onResetToCampus,
+                        )
+                    }
 
-                    // 「按车辆」模式（2026-10-29）：平铺的车辆列表，与地图的逐辆图标同一粒度。
-                    // 点行 = 选中这辆车（动作条换成车辆卡）；点地图上的车辆图标也落到这条
-                    // （选中态高亮 + 列表滚过去，见上面的 LaunchedEffect）。
-                    // 两种列表之间走淡入淡出（与面板「车辆 ↔ 还车点」同一节拍）：切显示方式时
-                    // 整列硬换会"啪"一下，看不出是同一批车换了种排法
+                    // 两种列表之间走淡入淡出（与面板「车辆 ↔ 还车点」同一节拍）：
+                    // 切显示方式时整列硬换会"啪"一下，看不出是同一批车换了种排法
                     else -> Crossfade(
                         targetState = state.byBike,
                         animationSpec = Motion.reveal(),
                         label = "mapModeList",
                     ) { byBike ->
                         if (byBike) {
-                            // 平铺车辆列表用普通 Column + key，**不走 AnimatedCardList**：这里最多
-                            // 一百多行，AnimatedContent 换批时会把新旧两份同时组合（三百多张卡），
-                            // 刷新一次就卡一下；行身份用 carNum 做 key，换批时原地更新。
-                            Column(
-                                modifier = Modifier.fillMaxWidth(),
+                            // 「按车辆」模式（2026-10-29）：平铺的车辆列表，与地图的逐辆图标
+                            // 同一粒度。点行 = 选中这辆车（动作条换成车辆卡）；
+                            // **2026-12-11 起走 LazyColumn**：一百多行只组合可见的那几行，
+                            // 选中 / 点标记后的滚动交给 `animateScrollToItem`（它自己会分趟
+                            // 逼近移动中的目标，别再手写偏移记账）。
+                            LazyColumn(
+                                state = bikeListState,
+                                modifier = Modifier.fillMaxSize(),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                state.bikes.forEach { bike ->
-                                    key(bike.carNum) {
-                                        RideBikeCard(
-                                            bike = bike,
-                                            selected = bike.carNum == selectedCarNum,
-                                            distanceFromUser = state.distanceFromUser,
-                                            caps = caps,
-                                            onClick = { onPick(bike.carNum) },
-                                            onUnlock = onUnlock,
-                                            onGenerate = onGenerateForCar,
-                                            modifier = Modifier.onGloballyPositioned { coords ->
-                                                bikeOffsets[bike.carNum] =
-                                                    coords.positionInParent().y.roundToInt()
-                                            },
-                                        )
-                                    }
+                                items(items = state.bikes, key = { it.carNum }) { bike ->
+                                    RideBikeCard(
+                                        bike = bike,
+                                        selected = bike.carNum == selectedCarNum,
+                                        distanceFromUser = state.distanceFromUser,
+                                        caps = caps,
+                                        onClick = { onPick(bike.carNum) },
+                                        onUnlock = onUnlock,
+                                        onGenerate = onGenerateForCar,
+                                    )
                                 }
                             }
                         } else {
-                            Column(modifier = Modifier.fillMaxWidth()) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .verticalScroll(scrollState),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
                                 // 卡片按簇键做进出场淡入淡出（见 AnimatedCardList）：
                                 // 旧版换一批结果时整列硬切，卡片凭空出现/消失
                                 AnimatedCardList(
@@ -1630,9 +1695,14 @@ internal fun RideBikePanel(
                                         onPick = onPick,
                                         onUnlock = onUnlock,
                                         onGenerateForCar = onGenerateForCar,
+                                        // 展开后多出来的高度（预测收起位移用，见 focus 那个 effect）
+                                        onExpandedHeight = { px -> expandedExtraPx[cluster.key] = px },
                                         modifier = Modifier.onGloballyPositioned { coords ->
-                                            clusterOffsets[cluster.key] =
-                                                coords.positionInParent().y.roundToInt()
+                                            // 拖面板时整列每帧都会重排、这里每帧都会被回调：值没变就不写
+                                            val y = coords.positionInParent().y.roundToInt()
+                                            if (clusterOffsets[cluster.key] != y) {
+                                                clusterOffsets[cluster.key] = y
+                                            }
                                         },
                                     )
                                 }
@@ -1878,6 +1948,8 @@ private fun RideClusterCard(
     onPick: (String) -> Unit,
     onUnlock: (String) -> Unit,
     onGenerateForCar: (String) -> Unit,
+    /** 展开后那段内容的高度（px）：面板拿它预测「上一张卡收起会把目标卡顶上去多少」。 */
+    onExpandedHeight: (Int) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -1955,7 +2027,15 @@ private fun RideClusterCard(
                     shrinkTowards = Alignment.Top,
                 ) + fadeOut(animationSpec = Motion.exit()),
             ) {
-                Column {
+                Column(
+                    // 只在**展开态**量这段的高度（收起动画那几帧它是逐渐变小的，量了会记成半截）：
+                    // 面板拿这个值预测「它收起时，下面的卡会被顶上去多少」（2026-12-11）。
+                    modifier = if (expanded) {
+                        Modifier.onGloballyPositioned { onExpandedHeight(it.size.height) }
+                    } else {
+                        Modifier
+                    },
+                ) {
                     cluster.bikes.forEach { bike ->
                         // 卡内分隔线的规格在 AppCardDivider 里（0.6 透明度），别在这写死一份
                         AppCardDivider(modifier = Modifier.padding(start = 14.dp))
@@ -2587,23 +2667,11 @@ private fun RideSpotsContent(
  */
 @Composable
 internal fun PanelDragHandle(onResize: (Float) -> Unit, onResizeFinished: () -> Unit) {
-    // 回调走 rememberUpdatedState 再进 pointerInput：`pointerInput(Unit)` 的块只跑一次，
-    // 闭包里捕获的会是首次组合那版的 lambda（它的 maxPanelDp 是首帧窗口高度算出来的）。
-    val resize by rememberUpdatedState(onResize)
-    val finished by rememberUpdatedState(onResizeFinished)
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(22.dp)
-            .pointerInput(Unit) {
-                detectVerticalDragGestures(
-                    onDragEnd = { finished() },
-                    onVerticalDrag = { change, dragAmount ->
-                        change.consume()
-                        resize(dragAmount)
-                    },
-                )
-            },
+            .panelDragGesture(onResize, onResizeFinished),
         contentAlignment = Alignment.Center,
     ) {
         Box(
@@ -2614,6 +2682,58 @@ internal fun PanelDragHandle(onResize: (Float) -> Unit, onResizeFinished: () -> 
                 .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f)),
         )
     }
+}
+
+/**
+ * 面板的竖直拖动手势（把手与头行共用一份，2026-12-11）。
+ *
+ * 用 [detectVerticalDragGestures] 而不是 `draggable`：这里只需要垂直方向，且要 1:1 跟手，
+ * 不做吸附动画——拖动过程中任何动画都会让地图跟着抖。松手才落盘。
+ *
+ * 回调走 `rememberUpdatedState` 再进 `pointerInput`：`pointerInput(Unit)` 的块只跑一次，
+ * 闭包里捕获的会是首次组合那版的 lambda（它的上下限是首帧窗口高度算出来的）。
+ *
+ * 挂在头行上时不会抢按钮的点击：竖直位移过了触摸 slop 才被这里接走，没过 slop 的仍是
+ * 子级 `clickable` 的点击。
+ */
+@Composable
+private fun Modifier.panelDragGesture(
+    onResize: (Float) -> Unit,
+    onResizeFinished: () -> Unit,
+): Modifier {
+    val resize by rememberUpdatedState(onResize)
+    val finished by rememberUpdatedState(onResizeFinished)
+    return pointerInput(Unit) {
+        detectVerticalDragGestures(
+            onDragEnd = { finished() },
+            onVerticalDrag = { change, dragAmount ->
+                change.consume()
+                resize(dragAmount)
+            },
+        )
+    }
+}
+
+/**
+ * 面板高度走**测量相位**（2026-12-11）。
+ *
+ * 为什么不用 `Modifier.height(provider())`：那个值在组合期读，而 `RideScreen` 的读点会落进
+ * 它自己的作用域（`BoxWithConstraints` 是 inline，不形成新作用域）——面板每拖一帧就等于
+ * 整页重跑一次函数体：30 个参数的地图槽、全部停车点卡、每张卡的记账回调。120Hz 上一帧
+ * 做不完，用户看到的就是「面板追不上手指」。
+ *
+ * 改在 measure 块里读，状态变了只让**测量**失效：不重组、不重跑卡片。子级照旧拿到一个
+ * 定高约束（`minHeight == maxHeight`），内部 `weight(1f)` 的滚动区靠它拿到有限的可用高度。
+ */
+private fun Modifier.panelHeightOf(provider: () -> Dp): Modifier = layout { measurable, constraints ->
+    val target = provider().roundToPx().coerceAtLeast(0)
+    val height = if (constraints.hasBoundedHeight) {
+        target.coerceAtMost(constraints.maxHeight)
+    } else {
+        target
+    }
+    val placeable = measurable.measure(constraints.copy(minHeight = height, maxHeight = height))
+    layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
 }
 
 /**

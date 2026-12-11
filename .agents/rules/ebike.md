@@ -47,8 +47,9 @@
     定值、动作区是变量：骑行态的仪表盘一长，最矮档位的把手 + 仪表盘 + 免责就超过面板高度，
     底部按钮被面板圆角裁掉（真机可复现）。**别把它塞回面板**——要新形态就往动作区里加，
     面板的高度只归列表。
-  - 面板高度 = `BikeMapUiState.panelHeightDp`（`DEFAULT_PANEL_HEIGHT_DP` **270dp** /
-    `MIN` **240** / `MAX` 620），**可拖**（`PanelDragHandle`）、**默认就展开着**
+  - 面板高度 = `BikeMapViewModel.panelHeight`（`DEFAULT_PANEL_HEIGHT_DP` **270dp** /
+    `MIN` **240** / `MAX` 620；2026-12-11 起不在 `BikeMapUiState` 里，读法见本文件
+    「面板高度是逐帧热值」那条），**可拖**（把手 + 整条头行）、**默认就展开着**
     （用户 2026-09-30 口径：「附近车辆跟原来一样默认展开」）——别再退回"点一下才看得到列表"。
     上限 = `min(MAX_PANEL_HEIGHT_DP, 窗口高度 − BOTTOM_RESERVE_DP)`，**`BOTTOM_RESERVE_DP`
     是固定常数、不吃底部块实测高度**（2026-10-14 修用户报的「车辆信息卡片出现 / 消失时
@@ -137,6 +138,42 @@
     保护。**别退回"读一次 `clusterOffsets` 就 `animateScrollTo`"**，也别改成写死 delay
     （没在动的时候白等）；等落定的**上限按时间封顶、不按帧数**——帧数与刷新率挂钩，同样
     20 帧在 60Hz 是 333ms、在 120Hz 只有 167ms，后者会赶在收起动画之前启程（真机 120Hz）。
+  - **收起位移可以预测，别一律等落定**（2026-12-11，修「点了数字列表没动」的那 200ms）：
+    上一张卡收起 = 把它**展开时多出来的高度**从下方所有卡上减掉；那个高度在
+    `RideClusterCard` 里只在展开态量（`onExpandedHeight` → `expandedExtraPx`），收起动画
+    中途不覆盖。于是 `clusterOffsets[目标] − 上一张的展开高度` 就是落定后的位置，直接滚、
+    一次到位。**量不到 / 上一张在目标下方 / 它已不在这一批** 时退回
+    `awaitSettledOffset`（那条路是对的，只是慢）。`previousExpandedKey` 的推进放在
+    focus effect 里、并在 `focusKey == null`（收起 / 点空白）时清空——`dismissExpanded`
+    因此**要**递增 `focusNonce`，否则记账会留着一张已经收起的卡。
+  - **「按车辆」列表走 `LazyColumn`**（2026-12-11）：一百多行全量组合时首帧 / 换批 / 滚动都是
+    O(车数)。选中 / 点地图上的车辆图标后滚到那一行改成 `animateScrollToItem(index)`，
+    `bikeOffsets` 那套逐行 `onGloballyPositioned` 记账随之删除。**LazyColumn 不能塞进
+    `verticalScroll`**（会被量成无限高），所以列表区外面套了一个 `Box(weight(1f))`、
+    两种显示方式各自给滚动容器。
+  - **点地图空白处 = 收起已展开的卡**（2026-12-11 用户要求）：原来只有「再点同一个数字」和
+    「面板里再点一次卡片头」两个出口，手落在空白处时都不顺路。入口是地图层的
+    `onBlankTap`（高德 `setOnMapClickListener`、osmdroid 在 `BikeMarkerOverlay.onSingleTapConfirmed`
+    里所有「没命中」的返回路径），落到 `BikeMapViewModel.dismissExpanded()`：清
+    `expandedKey` / `focusKey`，**也递增 `focusNonce`**（那是"把列表滚到这张卡"的触发器，
+    收起再滚一次会让列表原地弹一下），车辆卡 / 骑行卡一概不动。高德那边点标记不会再补一个
+    `onMapClick`，标记监听里那条「一律消费」也保证点「P」不算空白。
+  - **面板高度是逐帧热值，只许在布局 / 绘制相位读**（2026-12-11，修用户报的「拖起来不跟手」）：
+    它从 `BikeMapUiState` 挪到了 VM 自己的 `panelHeight: State<Float>`（与 `userHeading`
+    同一条理由），四个读点各走各的相位——面板 `Modifier.layout { }`（`RidePanels.panelHeightOf`）、
+    地图让位 `graphicsLayer { }`、浮钮与 Snackbar 底距 `Modifier.offset { }`、
+    高德版权标识 `snapshotFlow`（`AmapMapView`）。**组合期读它（`val h = vm.panelHeight.value`
+    或 `padding(bottom = ...)`）就等于把 `RideScreen` 变回每拖一帧重组整页**，别那么写。
+    配套两条：`LaunchedEffect` 夹取面板高度只按 `panelFloor/panelCeil` 触发（别把高度当 key）；
+    常驻块高度用 `onSizeChanged` 量（`onGloballyPositioned` 在位置变化时也回调，写组合期状态
+    就是 Compose 的反写）。
+  - **面板拖动热区 = 把手 + 整条头行**（2026-12-11）：只有 22dp 高的把手时手指稍偏就捏不住。
+    手势收在 `RidePanels.panelDragGesture` 一份，把手与头行共用；头行里的按钮不受影响
+    （竖直过 slop 才被拖动接走，没过 slop 仍是按钮的点击）。
+  - **`BikeMapUiState` 标了 `@Immutable`**（2026-12-11）：字段里的集合都是 `applyResult` /
+    `rebuildClusters` 里新建的、从不原地改，这条承诺成立才敢标。用处是让一次刷新
+    （loading 翻转 + 结果落地）不把面板里每张卡都重跑一遍。**哪天要在状态里原地改集合，
+    先把这个注解删掉**，否则 Compose 会跳过该重组的子树（表现是"数据变了画面不动"）。
   - **小程序方式：只有出过码才给「打开微信扫一扫」**（2026-09-30 用户口径
     「没有码跳转什么」）。没有码时主动作是「按车号生成乘车码」；码出来之后主动作换成
     「打开微信扫一扫」。**别再无条件摆一枚跳微信的按钮**——
@@ -238,8 +275,11 @@
   拿它当闸门一个查询都发不出去（这条是踩过的坑，别照直觉改回去）。
   ③ **手指还按着不算停手**（慢拖时中心几百毫秒只挪几米），靠只读的 `TouchTracker` overlay
   看 `ACTION_DOWN/UP`；它 `onTouchEvent` 返回 false，不拦地图手势。
-  ViewModel 侧只剩 80ms 合并窗口（`QUERY_CONFIRM_MS`）+ 30 米位移 / 缩放变化闸门，**别在那里再写一套
-  停手判定**（两处判据会互相打架）。官方小程序是 drag-end 零延迟发，这 120ms 是那点差距。
+  ViewModel 侧只剩 30 米位移 / 缩放变化闸门，**别在那里再写一套停手判定**（两处判据会互相打架）。
+  **80ms 合并窗口已删**（2026-12-11，用户报「松手后列表慢半拍」）：两条路径回调到
+  `onMapSettled` 之前都已经确认相机停住，那 80ms 没有事件可合并；重复信号由 `movedEnough`
+  挡（`viewModelScope` 是 `Main.immediate`，`query()` 开工时同步记下 `lastAttempt*`）。
+  官方小程序是 drag-end 零延迟发，现在只剩 osmdroid 那 120ms 停手判据的差距。
   瓦片下载线程 8（`OsmMapView` 里 `setTileDownloadThreads`；osmdroid 默认 2）：拖到没缓存过的
   地方时一屏十几块瓦片要一次下完，这是「地图半天不出来」的主要来源。
 **刷新范围**（2026-09-29 用户口径「太多了有点卡」；**2026-10-29 按视口缩放**；
@@ -277,7 +317,8 @@
   **预渲染成位图**（`bikeIcon`，按颜色缓存）：一百多辆逐辆画圆 + 字形，拖动时每帧重画会顶不住，
   位图只剩一次 blit。点图标 = 选中这辆车（动作条换成车辆卡、主按钮变「开启」，与点列表行
   同一条路 `onPick`）；列表换成**平铺车辆列表**（`BikeMapUiState.bikes`：与簇同一套筛选、
-  不吃 `MAX_CLUSTER_COUNT` 封顶），选中那辆高亮并滚过去。两种列表之间走 `Crossfade`。
+  不吃 `MAX_CLUSTER_COUNT` 封顶，2026-12-11 起是 `LazyColumn`），选中那辆高亮并滚过去
+  （`animateScrollToItem`，见上面「「按车辆」列表走 LazyColumn」那条）。两种列表之间走 `Crossfade`。
 - **按车辆模式的范围与请求都更小**（2026-10-30 用户口径「刷新范围和请求少一点避免卡顿」）：
   采样环上限 `BIKE_MODE_SAMPLE_RADIUS_METERS` **250 米**（聚合模式 350）、展示上限
   `BIKE_MODE_MAX_DISTANCE_METERS` **500 米**（聚合模式 800；缩小视图两档都收 600）、环固定 **4** 点、
@@ -367,7 +408,8 @@
   触发一次重查，把用户刚展开的列表换掉）。改这两处前先看 DESIGN §3.9 的对应行。
   车号回传只有一条通道：地图页 `setResult(EXTRA_PICKED_CAR_NUM)`，**别改回进程级单例**
   （单例会被任何一个还活着的出码页实例抢走，用户眼前那页空手而归）。
-  面板高度存在 `BikeMapUiState.panelHeightDp`（VM 状态，不是页面局部 `remember`），拖动回调传增量。
+  面板高度存在 `BikeMapViewModel.panelHeight`（VM 状态，不是页面局部 `remember`；2026-12-11 起
+  从 `BikeMapUiState` 挪出来，读法见本文件「面板高度是逐帧热值」那条），拖动回调传增量。
   这两条的理由都写在 DESIGN §3.9 的表里。
   **刷新按钮的 loading 占位必须继续吃触摸**（2026-10-18 修「连点刷新会双击放大地图」）：
   `RideBikePanel` 头行在 `state.loading` 时把按钮换成转圈，那个 40dp 槽位要挂

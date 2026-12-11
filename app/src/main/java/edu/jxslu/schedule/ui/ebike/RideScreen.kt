@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -40,6 +41,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,10 +55,12 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -835,13 +839,16 @@ fun RideScreen(
     /**
      * 页面底部常驻块（动作区 + 免责）的**实时**实测高度（含导航栏内边距）。
      *
-     * 只服务两处，且读点各自在自己的作用域里（所以每帧写不贵）：① 地图整幅平移的让位量
-     * （`OsmMapView` 的 `graphicsLayer`，图层变换、不 resize）；② Snackbar 抬到常驻块之上。
+     * 只服务两处，且两处的读点都挪到了布局 / 绘制相位（2026-12-11）：① 地图整幅平移的让位量
+     * （`graphicsLayer`，图层变换、不 resize）；② Snackbar 与地图浮钮的底距（`offset {}`）。
      *
-     * **面板上限不再看它**（见 `maxPanelDp` 那段的注释）：块高随车辆卡 / 骑行卡进出而变，
+     * **别在组合期读它**（`padding(bottom = liveBlock.value.dp)` 这种写法）：块高在动作区换
+     * 形态时每帧都变，组合期读 = 每帧重组整页 —— 那正是「开锁后骑行卡升起来时卡一下」的来路。
+     *
+     * **面板上限不再看它**（见 `panelCeil` 那段的注释）：块高随车辆卡 / 骑行卡进出而变，
      * 跟着它走会让面板高度跟着变——那正是「车辆卡片进出时弹窗跳动」的来路。
      */
-    var liveBlockDp by remember { mutableStateOf(BLOCK_HEIGHT_FALLBACK_DP) }
+    val liveBlock = remember { mutableStateOf(BLOCK_HEIGHT_FALLBACK_DP) }
     val barKey = rideBarKey(phase, caps, kvcxLoggedIn, pickedCar, hasCode)
 
     Scaffold(
@@ -888,8 +895,14 @@ fun RideScreen(
             )
         },
         snackbarHost = {
-            // 用**实时**高度：提示要落在常驻块此刻真实的上缘之上（换形态时跟着一起上移）
-            AppSnackbarHost(snackbar, Modifier.padding(bottom = liveBlockDp.dp))
+            // 用**实时**高度：提示要落在常驻块此刻真实的上缘之上（换形态时跟着一起上移）。
+            // 读点放在 offset 的 lambda 里（布局相位）：块高在换形态时逐帧变，组合期读就是每帧重组。
+            AppSnackbarHost(
+                snackbar,
+                Modifier.offset {
+                    IntOffset(0, -(liveBlock.value.dp.toPx()).roundToInt())
+                },
+            )
         },
     ) { padding ->
         BoxWithConstraints(
@@ -914,10 +927,12 @@ fun RideScreen(
             val panelCeil = minOf(MAX_PANEL_HEIGHT_DP, maxHeight.value - BOTTOM_RESERVE_DP)
                 .coerceAtLeast(0f)
             val panelFloor = minOf(MIN_PANEL_HEIGHT_DP, panelCeil)
-            LaunchedEffect(panelFloor, panelCeil, state.panelHeightDp) {
+            // **只按窗口变化收敛一次**（2026-12-11）：旧版把这个 effect 的 key 里也放了面板高度，
+            // 于是拖动时每帧都重启一次副作用去夹取一遍自己的输入——白跑，而且夹取已经在
+            // `resizePanelBy` 里做过了。这里只在窗口尺寸 / 上下限变化时收敛状态。
+            LaunchedEffect(panelFloor, panelCeil) {
                 viewModel.clampPanelHeight(panelFloor, panelCeil)
             }
-            val panelHeight = state.panelHeightDp.coerceIn(panelFloor, panelCeil).dp
             /**
              * 面板被压到 0 之后的出口（2026-11-19）。
              *
@@ -928,24 +943,44 @@ fun RideScreen(
              * 不带着一个"展开态"跨过转屏。
              */
             var listExpanded by remember { mutableStateOf(false) }
-            val panelCollapsed = panelHeight < 24.dp
+            // 面板高度是**拖动时的逐帧热值**：页面里一律经 [panelHeightProvider] 到布局 / 绘制
+            // 相位再读（2026-12-11）。组合期读它 = 每拖一帧重组整页，那是不跟手的根。
+            val panelCollapsed by remember(panelFloor, panelCeil) {
+                derivedStateOf {
+                    viewModel.panelHeight.value.coerceIn(panelFloor, panelCeil) < COLLAPSED_PANEL_DP
+                }
+            }
             LaunchedEffect(panelCollapsed) {
                 if (!panelCollapsed) listExpanded = false
             }
-            val panelTargetHeight = if (listExpanded) {
-                // 展开态 = 面板顶到窗口高减去「收起列表」那一行（44dp）。
-                // 这个值恒 ≥ panelCeil（上限 = 窗口 − 400 < 窗口 − 44），展开只会比原来高。
-                maxHeight - LIST_CLOSE_ROW_DP.dp
-            } else {
-                panelHeight
+            // 展开态 = 面板顶到窗口高减去「收起列表」那一行（44dp）。
+            // 这个值恒 ≥ panelCeil（上限 = 窗口 − 400 < 窗口 − 44），展开只会比原来高。
+            val expandedPanelHeight = maxHeight - LIST_CLOSE_ROW_DP.dp
+            val panelHeightProvider: () -> Dp = remember(
+                listExpanded,
+                expandedPanelHeight,
+                panelFloor,
+                panelCeil,
+            ) {
+                {
+                    if (listExpanded) {
+                        expandedPanelHeight
+                    } else {
+                        viewModel.panelHeight.value.coerceIn(panelFloor, panelCeil).dp
+                    }
+                }
             }
     /**
      * 高德版权标识的底边距（px）：地图整体上移了 (面板 + 底部块) / 2，logo 跟着上移同样的量，
      * 再加 6dp 余量就能落在面板上沿之上（见 [AmapMapView.logoBottomMarginPx]）。
-     * 按 [panelTargetHeight] 算：面板展开态是一次真实让位，logo 要跟着面板上沿走。
+     * 按面板高度算：展开态是一次真实让位，logo 要跟着面板上沿走。
+     *
+     * **给的是 lambda**（2026-12-11）：它读面板高度，组合期算出 Int 再传下去等于每拖一帧
+     * 重组一次地图槽；改成 `snapshotFlow` 在 AmapMapView 里按值驱动 `setLogoBottomMargin`。
      */
-    val mapLogoBottomMarginPx =
-        (((panelTargetHeight.value + liveBlockDp) / 2f + 6f) * density).toInt()
+    val mapLogoBottomMarginPx: () -> Int = remember(panelHeightProvider) {
+        { (((panelHeightProvider().value + liveBlock.value) / 2f + 6f) * density).toInt() }
+    }
 
             // 地图在上、面板与动作区在下。地图视图**尺寸恒定**（= 整个可用区），让位全靠
             // 整幅平移 + 裁切：可见区 = 地图层减去被面板 + 底部块盖住的那段，把地图按这段的
@@ -1008,6 +1043,10 @@ fun RideScreen(
                             haptics.tap()
                             viewModel.onClusterTap(key)
                         },
+                        // 点地图空白处 = 收起已展开的停车点卡（2026-12-11 用户要求）：
+                        // 展开态原来只有两个出口（再点同一个数字 / 面板里再点一次卡片头），
+                        // 手落在空白处时那两处都不顺路。
+                        onBlankTap = { viewModel.dismissExpanded() },
                         onRideTap = {
                             haptics.tap()
                             rideMarkerLat?.let { lat ->
@@ -1040,8 +1079,10 @@ fun RideScreen(
                                 // 任意 dp，除以 2 之后几乎总是小数。高德的底图是 SurfaceView
                                 // （独立图层，由 SurfaceFlinger 定位），半像素偏移会让它落不到
                                 // 整像素上，合成时多一道重采样，拖动就跟着不跟手。
-                                translationY = -((panelHeight.toPx() + liveBlockDp.dp.toPx()) / 2f)
-                                    .roundToInt().toFloat()
+                                // 面板高度在这里现读（绘制相位）：拖动时不重组、只更新图层。
+                                translationY = -(
+                                    (panelHeightProvider().toPx() + liveBlock.value.dp.toPx()) / 2f
+                                    ).roundToInt().toFloat()
                             },
                     )
 
@@ -1069,10 +1110,15 @@ fun RideScreen(
                     // 定位到我的位置移到右下角、面板右上方；定位我的在下、定位到校区在上）。
                     // 底距 = 面板高度 + 底部常驻块实测高度：面板拖动、卡片进出（块高变化）时
                     // 按钮跟着面板上沿走，既不会被面板盖住，也不占右上角的地图内容。
+                    // 两个高度都在 offset 的 lambda 里现读（布局相位）：拖动时这里不重组。
                     Column(
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
-                            .padding(bottom = panelHeight + liveBlockDp.dp + 12.dp)
+                            .offset {
+                                val covered = panelHeightProvider().toPx() +
+                                    liveBlock.value.dp.toPx() + 12.dp.toPx()
+                                IntOffset(0, -covered.roundToInt())
+                            }
                             .padding(end = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
@@ -1125,7 +1171,8 @@ fun RideScreen(
                         refLat = state.userLat ?: BikeNearby.DEFAULT_CENTER_LAT,
                         refLng = state.userLng ?: BikeNearby.DEFAULT_CENTER_LNG,
                         refFromUser = state.distanceFromUser,
-                        panelHeight = panelTargetHeight,
+                        // 高度给 lambda（2026-12-11）：面板自己在布局相位读，拖动时整页不重组
+                        panelHeight = panelHeightProvider,
                         onResize = { dragPx ->
                             // 展开态是一次临时让位，不接把手拖动（高度由窗口决定）
                             if (!listExpanded) {
@@ -1187,7 +1234,7 @@ fun RideScreen(
                         },
                     )
 
-                    // 面板塌缩时的出口 + 展开态的收起条（见 panelTargetHeight 那段注释）。
+                    // 面板塌缩时的出口 + 展开态的收起条（见 panelCollapsed 那段注释）。
                     // 两者都只在短窗口出现：正常窗口下面板至少 240dp，列表本来就在。
                     if (listExpanded) {
                         TextButton(
@@ -1218,10 +1265,12 @@ fun RideScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(scheme.surface)
-                        .onGloballyPositioned { coords ->
-                            // 含导航栏内边距的总高：地图按它整幅平移让位、Snackbar 也靠它抬起来。
-                            // 只喂这两处（读点各自在自己的作用域里），每帧写不贵
-                            liveBlockDp = coords.size.height / density
+                        // **onSizeChanged 而不是 onGloballyPositioned**（2026-12-11）：后者在位
+                        // 置变化时也会回调（面板拖动、卡片进出每帧都在改位置），而它写的是组合期
+                        // 状态——layout 回调写组合期状态是 Compose 的反写，会连着重组成环。
+                        // 尺寸没变时则一次都不回调。
+                        .onSizeChanged { size ->
+                            liveBlock.value = size.height / density
                         }
                             .navigationBarsPadding(),
                     ) {
@@ -1704,10 +1753,16 @@ private const val SETTLE_PAUSE_CREDIT_MAX_MS = 60_000L
 private const val RIDE_NEAR_USER_METERS = 100.0
 
 /**
- * 底部常驻块高度的**首帧兜底估值**（dp）：`liveBlockDp` 的首值，等第一次布局回调量到真值就替换。
+ * 底部常驻块高度的**首帧兜底估值**（dp）：`liveBlock` 的首值，等第一次布局回调量到真值就替换。
  * 只影响首帧的地图平移量与 Snackbar 垫高，估偏一点点也看不见。
  */
 private const val BLOCK_HEIGHT_FALLBACK_DP = 120f
+
+/**
+ * 面板算「塌缩」的阈值（dp，2026-11-19）：低于它说明窗口装不下面板 + 动作区，
+ * 面板让位（可以缩到 0）。阈值单击一个 [derivedStateOf]，拖动跨过它才重组一次页面。
+ */
+private const val COLLAPSED_PANEL_DP = 24f
 
 /**
  * 定位点与中心浮标的官方小程序色板（2026-10-19 对齐，值从官方截图取样）：
@@ -1736,7 +1791,7 @@ private const val BOTTOM_RESERVE_DP = 400f
 /**
  * 面板展开态时「收起列表」那一行的高度估算（dp，2026-11-19）：
  * 只用于把展开后的面板顶到"窗口高 − 这一行"的近似值，估偏几 dp 没有可见后果
- * （`panelTargetHeight` 已经被 `panelCeil` 兜底，最多比理论值矮一点）。
+ * （面板高度已经被 `panelCeil` 兜底，最多比理论值矮一点）。
  */
 private const val LIST_CLOSE_ROW_DP = 44
 

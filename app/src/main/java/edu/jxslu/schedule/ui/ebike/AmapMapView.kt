@@ -20,6 +20,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -59,6 +60,7 @@ import edu.jxslu.schedule.domain.KvcxZones
 import edu.jxslu.schedule.domain.NearbyBike
 import edu.jxslu.schedule.ui.theme.Motion
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.StateFlow
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.hypot
@@ -107,6 +109,8 @@ internal fun AmapMapView(
     onViewportMeasured: (Double) -> Unit = {},
     zones: KvcxZones,
     onClusterTap: (String) -> Unit,
+    /** 点地图空白处（没有命中标记）：页面用来收起已展开的停车点卡。 */
+    onBlankTap: () -> Unit = {},
     onRideTap: () -> Unit,
     onCameraApplied: (Long) -> Unit,
     onUserPan: () -> Unit = {},
@@ -137,8 +141,12 @@ internal fun AmapMapView(
      * 为什么需要它：底部面板会盖住地图下沿，而 logo 默认就在左下角——服务协议 4.10.7
      * 不允许遮挡版权声明。页面按「面板高度 + 底部常驻块」算好这个值传进来，把 logo 顶到
      * 面板上沿之上（2026-11-18）。
+     *
+     * **lambda 而不是 Int**（2026-12-11）：面板高度是拖动时的逐帧热值，组合期读它会把
+     * `RideScreen` 拖回「每拖一帧重组整页」。这里用 `snapshotFlow` 按值订阅，读到新值才
+     * 调一次 `setLogoBottomMargin`，拖动期间一次重组都不要。
      */
-    logoBottomMarginPx: Int = 0,
+    logoBottomMarginPx: () -> Int = { 0 },
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -233,11 +241,17 @@ internal fun AmapMapView(
         }
     }
     val aMap = remember(mapView) { mapView.map }
-    // logo 位置随面板高度变，所以不能只在建图时设一次
-    LaunchedEffect(aMap, logoBottomMarginPx) {
-        if (logoBottomMarginPx > 0) {
-            runCatching { aMap.uiSettings.setLogoBottomMargin(logoBottomMarginPx) }
-        }
+    // logo 位置随面板高度变，所以不能只在建图时设一次。
+    // **走 snapshotFlow 而不是 LaunchedEffect(key)**（2026-12-11）：面板高度是拖动的逐帧热值，
+    // 当 key 用会每帧重启一次副作用、还得在组合期读一次值（那就是整页重组）。
+    // 这里按值订阅，值变了才调一次 `setLogoBottomMargin`，拖动期间零重组。
+    val logoMarginProvider by rememberUpdatedState(logoBottomMarginPx)
+    LaunchedEffect(aMap) {
+        snapshotFlow { logoMarginProvider() }
+            .distinctUntilChanged()
+            .collect { px ->
+                if (px > 0) runCatching { aMap.uiSettings.setLogoBottomMargin(px) }
+            }
     }
     /**
      * 用户接管地图（单指拖动）：先停掉程序性相机动画，别让缓动继续和手指抢，再让 ViewModel
@@ -358,6 +372,15 @@ internal fun AmapMapView(
             }
         }
         onDispose { aMap.setOnMarkerClickListener(null) }
+    }
+
+    // 点地图空白处（2026-12-11 用户要求）：页面据此收起已展开的停车点卡。
+    // 高德对「点了标记」不会再补一个 onMapClick，所以这里天然只接空白处；
+    // 反过来，标记监听里那条「一律消费」也保证了点「P」不算空白。
+    val blankTapCallback by rememberUpdatedState(onBlankTap)
+    DisposableEffect(aMap) {
+        aMap.setOnMapClickListener { blankTapCallback() }
+        onDispose { aMap.setOnMapClickListener(null) }
     }
 
     Box(modifier = modifier) {

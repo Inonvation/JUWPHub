@@ -2,6 +2,9 @@ package edu.jxslu.schedule.ui.ebike
 
 import android.os.SystemClock
 import android.util.Log
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -34,7 +37,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -89,7 +91,12 @@ data class CarDetailIssue(val carNum: String, val message: String)
  *
  * [failure] 非空时**不清空** [clusters]：拿用户刚看到的那批车配一条失败提示，
  * 比把列表清成空白有用。空列表 + 无失败 = 这一带确实没车，两件事在 UI 上得分开说。
+ *
+ * **标 `@Immutable`**（2026-12-11）：字段里的集合都是 `applyResult` / `rebuildClusters`
+ * 里新建的、从不原地改，所以这是一条成立的承诺。它的用处是让 Compose 跳过没变的子组合——
+ * 一次刷新（loading 翻转 + 结果落地）原本会把面板里每张卡都重跑一遍。
  */
+@Immutable
 data class BikeMapUiState(
     /** 请求进行中。 */
     val loading: Boolean = false,
@@ -184,14 +191,9 @@ data class BikeMapUiState(
      */
     val focusKey: String? = null,
     val focusNonce: Long = 0L,
-    /**
-     * 底部车辆面板的高度（dp）。
-     *
-     * 放在状态里而不是页面局部 `remember`：局部状态首帧只能给默认值，等 DataStore 读回来
-     * 时面板会跳一下，转屏还会再跳一次（用户明确要求过面板别跳）。上下限不在这里——
-     * 夹取要用**当前窗口高度**算，那只有页面知道，所以 VM 只做「有限且为正」这一道校验。
-     */
-    val panelHeightDp: Float = DEFAULT_PANEL_HEIGHT_DP,
+    // 面板高度（原 `panelHeightDp`）**故意不在这里**：它是拖动时的逐帧热值，挂在整页读的
+    // `uiState` 上会让每拖一帧就重启一次 `RideScreen` 函数体。现在存在 VM 自己的
+    // `panelHeight` 上，且只允许在布局 / 绘制相位读（见那处声明）。
     /**
      * 还车点 / 禁停区图层（DESIGN §3.9，2026-09-28）：与车辆列表同一次用户动作驱动
      * （进页 / 拖动停稳 / 刷新 / 定位成功后各拉一次），**不额外轮询**。
@@ -239,8 +241,8 @@ data class BikeMapUiState(
  * 刷新只由**用户动作**与**真实位移**驱动，**不做后台轮询**：进页一次（[initialViewport]）、
  * 拖动停稳一次、点刷新一次、定位成功后一次、跟随态下换了一片区域一次（
  * [BikeNearby.FOLLOW_REQUERY_METERS]）。拖动由 View 层判定"停手"（osmdroid 走 `SettleWatcher`，
- * 高德走 `onCameraChangeFinish`）后回调 [onMapSettled]，再经 [QUERY_CONFIRM_MS] 的合并窗口
- * 发出——滑行途中一次都不发；与上次实际请求过的中心点距离不足 30 米同样跳过。
+ * 高德走 `onCameraChangeFinish`）后回调 [onMapSettled] **当场发出**（2026-12-11 起不再等
+ * 80ms 合并窗口）——滑行途中一次都不发；与上次实际请求过的中心点距离不足 30 米同样跳过。
  *
  * 还车点 / 禁停区图层在用户动作基础上多一层**落盘缓存**（2026-09-28，[ZoneCacheStore]）：
  * 命中就先摆上、新鲜就不联网，只有「刷新」按钮强制重拉——缓存省的是重复往返，不是替代接口。
@@ -273,6 +275,24 @@ class BikeMapViewModel(
 
     private val _uiState = MutableStateFlow(BikeMapUiState())
     val uiState: StateFlow<BikeMapUiState> = _uiState.asStateFlow()
+
+    /**
+     * 底部车辆面板的高度（dp）：**单独一个 State，不进 [BikeMapUiState]**（2026-12-11）。
+     *
+     * 拖动时每帧都在改它。挂在 `uiState` 上时，页面（整页读 `uiState`）每拖一帧就要重启
+     * 一次函数体：30 个参数的地图槽、全部停车点卡、每张卡的记账回调一起重跑，
+     * 120Hz 上一帧做不完 —— 拖动就跟不上手指。
+     *
+     * **读点只允许在布局 / 绘制相位**：面板走 `Modifier.layout { }` 的 measure 块、地图走
+     * `graphicsLayer { }`、浮钮 / Snackbar 走 `Modifier.offset { }`，版权标识走
+     * `snapshotFlow`。在组合期读它（`val h = viewModel.panelHeight.value`）就等于把
+     * `RideScreen` 又变回每帧重组，别那么写。
+     *
+     * 仍然由 VM 持有而不是页面 `remember`：首帧得用 DataStore 读回来的档位开局，
+     * 局部状态首帧只有默认值，面板会先画 270dp 再跳（用户明确要求过面板别跳）。
+     */
+    private val _panelHeight = mutableFloatStateOf(DEFAULT_PANEL_HEIGHT_DP)
+    val panelHeight: State<Float> = _panelHeight
 
     /**
      * 蓝点的罗盘朝向（度，0–360，北 = 0 顺时针，按屏幕顶边计；2026-10-08）。
@@ -468,7 +488,7 @@ class BikeMapViewModel(
     private fun resumeQueryAfterAction() {
         if (!queryCancelledByAction) return
         queryCancelledByAction = false
-        scheduleQuery(immediate = true, useCache = false)
+        scheduleQuery(useCache = false)
     }
 
     /** 还没有车当上下文时的待发图层请求（只有本次会话第一次会用到）。 */
@@ -601,14 +621,17 @@ class BikeMapViewModel(
         // 首屏查询：中心与建图中心同源（[initialViewport]），地图第一帧落在哪就查哪一片。
         // 旧版这里是「异步读上次视野 → pushCamera → 查」，定位先回来时整条被跳过，
         // 于是首屏可能一次查询都没有（用户报的「刚进页面时有时一片空白」就是这么来的）。
-        scheduleQuery(immediate = true)
+        scheduleQuery()
     }
 
     /**
-     * 地图**停手**了（View 层判定：事件安静 + `scroller.isFinished`，见 `SettleWatcher`）。
+     * 地图**停手**了（View 层的判据：高德是 `onCameraChangeFinish`，osmdroid 是
+     * `SettleWatcher` 的「手指松开 + 中心连续 120ms 没动」）。
      *
-     * 拖动 / 惯性滑动期间不会走到这里，所以不需要在这里再等一个防抖窗口；[QUERY_CONFIRM_MS]
-     * 只用来合并"停手信号 + 紧随其后的一两个收尾事件"。
+     * **不再等 80ms 合并窗口**（2026-12-11，用户报「松手后列表慢半拍」）：两条路径在回调
+     * 到这儿之前都已经确认相机真停住了，这 80ms 没有事件可合并。重复信号由 [movedEnough]
+     * 挡：同一个中心 / 同一缩放档再来一次不重查（`viewModelScope` 是 `Main.immediate`，
+     * `query()` 开工时同步记下 `lastAttempt*`，第二笔就被闸门挡掉）。
      *
      * 程序性移动（定位、回到校区、点分组联动）的事件被镜头静默区吃掉，走不到这里，
      * 那些路径各自安排查询（[onLocated] / [onResetToCampus] / [onClusterTap]）。
@@ -652,7 +675,7 @@ class BikeMapViewModel(
         // 大桩补全与附近车辆的缓存一并作废：手动刷新要看最新的，不能吃几十秒内的旧快照
         spotFills.clear()
         nearbyCache = emptyList()
-        scheduleQuery(immediate = true, force = true, forceZones = true, useCache = false)
+        scheduleQuery(force = true, forceZones = true, useCache = false)
     }
 
     /**
@@ -682,7 +705,7 @@ class BikeMapViewModel(
         pendingLng = lng
         // 刚还的车状态变了，这一查必须走网络，不能吃平移缓存
         nearbyCache = emptyList()
-        scheduleQuery(immediate = true, force = true, useCache = false)
+        scheduleQuery(force = true, useCache = false)
     }
 
     /** 取定位期间置位，让按钮有个"在做事"的样子。 */
@@ -696,15 +719,15 @@ class BikeMapViewModel(
      */
     fun setPanelHeight(value: Float) {
         if (!value.isFinite() || value <= 0f) return
-        _uiState.update { it.copy(panelHeightDp = value) }
+        _panelHeight.floatValue = value
     }
 
     /**
      * 把手拖动：按**状态里的当前值**加一个增量再夹取，而不是收"算好的结果值"。
      *
      * 收增量是为了避开一个真实的坑：拖动事件一帧可能来好几个（还有多指），
-     * 调用方手里的 `panelHeightDp` 只是上一帧组合时的快照，用它连算两次会丢掉一次位移，
-     * 表现为拖了不走。夹取在这里做，读的是同一份状态，增量不会丢。
+     * 用调用方手里那份快照连算两次会丢掉一次位移，表现为拖了不走。夹取在这里做，
+     * 读的是同一份状态，增量不会丢。
      *
      * [maxDp] 由页面按当前窗口高度算（VM 看不到窗口尺寸），窗口太矮时下限会高过上限，
      * 那时保持原值不动。
@@ -712,16 +735,13 @@ class BikeMapViewModel(
     fun resizePanelBy(deltaDp: Float, minDp: Float, maxDp: Float) {
         if (!deltaDp.isFinite() || !minDp.isFinite() || !maxDp.isFinite()) return
         if (maxDp < minDp) return
-        _uiState.update { current ->
-            current.copy(
-                panelHeightDp = (current.panelHeightDp + deltaDp).coerceIn(minDp, maxDp),
-            )
-        }
+        val current = _panelHeight.floatValue
+        _panelHeight.floatValue = (current + deltaDp).coerceIn(minDp, maxDp)
     }
 
     /** 把手松手才落盘：拖动途中每帧都写 DataStore 没必要。 */
     fun persistPanelHeight() {
-        val value = _uiState.value.panelHeightDp
+        val value = _panelHeight.floatValue
         viewModelScope.launch { prefs.setEbikePanelHeightDp(value) }
     }
 
@@ -731,15 +751,11 @@ class BikeMapViewModel(
      * 渲染时虽然也夹了一道，但状态本身不会跟着变，于是会出现"拖了不动"：存着 560dp 的
      * 人转成横屏（上限只剩 280dp），面板画在 280dp，而拖动是从 560 开始算的，
      * 手指得先走完那 280dp 才见效。让状态自己收敛就没这回事。
-     *
-     * 已经在范围内时原样返回同一个实例：StateFlow 按相等去重，不会多触发一次重组。
      */
     fun clampPanelHeight(minDp: Float, maxDp: Float) {
         if (!minDp.isFinite() || !maxDp.isFinite() || maxDp < minDp) return
-        _uiState.update { current ->
-            val clamped = current.panelHeightDp.coerceIn(minDp, maxDp)
-            if (clamped == current.panelHeightDp) current else current.copy(panelHeightDp = clamped)
-        }
+        val clamped = _panelHeight.floatValue.coerceIn(minDp, maxDp)
+        if (clamped != _panelHeight.floatValue) _panelHeight.floatValue = clamped
     }
 
     /**
@@ -805,6 +821,21 @@ class BikeMapViewModel(
             stopFollowing()
             pushCamera(cluster.lat, cluster.lng, zoom = null, animated = true)
         }
+    }
+
+    /**
+     * 收起已展开的停车点卡（2026-12-11 用户要求：点地图空白处也能收起）。
+     *
+     * 结果与「再点一次同一个数字」逐字段相同（`expandedKey` / `focusKey` 清空、地图高亮随之
+     * 消失），**也会递增 `focusNonce`**——面板那边靠这个计数把「谁展开着」的记账清掉，
+     * 但它看到 `focusKey == null` 就直接返回，不会滚一次。
+     *
+     * 没有展开态时是空操作：点空白处是随手动作，不该打扰别的东西（车辆卡、骑行卡都不动）。
+     */
+    fun dismissExpanded() {
+        val current = _uiState.value
+        if (current.expandedKey == null && current.focusKey == null) return
+        _uiState.update { it.copy(expandedKey = null, focusKey = null, focusNonce = it.focusNonce + 1) }
     }
 
     /**
@@ -1038,7 +1069,7 @@ class BikeMapViewModel(
         pendingLat = BikeNearby.DEFAULT_CENTER_LAT
         pendingLng = BikeNearby.DEFAULT_CENTER_LNG
         pendingZoom = BikeNearby.DEFAULT_ZOOM
-        scheduleQuery(immediate = true)
+        scheduleQuery()
     }
 
     /**
@@ -1091,7 +1122,7 @@ class BikeMapViewModel(
         pushCamera(lat, lng, zoom = null, animated = animated)
         pendingLat = lat
         pendingLng = lng
-        scheduleQuery(immediate = true, useCache = false)
+        scheduleQuery(useCache = false)
     }
 
     /**
@@ -1216,7 +1247,7 @@ class BikeMapViewModel(
         if (queryLat == null || queryLng == null) return
         if (_uiState.value.loading) return
         if (!BikeNearby.followQueryDue(queryLat, queryLng, lat, lng)) return
-        scheduleQuery(immediate = true, useCache = false)
+        scheduleQuery(useCache = false)
     }
 
     /** 精度读数的清洗：非有限 / 非正一律当"系统没给"（0）。 */
@@ -1336,11 +1367,7 @@ class BikeMapViewModel(
     }
 
     /**
-     * 安排一次查询。三个开关各管一件事，别混：
-     *
-     * [immediate] = 跳过 [QUERY_CONFIRM_MS] 合并窗口（用户动作：进页 / 定位 / 刷新 / 回到校区 /
-     * 跟随时换了片区域）。拖动走的那条（[onMapSettled]）已经由 View 层确认"地图停了"，
-     * 留那个窗口只是合并紧随其后的收尾事件。
+     * 安排一次查询。两个开关各管一件事，别混：
      *
      * [force] = 跳过位移闸门（[movedEnough]）。只有**用户明确要最新**的路径用：刷新按钮、
      * 骑行结束的补查。其余一律过闸门——进页那一刻的定位常常就落在建图中心上，同一个中心
@@ -1352,14 +1379,12 @@ class BikeMapViewModel(
      * 其余路径都关掉——用户明确要最新、或换了片区域时不能拿旧快照顶替。
      */
     private fun scheduleQuery(
-        immediate: Boolean = false,
         force: Boolean = false,
         forceZones: Boolean = false,
         useCache: Boolean = true,
     ) {
         debounceJob?.cancel()
         debounceJob = viewModelScope.launch {
-            if (!immediate) delay(QUERY_CONFIRM_MS)
             val lat = pendingLat
             val lng = pendingLng
             val zoom = pendingZoom
@@ -1928,16 +1953,6 @@ class BikeMapViewModel(
     }
 
     companion object {
-        /**
-         * 拖动停手后到发请求之间的一小段合并窗口（毫秒）。
-         *
-         * View 层（`SettleWatcher`）已经确认"地图停了"才调 [onMapSettled]，所以这里**不再做
-         * 停手判定**，只用来合并"停手信号 + 紧随其后的收尾事件"：osmdroid 在滑动结束前后会补
-         * 一两个滚动回调，没有这个窗口就会多发一次请求。官方小程序在 drag-end 上是零延迟发，
-         * 我们这 80ms 就是那点差距。
-         */
-        private const val QUERY_CONFIRM_MS = 80L
-
         /** 接口一次返回的封顶条数（2026-09-23 实测）。返回满这个数就认为还有更远的没给。 */
         private const val SAMPLE_PAGE_SIZE = 20
 
@@ -2027,7 +2042,7 @@ class BikeMapViewModel(
  *
  * 下限 240 = 把手 22 + 头行约 48 + 列表约 170。默认值从 380 收到 270：动作条搬出去之后
  * 底部的总高度是「面板 + 常驻块」，不把默认值收回来，地图会比改动前少一块。
- * 这只是默认值，用户拖过的档位（[panelHeightDp]）照旧保留，只受上限约束。
+ * 这只是默认值，用户拖过的档位（[BikeMapViewModel.panelHeight]）照旧保留，只受上限约束。
  */
 internal const val DEFAULT_PANEL_HEIGHT_DP = 270f
 internal const val MIN_PANEL_HEIGHT_DP = 240f

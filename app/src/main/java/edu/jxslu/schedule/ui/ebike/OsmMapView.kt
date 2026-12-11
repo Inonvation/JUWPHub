@@ -281,6 +281,8 @@ internal fun OsmMapView(
     onViewportMeasured: (Double) -> Unit = {},
     zones: KvcxZones,
     onClusterTap: (String) -> Unit,
+    /** 点地图空白处（没有命中任何标记）：页面用来收起已展开的停车点卡（2026-12-11）。 */
+    onBlankTap: () -> Unit = {},
     onRideTap: () -> Unit,
     onCameraApplied: (Long) -> Unit,
     /**
@@ -304,6 +306,7 @@ internal fun OsmMapView(
     val settleCallback by rememberUpdatedState(onCenterSettled)
     val viewportCallback by rememberUpdatedState(onViewportMeasured)
     val tapCallback by rememberUpdatedState(onClusterTap)
+    val blankTapCallback by rememberUpdatedState(onBlankTap)
     val bikeTapCallback by rememberUpdatedState(onBikeTap)
     val rideTapCallback by rememberUpdatedState(onRideTap)
     val appliedCallback by rememberUpdatedState(onCameraApplied)
@@ -457,6 +460,7 @@ internal fun OsmMapView(
             }
             // 回调不进上面那份比对：它们只是闭包，每轮重组换新实例很正常，换了不需要重画地图
             overlay.onClusterTap = tapCallback
+            overlay.onBlankTap = blankTapCallback
             overlay.onBikeTap = bikeTapCallback
             overlay.onRideTap = rideTapCallback
         },

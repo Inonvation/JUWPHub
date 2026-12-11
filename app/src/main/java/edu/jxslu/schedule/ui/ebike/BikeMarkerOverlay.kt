@@ -172,6 +172,15 @@ internal class BikeMarkerOverlay(private val density: Float) : Overlay() {
     /** 点中「当前用车」标记的回调（把镜头移过去）；Compose 侧同样逐次刷新。 */
     var onRideTap: () -> Unit = {}
 
+    /**
+     * 点在地图空白处（没有命中任何可点标记）的回调（2026-12-11）。
+     *
+     * 页面用它收起已展开的停车点卡：展开态原来只有「再点同一个数字」和「面板里再点一次
+     * 卡片头」两个出口，手在空白处时都不顺路。只有真正没命中时才发，命中标记的那一下
+     * 照旧由上面三个回调接走。
+     */
+    var onBlankTap: () -> Unit = {}
+
     /** 命中半径：拇指点得中，又不至于把相邻停车点全吞掉（DESIGN §4.23 定为 24dp）。 */
     private val hitRadiusPx = 24f * density
 
@@ -386,6 +395,12 @@ internal class BikeMarkerOverlay(private val density: Float) : Overlay() {
     }
 
     override fun onSingleTapConfirmed(e: MotionEvent, mapView: MapView): Boolean {
+        // 没命中任何标记 = 点的是空白处：先把这一下交给「收起展开态」，返回值仍是 false
+        // （单指的默认含义不变，与旧行为一致）
+        fun blank(): Boolean {
+            onBlankTap()
+            return false
+        }
         val out = Point()
         // 顺序 = 绘制顺序的倒序：当前用车 > 停车点聚合。
         // 排前面的是压在别人上面的那层，否则被盖住的元素会先把点击接走。
@@ -400,7 +415,7 @@ internal class BikeMarkerOverlay(private val density: Float) : Overlay() {
         }
         if (byBike) {
             // 「按车辆」模式（2026-10-29）：命中判定按车图标来，取最近的一辆
-            if (bikes.isEmpty()) return false
+            if (bikes.isEmpty()) return blank()
             var bikeHit: String? = null
             var bestBike = Float.MAX_VALUE
             bikes.forEach { bike ->
@@ -411,11 +426,11 @@ internal class BikeMarkerOverlay(private val density: Float) : Overlay() {
                     bikeHit = bike.carNum
                 }
             }
-            val carNum = bikeHit ?: return false
+            val carNum = bikeHit ?: return blank()
             onBikeTap(carNum)
             return true
         }
-        if (clusters.isEmpty()) return false
+        if (clusters.isEmpty()) return blank()
         var hit: String? = null
         var best = Float.MAX_VALUE
         clusters.forEach { cluster ->
@@ -426,7 +441,7 @@ internal class BikeMarkerOverlay(private val density: Float) : Overlay() {
                 hit = cluster.key
             }
         }
-        val key = hit ?: return false
+        val key = hit ?: return blank()
         onClusterTap(key)
         return true
     }

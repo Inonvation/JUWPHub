@@ -60,6 +60,8 @@ internal fun BikeMapHost(
     onViewportMeasured: (Double) -> Unit = {},
     zones: KvcxZones,
     onClusterTap: (String) -> Unit,
+    /** 点地图空白处（没有命中任何标记）。2026-12-11：用来收起已展开的停车点卡。 */
+    onBlankTap: () -> Unit = {},
     onRideTap: () -> Unit,
     onCameraApplied: (Long) -> Unit,
     onUserPan: () -> Unit = {},
@@ -69,8 +71,14 @@ internal fun BikeMapHost(
     initialCenter: GcjPoint? = null,
     /** 建图缩放；null 用默认级别。 */
     initialZoom: Double? = null,
-    /** 高德版权标识的底边距（px），见 [AmapMapView.logoBottomMarginPx]。 */
-    logoBottomMarginPx: Int = 0,
+    /**
+     * 高德版权标识的底边距（px），见 [AmapMapView.logoBottomMarginPx]。
+     *
+     * **给 lambda**（2026-12-11）：它读面板高度，那个值是拖动时的逐帧热值。组合期算成 Int
+     * 传下来 = 每拖一帧重组一次地图槽；给 lambda 后由 `AmapMapView` 用 `snapshotFlow` 按值
+     * 驱动 `setLogoBottomMargin`，拖动时零重组。
+     */
+    logoBottomMarginPx: () -> Int = { 0 },
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -115,6 +123,7 @@ internal fun BikeMapHost(
             onViewportMeasured = onViewportMeasured,
             zones = zones,
             onClusterTap = onClusterTap,
+            onBlankTap = onBlankTap,
             onRideTap = onRideTap,
             onCameraApplied = onCameraApplied,
             onUserPan = onUserPan,
@@ -151,6 +160,7 @@ internal fun BikeMapHost(
             onViewportMeasured = onViewportMeasured,
             zones = zones,
             onClusterTap = onClusterTap,
+            onBlankTap = onBlankTap,
             onRideTap = onRideTap,
             onCameraApplied = onCameraApplied,
             onUserPan = onUserPan,
