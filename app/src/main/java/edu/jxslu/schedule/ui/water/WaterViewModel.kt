@@ -19,6 +19,7 @@ import edu.jxslu.schedule.data.qiekj.shouldReportFlowFailure
 import edu.jxslu.schedule.data.session.SessionExpiryStore
 import edu.jxslu.schedule.domain.UnlockFlowState
 import edu.jxslu.schedule.domain.UnlockResult
+import edu.jxslu.schedule.domain.SmsCodeCooldown
 import edu.jxslu.schedule.domain.calculateActualCost
 import edu.jxslu.schedule.domain.InboxKeys
 import edu.jxslu.schedule.domain.InboxKind
@@ -48,6 +49,8 @@ data class WaterUiState(
     val code: String = "",
     val phoneError: String? = null,
     val sendingCode: Boolean = false,
+    /** 上次验证码发送成功的时刻（epoch ms；0 = 没发过）。按钮按它算 60 秒冷却倒计时。 */
+    val codeSentAt: Long = 0L,
     val loggingIn: Boolean = false,
     val showTokenLogin: Boolean = false,
     val tokenLoginInput: String = "",
@@ -144,8 +147,6 @@ class WaterViewModel(
     @Volatile
     private var endedLocally = false
 
-    private var codeSentAt = 0L
-
     private val _uiState = MutableStateFlow(
         WaterUiState(
             // 初始值取自仓库那条流，[syncLoginState] 的相等判断才有意义（两处口径一致）
@@ -224,9 +225,10 @@ class WaterViewModel(
 
     fun sendCode() = viewModelScope.launch {
         val phone = _uiState.value.phone.trim()
-        val elapsed = System.currentTimeMillis() - codeSentAt
-        if (elapsed < 60_000) {
-            notice("验证码已发送，请 ${(60 - elapsed / 1000).toInt()} 秒后再试", NoticeTone.Warning)
+        // 冷却起点在 state 里，按钮按同一份算倒计时并置灰；这里再兜一道，防状态过期连点
+        val left = SmsCodeCooldown.remainingSeconds(_uiState.value.codeSentAt, System.currentTimeMillis())
+        if (left > 0) {
+            notice("验证码已发送，请 $left 秒后再试", NoticeTone.Warning)
             return@launch
         }
         if (phone.length != 11) {
@@ -237,7 +239,7 @@ class WaterViewModel(
             _uiState.update { it.copy(sendingCode = true) }
             repo.sendCode(phone)
         }.onSuccess {
-            codeSentAt = System.currentTimeMillis()
+            _uiState.update { it.copy(codeSentAt = System.currentTimeMillis()) }
             notice("验证码已发送", NoticeTone.Success)
         }.onFailure {
             notice(it.message ?: "验证码发送失败", NoticeTone.Error)

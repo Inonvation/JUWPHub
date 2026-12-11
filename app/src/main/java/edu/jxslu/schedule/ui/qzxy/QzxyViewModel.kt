@@ -30,6 +30,7 @@ import edu.jxslu.schedule.domain.QzxyProtocol
 import edu.jxslu.schedule.domain.QzxyRecovery
 import edu.jxslu.schedule.domain.QzxySessionLink
 import edu.jxslu.schedule.domain.QzxySign
+import edu.jxslu.schedule.domain.SmsCodeCooldown
 import edu.jxslu.schedule.domain.QzxyWatering
 import edu.jxslu.schedule.domain.QzxyWateringFormat
 import edu.jxslu.schedule.domain.GuessTarget
@@ -73,6 +74,8 @@ data class QzxyUiState(
     val code: String = "",
     val useSmsLogin: Boolean = false,
     val sendingCode: Boolean = false,
+    /** 上次验证码发送成功的时刻（epoch ms；0 = 没发过）。按钮按它算 60 秒冷却倒计时。 */
+    val codeSentAt: Long = 0L,
     val loggingIn: Boolean = false,
     val phoneError: String? = null,
     /** 手机号是否展开。默认遮蔽，点账号一行的眼睛才给完整的。 */
@@ -352,8 +355,6 @@ class QzxyViewModel(
 
     private var pendingOpen: PendingOpen? = null
 
-    private var codeSentAt = 0L
-
     /**
      * 用水对账的运行态（页面/面板可见期间的轮询与自动结算，DESIGN §3.18）。
      *
@@ -551,9 +552,10 @@ class QzxyViewModel(
 
     fun sendCode() = viewModelScope.launch {
         val phone = _uiState.value.phone.trim()
-        val elapsed = System.currentTimeMillis() - codeSentAt
-        if (elapsed < 60_000) {
-            notice("验证码已发送，请 ${(60 - elapsed / 1000).toInt()} 秒后再试", NoticeTone.Warning)
+        // 冷却起点在 state 里，按钮按同一份算倒计时并置灰；这里再兜一道，防状态过期连点
+        val left = SmsCodeCooldown.remainingSeconds(_uiState.value.codeSentAt, System.currentTimeMillis())
+        if (left > 0) {
+            notice("验证码已发送，请 $left 秒后再试", NoticeTone.Warning)
             return@launch
         }
         if (phone.length != 11) {
@@ -564,7 +566,7 @@ class QzxyViewModel(
             _uiState.update { it.copy(sendingCode = true) }
             repo.sendCode(phone)
         }.onSuccess {
-            codeSentAt = System.currentTimeMillis()
+            _uiState.update { it.copy(codeSentAt = System.currentTimeMillis()) }
             notice("验证码已发送", NoticeTone.Success)
         }.onFailure {
             notice(it.message ?: "验证码发送失败", NoticeTone.Error)

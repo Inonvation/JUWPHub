@@ -97,6 +97,7 @@ import edu.jxslu.schedule.ui.common.RechargeRiskNote
 import edu.jxslu.schedule.ui.common.rememberAppHaptics
 import edu.jxslu.schedule.ui.common.rememberRefreshHold
 import edu.jxslu.schedule.ui.common.rememberSheetDismisser
+import edu.jxslu.schedule.ui.common.rememberSmsCodeCooldownSeconds
 import androidx.compose.runtime.rememberCoroutineScope
 import edu.jxslu.schedule.ui.common.showNotice
 import edu.jxslu.schedule.ui.theme.Motion
@@ -388,6 +389,8 @@ fun QzxyScreen(
 
 @Composable
 private fun LoginSection(state: QzxyUiState, viewModel: QzxyViewModel) {
+    // 60 秒重发冷却：按钮自己逐秒显示剩余秒并置灰（2026-12-12）
+    val codeCooldown = rememberSmsCodeCooldownSeconds(state.codeSentAt)
     SettingsSection(
         title = "登录趣智校园",
         subtitle = "用趣智校园 App / 小程序注册的手机号登录；本应用不提供注册，充值走官方小程序",
@@ -417,10 +420,16 @@ private fun LoginSection(state: QzxyUiState, viewModel: QzxyViewModel) {
                 )
                 TextButton(
                     onClick = { viewModel.sendCode() },
-                    enabled = !state.sendingCode,
+                    enabled = !state.sendingCode && codeCooldown == 0,
                     modifier = Modifier.padding(start = 8.dp),
                 ) {
-                    Text(if (state.sendingCode) "发送中…" else "获取验证码")
+                    Text(
+                        when {
+                            state.sendingCode -> "发送中…"
+                            codeCooldown > 0 -> "重发 ${codeCooldown}s"
+                            else -> "获取验证码"
+                        },
+                    )
                 }
             }
         } else {

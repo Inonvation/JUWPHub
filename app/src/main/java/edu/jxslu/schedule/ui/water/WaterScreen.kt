@@ -96,6 +96,7 @@ import edu.jxslu.schedule.ui.common.RechargeRiskNote
 import edu.jxslu.schedule.ui.common.rememberAppHaptics
 import edu.jxslu.schedule.ui.common.rememberRefreshHold
 import edu.jxslu.schedule.ui.common.rememberSheetDismisser
+import edu.jxslu.schedule.ui.common.rememberSmsCodeCooldownSeconds
 import edu.jxslu.schedule.ui.common.showNotice
 import edu.jxslu.schedule.ui.me.MeViewModel
 import java.math.BigDecimal
@@ -435,6 +436,8 @@ fun WaterScreen(
  */
 @Composable
 private fun LoginSection(state: WaterUiState, viewModel: WaterViewModel) {
+    // 60 秒重发冷却：按钮自己逐秒显示剩余秒并置灰（2026-12-12），不再只在点按那一刻弹提示
+    val codeCooldown = rememberSmsCodeCooldownSeconds(state.codeSentAt)
     SettingsSection(
         title = "登录",
         subtitle = "手机号短信登录；只保存登录状态，不保存密码。充值与退款走官方渠道。",
@@ -460,8 +463,17 @@ private fun LoginSection(state: WaterUiState, viewModel: WaterViewModel) {
                 modifier = Modifier.weight(1f),
             )
             Spacer(Modifier.width(8.dp))
-            Button(onClick = { viewModel.sendCode() }, enabled = !state.sendingCode && state.phone.isNotBlank()) {
-                Text(if (state.sendingCode) "发送中" else "发送验证码")
+            Button(
+                onClick = { viewModel.sendCode() },
+                enabled = !state.sendingCode && codeCooldown == 0 && state.phone.isNotBlank(),
+            ) {
+                Text(
+                    when {
+                        state.sendingCode -> "发送中"
+                        codeCooldown > 0 -> "重发 ${codeCooldown}s"
+                        else -> "发送验证码"
+                    },
+                )
             }
         }
         Spacer(Modifier.height(12.dp))
