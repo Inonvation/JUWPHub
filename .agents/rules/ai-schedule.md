@@ -199,7 +199,10 @@ AI 页与调课检测页顶栏的历史图标 → `SubpageScreen.AI_HISTORY`（`
   （AI 侧 `AiNothingApplied` 早退，检测侧 `report.applied == 0` 不记）。AI 记录含撤销所需的
   全部信息：`appliedCourses/Overrides`、`skipped`、`timetableId`、`summary`
   （`domain.scheduleApplySummary()` 纯函数从**落库条目**取课程名）、存档行 `entries`、
-  `overrideIds`。**`detect` 记录不存 entries**（不可撤销，只留摘要与计数），计数用
+  `overrideIds`；另存**通知原文** `noticeText`（截断 `NOTICE_CAP` = 500 字）与**产出引擎**
+  `engine`（`ai` / `local`，2026-12-11；`detect` 写空串）——「调课记录」点开能回看当初贴的
+  通知，行上按引擎标「文字识别 / AI 分析」。旧文件缺这两个字段时按「AI、无原文」兜底。
+  **`detect` 记录不存 entries**（不可撤销，只留摘要与计数），计数用
   `appliedGroups`（按处 / 组，与合并回执同口径），别拿 `appliedCourses`（行）当处显示。
 - **只有 `ai` 记录可撤**：`detect` 记录撤不动也不挡栈（`latestUndoable` 只认 `source = ai`），
   否则合并一次之后上一次 AI 调课就永远撤不了。**别给检测合并加撤销**：合并推进了检测基线，

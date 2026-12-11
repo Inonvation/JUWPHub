@@ -159,8 +159,12 @@ fun AiHistoryScreen(onBack: () -> Unit) {
                             deadTimetable = record.undoable && !record.undone &&
                                 aliveIds?.let { record.timetableId !in it } == true,
                             onUndo = { confirming = record },
-                            // 只有存了变动明细的记录可点开（2026-12-11）
-                            onShowDetail = if (record.changes.isEmpty()) null else ({ detail = record }),
+                            // 有原文或变动明细才可点开（2026-12-11）
+                            onShowDetail = if (record.changes.isEmpty() && record.noticeText.isBlank()) {
+                                null
+                            } else {
+                                ({ detail = record })
+                            },
                         )
                     }
                     Spacer(Modifier.height(16.dp))
@@ -186,7 +190,7 @@ fun AiHistoryScreen(onBack: () -> Unit) {
         )
     }
 
-    // 变动明细（2026-12-11）：检测记录点开看「这次到底调了什么」，卡片与处置页同源
+    // 记录详情（2026-12-11）：通知原文 + 变动明细，卡片与处置页同源
     detail?.let { record ->
         val groups = remember(record) {
             ScheduleDiff.group(record.changes.mapNotNull { it.toChange() })
@@ -203,19 +207,40 @@ fun AiHistoryScreen(onBack: () -> Unit) {
                     .padding(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text("变动明细", style = MaterialTheme.typography.titleMedium)
+                Text("记录详情", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    timeText(record.id),
+                    "${sourceLabel(record)} · ${timeText(record.id)}",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
                 )
-                groups.forEach { group ->
-                    ScheduleChangeGroupCard(
-                        group = group,
-                        checked = true,
-                        onCheckedChange = {},
-                        showCheckbox = false,
+                if (record.noticeText.isNotBlank()) {
+                    Text(
+                        "通知原文",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                     )
+                    AppCard {
+                        Text(
+                            record.noticeText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
+                        )
+                    }
+                }
+                if (groups.isNotEmpty()) {
+                    Text(
+                        "变动明细",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                    )
+                    groups.forEach { group ->
+                        ScheduleChangeGroupCard(
+                            group = group,
+                            checked = true,
+                            onCheckedChange = {},
+                            showCheckbox = false,
+                        )
+                    }
                 }
             }
         }
@@ -223,7 +248,7 @@ fun AiHistoryScreen(onBack: () -> Unit) {
 }
 
 /** 一条应用记录：时间 + 来源 + 摘要 + 计数；右侧按状态给「撤销 / 已撤销 / 课表已删除」。
- *  教务合并的记录没有右侧动作（不可撤销），但整卡可点开看变动明细。 */
+ *  教务合并的记录没有右侧动作（不可撤销），但整卡可点开看详情（通知原文 / 变动明细）。 */
 @Composable
 private fun AiHistoryRow(
     record: AiApplyRecord,
@@ -295,9 +320,12 @@ private fun AiHistoryRow(
     }
 }
 
-/** 来源标签：两个写入口同列展示，一眼分得清哪条是教务合并（不可撤销）。 */
-private fun sourceLabel(record: AiApplyRecord): String =
-    if (record.source == AiApplyRecord.SOURCE_DETECT) "教务合并" else "智能调课"
+/** 来源标签：教务合并 / 文字识别 / AI 分析（2026-12-11 起区分智能调课的两种引擎）。 */
+private fun sourceLabel(record: AiApplyRecord): String = when {
+    record.source == AiApplyRecord.SOURCE_DETECT -> "教务合并"
+    record.engine == AiApplyRecord.ENGINE_LOCAL -> "文字识别"
+    else -> "AI 分析"
+}
 
 private val SAME_YEAR = DateTimeFormatter.ofPattern("M月d日 HH:mm")
 private val OTHER_YEAR = DateTimeFormatter.ofPattern("yyyy年M月d日 HH:mm")

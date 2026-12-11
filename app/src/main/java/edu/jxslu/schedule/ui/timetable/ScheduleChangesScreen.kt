@@ -223,6 +223,8 @@ fun ScheduleChangesScreen(
                         skipped = skippedGroups,
                         timetableId = snapshot.timetableId,
                         summary = scheduleApplySummary(report.entries, 0),
+                        // 引擎字段只属于智能调课（文字识别 / AI）；教务合并写空串 = 不适用
+                        engine = "",
                         changes = changes.filterIndexed { index, _ ->
                             index in accepted && index in report.appliedIndexes
                         }.map { ScheduleChangeRow.of(it) },

@@ -568,7 +568,7 @@ deviceFallback`（UI 不另写 if）。
 | `data/ai/AiScheduleClient` | `/chat/completions`（流式，支持 `images` → 多模态 `content` 数组）与 `/models`；**无日志拦截器** |
 | `data/ai/AiCredentialStore` | API Key 加密存储（`secure_ai`） |
 | `data/repo/AiImageStore` | AI 图片（`filesDir/ai_img/`，**会话级**，口径 1600 / q80 / 强制 JPEG / 上限 4 张） |
-| `data/repo/AiApplyHistoryStore` | 课表改动留痕（`filesDir/ai_apply_history.json`，CAP 50、新在前；`source` = `ai`（AI 调课）/ `detect`（调课检测合并，**只留痕不可撤销**）；栈式撤销判据 `latestUndoable` 只认 `ai` 记录；存档行 = `ScheduleCourseRow`，带行 id 与自定义时间） |
+| `data/repo/AiApplyHistoryStore` | 课表改动留痕（`filesDir/ai_apply_history.json`，CAP 50、新在前；`source` = `ai`（智能调课）/ `detect`（调课检测合并，**只留痕不可撤销**）；`engine` = `ai` / `local`（文字识别，2026-12-11；`detect` 写空串）；`noticeText` 存通知原文（截断 500 字）；`changes` 存检测合并的差异明细；栈式撤销判据 `latestUndoable` 只认 `ai` 记录；存档行 = `ScheduleCourseRow`，带行 id 与自定义时间） |
 | `ui/ai/AiChatViewModel` + `AiChatScreen` + `AiNoticeCard` + `AiProposalCard` | 单页工作单主页面（2026-10-07 v2：通知卡 + 上次应用条 + 结果区 + 贴底动作条；壳与两张卡拆三个文件） |
 | `ui/ai/AiChatModels` | 工作单状态（`AiWorkState` / `AiPhase` / `AiAppliedReceipt` / `aiBarSpec` / `noticeDirty`；回执跨轮保留，`proposalSeq` 判归属，`historyId` 对留痕）。记录摘要 `scheduleApplySummary` 在 `domain/ScheduleUndo`（两路写入口共用） |
 | `ui/ai/AiHistoryViewModel` + `AiHistoryScreen` | 「调课记录」页（`SubpageScreen.AI_HISTORY`，AI 页与调课检测页顶栏历史图标都进）：AI 记录跨会话撤销，只允许撤最新一条未撤销；`source = detect` 的记录只列出来（行上标「教务合并」，无撤销动作） |

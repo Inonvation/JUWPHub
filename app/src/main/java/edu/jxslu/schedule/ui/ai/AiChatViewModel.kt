@@ -690,6 +690,14 @@ class AiChatViewModel(
                 skipped = result.report.skipped,
                 timetableId = result.timetableId,
                 summary = scheduleApplySummary(result.report.entries, result.overrideIds.size),
+                // 通知原文与产出引擎（2026-12-11）：「调课记录」回看时能对上当初贴的内容，
+                // 也能分清这条是文字识别还是 AI 给的
+                noticeText = work.noticeText.take(AiApplyRecord.NOTICE_CAP),
+                engine = if (work.resultEngine == AiEngine.LOCAL) {
+                    AiApplyRecord.ENGINE_LOCAL
+                } else {
+                    AiApplyRecord.ENGINE_AI
+                },
                 entries = result.report.entries.map { it.toRow() },
                 overrideIds = result.overrideIds,
             )

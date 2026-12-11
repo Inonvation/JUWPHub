@@ -229,6 +229,26 @@ class AiApplyHistoryStoreTest {
     }
 
     @Test
+    fun `通知原文与产出引擎往返保真`() {
+        // 2026-12-11：「调课记录」点开要能回看当初贴的通知，并分清是文字识别还是 AI
+        val local = AiApplyRecord(
+            id = 1_740_000_000_000L,
+            source = AiApplyRecord.SOURCE_AI,
+            appliedCourses = 2,
+            timetableId = 5L,
+            summary = "高等数学",
+            noticeText = "第16周周三第3-4节《高等数学》调到周五第5-6节",
+            engine = AiApplyRecord.ENGINE_LOCAL,
+        )
+        val decoded = AiApplyHistoryStore.decode(AiApplyHistoryStore.encode(listOf(local)))
+        assertEquals(listOf(local), decoded)
+        assertEquals(AiApplyRecord.ENGINE_LOCAL, decoded.single().engine)
+        assertEquals("第16周周三第3-4节《高等数学》调到周五第5-6节", decoded.single().noticeText)
+        // 引擎不影响撤销判据：两种引擎都走 applyLocalChanges，都可撤
+        assertTrue(decoded.single().undoable)
+    }
+
+    @Test
     fun `旧留痕文件没有 source 字段时按 AI 兜底`() {
         // 2026-11-03 之前的文件里全是 AI 记录，缺字段必须降级成可撤销而不是消失
         val legacy = """
@@ -242,5 +262,8 @@ class AiApplyHistoryStoreTest {
         assertEquals(2, decoded.single().appliedCourses)
         // 缺 changes 字段的老记录降级成空明细（不崩、不假装有明细）
         assertTrue(decoded.single().changes.isEmpty())
+        // 缺 engine / noticeText 的老记录按「AI 分析、无原文」兜底（那之前只有 AI 一条链）
+        assertEquals(AiApplyRecord.ENGINE_AI, decoded.single().engine)
+        assertTrue(decoded.single().noticeText.isEmpty())
     }
 }

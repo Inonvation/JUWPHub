@@ -22,8 +22,8 @@ private const val TAG = "AiApplyHistory"
  * 「调课记录」页查看；AI 调课那部分还能**撤销**。
  *
  * 两个来源（[AiApplyRecord.source]）：
- * - [AiApplyRecord.SOURCE_AI]：AI 调课（`applyLocalChanges`）。存档行带 before/after，
- *   可栈式撤销。
+ * - [AiApplyRecord.SOURCE_AI]：智能调课（`applyLocalChanges`）。存档行带 before/after，
+ *   可栈式撤销；另存**通知原文**与**产出引擎**（文字识别 / AI，2026-12-11）。
  * - [AiApplyRecord.SOURCE_DETECT]：调课检测的自动合并（`applyScheduleChanges`）。
  *   只留痕**不可撤销**——那次合并推进了检测基线，反向撤课表却不退基线会让 App
  *   以为已与教务一致、差异从此不再提醒（要撤得连基线一起退，见 §4.17 的取舍）。
@@ -137,6 +137,17 @@ data class AiApplyRecord(
     val timetableId: Long = 0L,
     /** 一行摘要（受影响的课程名），列表里显示。 */
     val summary: String = "",
+    /**
+     * 本次应用的通知原文（2026-12-11，截断 [NOTICE_CAP] 字）：「调课记录」点开能回看
+     * 当初贴的是什么。教务合并（[SOURCE_DETECT]）没有原文，留空。
+     */
+    val noticeText: String = "",
+    /**
+     * 产出这条记录的引擎（2026-12-11）：[ENGINE_AI] / [ENGINE_LOCAL]，只在
+     * `source = ai` 时有意义；`source = detect` 写空串（不适用）。
+     * 旧文件缺这个字段时按 [ENGINE_AI] 兜底——那之前只有 AI 一条链。
+     */
+    val engine: String = ENGINE_AI,
     /** 撤销所需的存档行；[SOURCE_DETECT] 不存（不可撤销）。 */
     val entries: List<AiAppliedEntryRow> = emptyList(),
     /**
@@ -160,6 +171,15 @@ data class AiApplyRecord(
 
         /** 调课检测的「合并所选」（`applyScheduleChanges`）：只留痕，不可撤销。 */
         const val SOURCE_DETECT = "detect"
+
+        /** 智能调课 · AI 分析（`AiScheduleClient`）。 */
+        const val ENGINE_AI = "ai"
+
+        /** 智能调课 · 本地文字识别（`NoticeParser`，2026-12-11）。 */
+        const val ENGINE_LOCAL = "local"
+
+        /** 通知原文的留痕上限（字）：一条通知通常几十到几百字，够回看又不撑大 JSON。 */
+        const val NOTICE_CAP = 500
     }
 }
 
