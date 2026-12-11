@@ -9,6 +9,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import java.util.Locale
 import kotlin.math.asin
 import kotlin.math.cos
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -229,18 +230,41 @@ object BikeNearby {
      * 2026-09-29 从 700 收到 **450**（用户口径：「稍微减小视图刷新的范围，现在太多了有点卡」）。
      * 2026-10-29 再收到 **400** 并改为**按视口缩放**（用户口径：「范围适当减小一点；地图放大了
      * 范围跟着视图比例同步缩小，避免视界之外的位置也被刷新」）：实际半径 =
-     * `min(上限, 视口半对角线 × 0.45)`、下限 [SAMPLE_RADIUS_MIN_METERS]。z17 默认视野约
-     * 1.1×1.7 公里（半对角线 ~1 公里）算出来贴着上限；放大到只看一条路时半径跟着缩到 150，
-     * 不再去查视界之外的几百米。2026-11-18 收到 **350**（用户口径「车辆刷新范围适当减小到
-     * 合适范围大小」）。**别放大回去**。
+     * `max(60, min(上限, 视口半对角线 × 0.8))`、见 [SAMPLE_VIEWPORT_RATIO] 与
+     * [SAMPLE_RADIUS_MIN_METERS]。z17 默认视野约 1.1×1.7 公里（半对角线 ~1 公里）算出来贴着
+     * 上限；放大到只看一条路时半径跟着缩，环仍在屏幕内。2026-11-18 收到 **350**（用户口径
+     * 「车辆刷新范围适当减小到合适范围大小」）。**别放大回去**。
      */
     const val SAMPLE_RADIUS_METERS = 350.0
 
-    /** 采样环半径下限（米）：放大到最大档也不小于它，否则中心那一个点查不到什么。 */
-    const val SAMPLE_RADIUS_MIN_METERS = 150.0
+    /**
+     * 采样环半径下限（米）。
+     *
+     * 2026-12-11 由 **150 收到 60**（用户口径「地图放大到一定程度后，窗口外的地方也会进入
+     * 刷新」）：下限是**绝对距离**，而视口是**随缩放缩小**的——z17 下半对角线约 1.2 公里、
+     * 环 350 米只占 29%，看着很克制；放大到 z20 时半对角线只剩约 110 米，150 米的下限
+     * 反而比屏幕还大，4 个采样点全落在窗口外，刷新的是看不见的车。
+     *
+     * 60 米的口径：半径 = `max(60, min(档位上限, 视口半对角线 × 0.8))`，环落在屏幕角内侧，
+     * 既不出屏、又能把屏幕边缘的车查全；同时它仍是 [CLUSTER_RADIUS_METERS] 的 6 倍，
+     * 中心那一页（最近 20 辆）照样能把眼前这几处停车点捞全。**别抬回 150**——那等于把
+     * 「按视口缩放」在最大两档上关掉。
+     */
+    const val SAMPLE_RADIUS_MIN_METERS = 60.0
 
-    /** 采样环半径 / 视口半对角线的比例（0.45 ≈ 旧版 450 米环在 z17 视口下的比例）。 */
-    const val SAMPLE_VIEWPORT_RATIO = 0.45
+    /**
+     * 采样环半径 / 视口半对角线的比例。
+     *
+     * **0.8**（2026-12-11 由 0.45 改）：环的作用是"把屏幕上的车查全"，不是"只查中心附近"。
+     * 0.45 时环只覆盖视野的 45%，屏幕边缘那一圈（45%~100%）全靠中心页"顺带"——而中心页
+     * 一次只回最近 20 辆，放大到密集区时 20 辆全被中心那处桩占满，屏幕边缘另一处桩就被挤掉
+     * （用户报「把某一处停车点放大到最大，本来有车却不显示车辆数」）。0.8 让 4 个对角点落在
+     * 屏幕角内侧，每个点各回 20 辆，屏幕内基本全覆盖，同时环仍在屏幕内（不出屏）。
+     *
+     * **别调回 0.45**：那等于把"屏幕上看得见的车"交给中心页的 20 辆封顶决定。也别调到
+     * 1.0 以上——采样点跑到屏幕外，查的是看不见的车（那正是下限 150 时的问题）。
+     */
+    const val SAMPLE_VIEWPORT_RATIO = 0.8
 
     /**
      * 展示距离上限（米）。多点采样会把更远的车也捞回来，那些不算"附近"，不进列表。
@@ -278,16 +302,79 @@ object BikeNearby {
     fun isZoomedOut(zoom: Double): Boolean = zoom.isFinite() && zoom < ZOOMED_OUT_QUERY_ZOOM
 
     /**
-     * 当前这批结果该按多远筛（纯函数，单测锁定）。
+     * 展示上限还要覆盖多远：视口半对角线的倍数。
      *
-     * 三个上限各自服务一种场景，别合并：缩小视图 [ZOOMED_OUT_MAX_DISTANCE_METERS] 最紧
-     * （大范围刷新已停，只画中心附近）；「按车辆」[BIKE_MODE_MAX_DISTANCE_METERS] 次之
-     * （逐辆画图标时范围大了又密又慢）；聚合模式 [MAX_NEARBY_DISTANCE_METERS] 最宽。
+     * 1.2 的含义是"视野边缘再留两成"，采样点落在 0.8 倍处、每点还会带出更远的车，
+     * 留这一圈是为了不让屏幕边缘刚露头的车被裁掉。**别放大**：它乘的是视口，
+     * z17 下 1.2 × 1.2 公里 = 1.4 公里，早就被 [MAX_NEARBY_DISTANCE_METERS] 挡住了；
+     * 这个系数只在放大档生效。
      */
-    fun displayMaxDistanceMeters(byBike: Boolean, zoomedOut: Boolean): Int = when {
+    private const val DISPLAY_VIEWPORT_RATIO = 1.2
+
+    /**
+     * 展示上限的兜底下限：采样半径的倍数。
+     *
+     * 视口极小（捏到最大档）时 [DISPLAY_VIEWPORT_RATIO] 算出来的可能比采样环还小，
+     * 那会把刚查回来的车全裁掉；取两者较大值保证"查到的至少看得见"。
+     */
+    private const val DISPLAY_RADIUS_RATIO = 1.5
+
+    /**
+     * 档位上限（**不含**视口夹取）：缩小视图 / 「按车辆」/ 聚合三档。
+     *
+     * 单独抽出来是给 UI 判"这批结果被视口裁过没有"（[displayMaxDistanceMeters] 小于它就是
+     * 裁过），空态据此解释"为什么这一带只有眼前这几辆"。
+     */
+    fun displayCeilingMeters(byBike: Boolean, zoomedOut: Boolean): Int = when {
         zoomedOut -> ZOOMED_OUT_MAX_DISTANCE_METERS
         byBike -> BIKE_MODE_MAX_DISTANCE_METERS
         else -> MAX_NEARBY_DISTANCE_METERS
+    }
+
+    /**
+     * 当前这批结果该按多远筛（纯函数，单测锁定）。
+     *
+     * 四个上限各自服务一种场景，别合并：缩小视图 [ZOOMED_OUT_MAX_DISTANCE_METERS] 最紧
+     * （大范围刷新已停，只画中心附近）；「按车辆」[BIKE_MODE_MAX_DISTANCE_METERS] 次之
+     * （逐辆画图标时范围大了又密又慢）；聚合模式 [MAX_NEARBY_DISTANCE_METERS] 最宽；
+     * 上面三个再被**视口**夹一道（2026-12-11，见 [viewportDisplayCap]）。
+     *
+     * [viewportHalfDiagonalMeters] 是**这批数据查询开工时**量到的视口（不是落地那一刻，
+     * 见 `BikeMapViewModel.applyResult`）：0 / 非有限 = 还没量到，退回档位上限。
+     */
+    fun displayMaxDistanceMeters(
+        byBike: Boolean,
+        zoomedOut: Boolean,
+        viewportHalfDiagonalMeters: Double = 0.0,
+    ): Int = viewportDisplayCap(
+        ceiling = displayCeilingMeters(byBike, zoomedOut),
+        viewportHalfDiagonalMeters = viewportHalfDiagonalMeters,
+        sampleRadiusMeters = sampleRadiusMeters(viewportHalfDiagonalMeters, byBike = byBike),
+    )
+
+    /**
+     * 把档位上限再按视口夹一道（纯函数，单测锁定）。
+     *
+     * 为什么需要（2026-12-11 用户口径「放大后窗口外也进入刷新」）：采样环已经按视口缩到
+     * 屏幕内了，但展示上限是**固定**的 800 米——放大到 z20（可见半对角线约 110 米）时，
+     * 列表里仍允许出现七八倍视野外的车。夹完之后放大档的列表只留眼前这一片，
+     * 列表长度与地图圈数一起降下来（卡顿的主因就在这两处）。
+     *
+     * 两个来源取大：视口 × [DISPLAY_VIEWPORT_RATIO]（视野边缘再留一点）、
+     * 采样半径 × [DISPLAY_RADIUS_RATIO]（查到的至少看得见）。
+     */
+    private fun viewportDisplayCap(
+        ceiling: Int,
+        viewportHalfDiagonalMeters: Double,
+        sampleRadiusMeters: Double,
+    ): Int {
+        if (!viewportHalfDiagonalMeters.isFinite() || viewportHalfDiagonalMeters <= 0.0) return ceiling
+        val scaled = max(
+            viewportHalfDiagonalMeters * DISPLAY_VIEWPORT_RATIO,
+            sampleRadiusMeters * DISPLAY_RADIUS_RATIO,
+        )
+        if (!scaled.isFinite()) return ceiling
+        return min(ceiling.toDouble(), scaled).roundToInt().coerceAtLeast(1)
     }
 
     /**

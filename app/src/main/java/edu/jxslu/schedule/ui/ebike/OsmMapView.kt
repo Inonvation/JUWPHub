@@ -223,11 +223,11 @@ internal class DrawnOverlayInputs(var value: MapOverlayInputs? = null)
  *
  * @param camera 待执行的镜头移动（定位 / 回到校区）；按 `nonce` 触发，连点同一个坐标也生效。
  * @param onCameraApplied 镜头移动执行完的回调；调用方据此把请求清掉，别让它被重放。
- * @param userLat / userLng 已取到的用户位置（GCJ-02），画成蓝点；null 不画。
- * @param userAccuracyMeters 用户位置的定位精度（米，半径）；0 = 不画精度圈。
+ * @param userDotFlow 蓝点的实时位置（GCJ-02，含定位精度）；null 不画。
+ *   收成**独立的一条流**、由本组件自己收集（2026-12-11）：连续定位每 2 秒一条，当参数传
+ *   会让整个 `RideScreen`（含底部车辆列表）每 2 秒重组一次。
  * @param userHeadingFlow 蓝点的罗盘朝向（度，0–360，来自 [BikeCompass]）；值为 null 不画朝向箭头。
- *   收成**独立的一条流**、由本组件自己收集（2026-10-13）：罗盘 ≤10Hz 的更新只重组这一层，
- *   不把整个 `RideScreen`（含底部车辆列表）一起重组。
+ *   同样收成独立流（2026-10-13）：罗盘 ≤10Hz 的更新只重组这一层。
  * @param rideLat / rideLng 当前用车的车位置（GCJ-02，与瓦片同基准），画成「我的车」标记；null 不画。
  * @param onRideTap 点中「我的车」标记（把镜头移过去）。
  * @param zones 还车点 / 禁停区图层（只读；空 = 不画）。「P」**不接点击**（只作信息展示）。
@@ -246,10 +246,11 @@ internal fun OsmMapView(
     selectedBikeCarNum: String? = null,
     /** 点中某辆车图标（仅「按车辆」模式）。 */
     onBikeTap: (String) -> Unit = {},
-    userLat: Double?,
-    userLng: Double?,
-    /** 用户位置的定位精度（米，半径）；0 = 不画精度圈。 */
-    userAccuracyMeters: Float = 0f,
+    /**
+     * 蓝点的实时位置流（2026-12-11）：与 [userHeadingFlow] 同一套模式，由本层自己收集。
+     * 连续定位每 2 秒一条，当参数传会让页面整页重组（见 `BikeMapHost.userDotFlow`）。
+     */
+    userDotFlow: StateFlow<UserDot?>,
     /** 蓝点的罗盘朝向流（度，0–360，北 = 0 顺时针）；值为 null = 不画朝向箭头。 */
     userHeadingFlow: StateFlow<Float?>,
     rideLat: Double?,
@@ -279,6 +280,12 @@ internal fun OsmMapView(
      * （`BikeNearby.followRecenterMeters`）。拿不到包围盒时回 0，调用方忽略。
      */
     onViewportMeasured: (Double) -> Unit = {},
+    /**
+     * 地图被底部面板 + 常驻块盖住的高度（px）。视口半对角线要**扣掉这一段**再算
+     * （2026-12-11，与 [AmapMapView] 同一口径）：包围盒量的是整个 MapView，盖住的下半屏
+     * 也算进去了，采样半径偏大 30~40%。lambda 而不是 Int，理由同 `logoBottomMarginPx`。
+     */
+    bottomInsetPx: () -> Int = { 0 },
     zones: KvcxZones,
     onClusterTap: (String) -> Unit,
     /** 点地图空白处（没有命中任何标记）：页面用来收起已展开的停车点卡（2026-12-11）。 */
@@ -302,9 +309,13 @@ internal fun OsmMapView(
     val context = LocalContext.current
     // 蓝点朝向在本层收集（见参数注释）：罗盘的跳动只重组地图这一层，不波及整页
     val userHeading by userHeadingFlow.collectAsStateWithLifecycle()
+    // 蓝点位置同理（2026-12-11）：连续定位每 2 秒一条，不该让整页跟着重组
+    val userDot by userDotFlow.collectAsStateWithLifecycle()
     // 回调每次重组刷新：地图监听器只建一次，闭包捕获旧 lambda 会读到过期状态
     val settleCallback by rememberUpdatedState(onCenterSettled)
     val viewportCallback by rememberUpdatedState(onViewportMeasured)
+    // 可见区底边距：`remember { MapView(...) }` 里的监听器只建一次，靠委托每次读最新值
+    val bottomInset by rememberUpdatedState(bottomInsetPx)
     val tapCallback by rememberUpdatedState(onClusterTap)
     val blankTapCallback by rememberUpdatedState(onBlankTap)
     val bikeTapCallback by rememberUpdatedState(onBikeTap)
@@ -369,7 +380,7 @@ internal fun OsmMapView(
                         val center = mapCenter ?: return false
                         // 视口尺寸先回报（2026-11-21）：几何量，与"这次回调吃不吃"无关。
                         // 拖动不改变视口，值也基本不变，贵不了一分——省得再判断一次
-                        val halfDiagonal = viewportHalfDiagonalMeters(this@apply)
+                        val halfDiagonal = viewportHalfDiagonalMeters(this@apply, bottomInset())
                         viewportCallback(halfDiagonal)
                         if (suppressor.shouldSwallow(center.latitude, center.longitude)) {
                             return false
@@ -383,7 +394,7 @@ internal fun OsmMapView(
 
                     override fun onZoom(event: ZoomEvent?): Boolean {
                         val center = mapCenter ?: return false
-                        val halfDiagonal = viewportHalfDiagonalMeters(this@apply)
+                        val halfDiagonal = viewportHalfDiagonalMeters(this@apply, bottomInset())
                         viewportCallback(halfDiagonal)
                         if (suppressor.shouldSwallow(center.latitude, center.longitude)) {
                             return false
@@ -411,12 +422,8 @@ internal fun OsmMapView(
                 colors = colors,
                 clusters = clusters,
                 selectedKey = selectedKey,
-                userPoint = if (userLat != null && userLng != null) {
-                    GcjPoint(userLat, userLng)
-                } else {
-                    null
-                },
-                userAccuracyMeters = userAccuracyMeters,
+                userPoint = userDot?.let { GcjPoint(it.lat, it.lng) },
+                userAccuracyMeters = userDot?.accuracyMeters ?: 0f,
                 userHeading = userHeading,
                 ridePoint = if (rideLat != null && rideLng != null) {
                     GcjPoint(rideLat, rideLng)
@@ -491,7 +498,7 @@ internal fun OsmMapView(
     // 视口就永远量不到（跟随阈值退到 8 米下限、采样环按上限算）。包围盒未就绪时回 0，调用方忽略。
     LaunchedEffect(mapSize) {
         if (mapSize.width == 0 || mapSize.height == 0) return@LaunchedEffect
-        viewportCallback(viewportHalfDiagonalMeters(mapView))
+        viewportCallback(viewportHalfDiagonalMeters(mapView, bottomInset()))
     }
 
     LaunchedEffect(camera?.nonce, mapSize) {
@@ -598,17 +605,43 @@ internal class CameraSuppressor {
 }
 
 /**
- * 当前视口的半对角线（米）：用 osmdroid 的可见包围盒现算，喂给采样半径的缩放
- * （`BikeNearby.sampleRadiusMeters`，2026-10-29）——放大到只看一条路时，环跟着缩，
- * 视界之外的几百米不再发请求。
+ * 视口半对角线（米）：取**没被底部面板盖住的那块可见区**现算，喂给采样半径与展示上限的缩放。
  *
- * 包围盒拿不到（尺寸还没定 / 投影未就绪）时回 0，调用方按采样半径上限算。
+ * 2026-12-11 起扣掉 [bottomInsetPx]：地图视图尺寸恒定（= 整个可用区），让位靠整幅上移
+ * `inset/2`（见 `RideScreen`），而 `boundingBox` 给的是整幅视图——底部面板盖掉的下半屏
+ * 也算进半径里，量出来偏大 30~40%，放大后就是"采样点落在屏幕外"的成因之一。
+ *
+ * 投影拿不到（尺寸还没定 / 未就绪）时回 0，调用方按采样半径上限算。
  */
-private fun viewportHalfDiagonalMeters(mapView: MapView): Double {
-    val box = runCatching { mapView.boundingBox }.getOrNull() ?: return 0.0
-    val centerLat = (box.latNorth + box.latSouth) / 2
-    val centerLng = (box.lonEast + box.lonWest) / 2
-    return BikeNearby.distanceMeters(centerLat, centerLng, box.latNorth, box.lonEast)
+private fun viewportHalfDiagonalMeters(mapView: MapView, bottomInsetPx: Int): Double {
+    val projection = runCatching { mapView.projection }.getOrNull() ?: return 0.0
+    val width = mapView.width
+    val height = mapView.height
+    if (width <= 0 || height <= 0) return 0.0
+    // 地图上移 inset/2：可见区上下各让 inset/2，中心仍在视图中心
+    val halfInset = (bottomInsetPx.coerceAtLeast(0) / 2).coerceAtMost(height / 2 - 1)
+    val center = runCatching { projection.fromPixels(width / 2, height / 2) }.getOrNull()
+        ?: return 0.0
+    val corner = runCatching { projection.fromPixels(width - 1, halfInset) }.getOrNull()
+        ?: return 0.0
+    // 投影未就绪时 `fromPixels` 会给出与相机无关的默认值：视图中心必须就是地图中心，
+    // 差出 100 米就当作没量到（见 [VIEWPORT_SANITY_METERS]）
+    val target = runCatching { mapView.mapCenter }.getOrNull() ?: return 0.0
+    if (BikeNearby.distanceMeters(
+            center.latitude,
+            center.longitude,
+            target.latitude,
+            target.longitude,
+        ) > VIEWPORT_SANITY_METERS
+    ) {
+        return 0.0
+    }
+    return BikeNearby.distanceMeters(
+        center.latitude,
+        center.longitude,
+        corner.latitude,
+        corner.longitude,
+    )
 }
 
 /**

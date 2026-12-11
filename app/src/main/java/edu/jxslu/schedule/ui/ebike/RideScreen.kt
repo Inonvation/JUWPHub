@@ -327,7 +327,7 @@ fun RideScreen(
      * 同一辆车。只用于判断"人是不是就在车边"（镜头是否跟随）；「我的车」标记始终画在
      * 这个坐标上，不跟用户走。
      */
-    val rideBikePos = remember(ride, state.clusters, state.highlightedCar) {
+    val rideBikePos = remember(ride, state.bikes, state.highlightedCar) {
         rideBikePosition(ride, state)
     }
     /**
@@ -358,19 +358,20 @@ fun RideScreen(
     LaunchedEffect(rideBike) {
         if (rideBike != null) lastRideBikePos = rideBike
     }
-    LaunchedEffect(ride?.carNum, ride?.locked, rideBike, state.userLat, state.userLng) {
+    /**
+     * 人是否已经在车边（100 米内）：由 ViewModel 用**实时蓝点**算（2026-12-11）。
+     *
+     * 页面上的 `state.userLat` 只是最近一次一次性定位的落点，骑行中走到车边那个转折靠它
+     * 判不出来；`rideNearUser` 只在跨过这个距离时翻一次，不会让页面每 2 秒重组。
+     */
+    val rideNearUser by viewModel.rideNearUser.collectAsStateWithLifecycle()
+    LaunchedEffect(ride?.carNum, ride?.locked, rideNearUser) {
         if (rideCameraFollowArmed || ride?.locked != false) return@LaunchedEffect
-        val bike = rideBike ?: return@LaunchedEffect
-        val userLat = state.userLat ?: return@LaunchedEffect
-        val userLng = state.userLng ?: return@LaunchedEffect
-        if (BikeNearby.distanceMeters(userLat, userLng, bike.first, bike.second) <=
-            RIDE_NEAR_USER_METERS
-        ) {
-            rideCameraFollowArmed = true
-            // 远程开锁后走到车边：从这里开始镜头跟着用户（phase 那一次按"人还不在车边"
-            // 没打开跟随）。只在这个 false → true 的转折点触发，用户之后拖图仍能退出跟随。
-            if (phase == RidePhase.Riding) viewModel.startFollowing()
-        }
+        if (rideBike == null || !rideNearUser) return@LaunchedEffect
+        rideCameraFollowArmed = true
+        // 远程开锁后走到车边：从这里开始镜头跟着用户（phase 那一次按"人还不在车边"
+        // 没打开跟随）。只在这个 false → true 的转折点触发，用户之后拖图仍能退出跟随。
+        if (phase == RidePhase.Riding) viewModel.startFollowing()
     }
     /**
      * 列表与地图要不要换成还车点（2026-10-01 第二次修订）。
@@ -402,20 +403,13 @@ fun RideScreen(
         // 等连续定位与车标判定各自到位。
         // 骑行中用户仍可单指拖图退出跟随；phase 不变，这条 effect 不会把视野反复拽回来。
         if (phase == RidePhase.Riding) {
-            val bike = rideBike
-            val userLat = state.userLat
-            val userLng = state.userLng
             when {
                 // 小程序方式只有计时、没有本机订单：无从判断"人车距离"，照旧跟随
                 ride == null -> viewModel.startFollowing()
-                bike != null && userLat != null && userLng != null ->
-                    if (BikeNearby.distanceMeters(userLat, userLng, bike.first, bike.second) <=
-                        RIDE_NEAR_USER_METERS
-                    ) {
-                        viewModel.startFollowing()
-                    } else {
-                        viewModel.stopFollowing()
-                    }
+                // 实时判定（2026-12-11）：`state.userLat` 是一次性落点，判不了"人已经走到车边"
+                rideNearUser -> viewModel.startFollowing()
+                // 车在远处：远程开锁不把镜头拽回人身上（用户 2026-10-19 报过）
+                rideBike != null -> viewModel.stopFollowing()
             }
         }
     }
@@ -982,6 +976,18 @@ fun RideScreen(
         { (((panelHeightProvider().value + liveBlock.value) / 2f + 6f) * density).toInt() }
     }
 
+    /**
+     * 地图被面板 + 底部常驻块盖住的高度（px），供视口测量扣掉那一段（2026-12-11）。
+     *
+     * 地图视图尺寸恒定、让位靠整幅上移 `这段/2`，所以视图内可见区是
+     * `[这段/2, 视图高 − 这段/2]`——测量函数拿这个**全高**自己折半。
+     * **给 lambda**：它读面板高度（拖动时的逐帧热值），组合期算成 Int 就是每拖一帧重组
+     * 一次地图槽，与 [mapLogoBottomMarginPx] 同一条纪律。
+     */
+    val mapBottomInsetPx: () -> Int = remember(panelHeightProvider) {
+        { (((panelHeightProvider().value + liveBlock.value) * density).roundToInt()) }
+    }
+
             // 地图在上、面板与动作区在下。地图视图**尺寸恒定**（= 整个可用区），让位全靠
             // 整幅平移 + 裁切：可见区 = 地图层减去被面板 + 底部块盖住的那段，把地图按这段的
             // 一半向上平移，视图中心就落在「可见区中心」（相机语义与原先完全一致）。
@@ -1016,10 +1022,9 @@ fun RideScreen(
                             ebikeViewModel.onCarInput(carNum)
                             pickedCar = carNum
                         },
-                        userLat = state.userLat,
-                        userLng = state.userLng,
-                        userAccuracyMeters = state.userAccuracyMeters,
-                        // 朝向走独立流、由地图那层自己收集：罗盘的跳动只重组地图，不波及整页
+                        // 蓝点与朝向都走独立流（2026-12-11）：连续定位每 2 秒一条、罗盘 10Hz，
+                        // 当参数传会让整页（含列表里每张卡）跟着重组，只重组地图这一层
+                        userDotFlow = viewModel.userDot,
                         userHeadingFlow = viewModel.userHeading,
                         rideLat = rideMarkerLat,
                         rideLng = rideMarkerLng,
@@ -1068,6 +1073,8 @@ fun RideScreen(
                         },
                         initialZoom = viewModel.initialViewport.zoom,
                         logoBottomMarginPx = mapLogoBottomMarginPx,
+                        // 视口测量要扣掉被面板盖住的那一段（2026-12-11），见 mapBottomInsetPx
+                        bottomInsetPx = mapBottomInsetPx,
                         // 面板高度与底部块高度一变，就把整幅地图按两者之和的一半向上平移
                         // （见上面那段的注释）：只动图层、不 resize 视图，地图内容不跳、瓦片不重绘。
                         modifier = Modifier
@@ -1750,8 +1757,6 @@ private const val LOCATION_PERSIST_INTERVAL_MS = 60_000L
  */
 private const val SETTLE_PAUSE_CREDIT_MAX_MS = 60_000L
 
-private const val RIDE_NEAR_USER_METERS = 100.0
-
 /**
  * 底部常驻块高度的**首帧兜底估值**（dp）：`liveBlock` 的首值，等第一次布局回调量到真值就替换。
  * 只影响首帧的地图平移量与 Snackbar 垫高，估偏一点点也看不见。
@@ -1809,9 +1814,8 @@ private fun rideBikePosition(ride: KqcxAuth.Ride?, state: BikeMapUiState): Pair<
     if (lat != null && lng != null && !(lat == 0.0 && lng == 0.0)) return lat to lng
     val carNum = ride?.carNum ?: return null
     state.highlightedCar?.takeIf { it.carNum == carNum }?.let { return it.lat to it.lng }
-    state.clusters.forEach { cluster ->
-        cluster.bikes.firstOrNull { it.carNum == carNum }?.let { return it.lat to it.lng }
-    }
+    // 从 bikes 找（2026-12-11）：按车辆模式不建簇，从 clusters 找会让「我的车」标记丢失
+    state.bikes.firstOrNull { it.carNum == carNum }?.let { return it.lat to it.lng }
     return null
 }
 

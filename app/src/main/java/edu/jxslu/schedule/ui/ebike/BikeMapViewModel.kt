@@ -42,6 +42,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
@@ -122,16 +123,15 @@ data class BikeMapUiState(
     val expandedKey: String? = null,
     /** 待执行的镜头移动；null = 不动。 */
     val camera: CameraRequest? = null,
-    /** 已取到的用户位置（GCJ-02）；null = 还没定位过。 */
+    /**
+     * **最近一次定位落点**（GCJ-02）；null = 还没定位过。
+     *
+     * 2026-12-11 起语义收窄：连续定位的实时坐标走 [BikeMapViewModel.userDot] 独立流（不进
+     * `uiState`，否则每 2 秒整页重组一次），这里只在一次性定位（[onLocated]：进页自动定位 /
+     * 点「定位」）时写。页面用它判「定位按钮 active」「距离参照兜底」，不需要 2 秒精度。
+     */
     val userLat: Double? = null,
     val userLng: Double? = null,
-    /**
-     * 用户位置的定位精度（米，半径）；0 = 系统没给 / 还没定位（2026-10-13）。
-     *
-     * 地图据此画精度圈：固定大小的光晕说明不了"这个点准不准"，而网络定位能偏出上百米
-     * ——圈大就是"别太信这个点"。
-     */
-    val userAccuracyMeters: Float = 0f,
     /**
      * 镜头是否跟着用户走（2026-10-19 用户要求）。
      *
@@ -184,6 +184,24 @@ data class BikeMapUiState(
      */
     val zoomedOut: Boolean = false,
     /**
+     * 这批数据**查询开工时**量到的视口半对角线（米；0 = 还没量到）。
+     *
+     * 与 [zoomedOut] 同一套纪律：它是**这批结果的口径**，不是当前地图的视口。展示上限
+     * （[BikeNearby.displayMaxDistanceMeters]）按它夹一道——放大到 z20 时只留眼前这一片，
+     * 列表与聚合圈数量跟着降下来（2026-12-11）。
+     *
+     * 落地之后用户再捏合，这个值要等下一次查询才翻：筛选开关切换（`rebuildClusters` 重跑）
+     * 也用同一份口径，列表范围才不会在开关一次之后莫名跳一截。
+     */
+    val viewportHalfDiagonalMeters: Double = 0.0,
+    /**
+     * 这批结果的展示范围**被视口裁过**（[BikeNearby.displayMaxDistanceMeters] 小于档位上限）。
+     *
+     * 只用于空态解释（2026-12-11）：放大到只看一栋楼时，列表空不是"这一带没车"，而是
+     * "只显示眼前这一片"。非空态不提示——地图上就那几辆，用户看得见，不必再解释一遍。
+     */
+    val viewportCapped: Boolean = false,
+    /**
      * 需要在列表里定位过去的停车点；[focusNonce] 递增用来区分"又点了一次同一个点"。
      *
      * 点地图标记时列表要滚到对应的卡片并高亮（DESIGN §3.9）——标记在屏幕中央，
@@ -233,7 +251,30 @@ data class BikeMapUiState(
 ) {
     /** 距离是否以用户位置为参照。false = 以查询中心为参照。 */
     val distanceFromUser: Boolean get() = anchorFromUser
+
+    /**
+     * 当前显示方式下**一辆车都没有**（2026-12-11）。
+     *
+     * 空态与失败提示必须按它判，不能只看 [clusters]：按车辆模式不建簇（[clusters] 恒为空，
+     * 见 `rebuildClusters`），只看簇会把"这一带有车"误判成「附近没有车」——那是真机
+     * 反馈过的回归。聚合模式看簇（封顶 24 处），按车辆模式看 [bikes]（未封顶）。
+     */
+    val displayEmpty: Boolean
+        get() = if (byBike) bikes.isEmpty() else clusters.isEmpty()
 }
+
+/**
+ * 蓝点的实时位置（2026-12-11）：**独立于 [BikeMapUiState]**。
+ *
+ * 连续定位每 2 秒一条读数，挂在 `uiState` 上会让整页每 2 秒重组一次（`RideScreen` 读的是
+ * 整份状态），列表里每张卡的 lambda 参数都换实例、跳过失效——步行/骑行时持续发生，
+ * 与拖动叠加就是偶发掉帧。放独立流后只有地图那一层收集它（与 `userHeading` 同一条理由）。
+ *
+ * [BikeMapUiState.userLat] / [BikeMapUiState.userLng] 的语义随之收窄为「**最近一次定位落点**」
+ * （只在 [BikeMapViewModel.onLocated] 写）：页面里那两处判定（定位按钮 active、距离参照）
+ * 用它就够；人车距离（骑行开始 / 远程开锁后是否跟随）另有 [BikeMapViewModel.rideNearUser]。
+ */
+data class UserDot(val lat: Double, val lng: Double, val accuracyMeters: Float)
 
 /**
  * 附近单车地图页（DESIGN §3.9 / §4.23）。
@@ -304,6 +345,26 @@ class BikeMapViewModel(
      */
     private val _userHeading = MutableStateFlow<Float?>(null)
     val userHeading: StateFlow<Float?> = _userHeading.asStateFlow()
+
+    /**
+     * 蓝点的实时位置（见 [UserDot]）：**不进 [BikeMapUiState]**，只有地图那一层收集。
+     *
+     * 连续定位每 2 秒一条，挂在 `uiState` 上等于每 2 秒把整页（含列表）重组一遍。
+     * `onLocated`（一次性定位）会同时写它和 `uiState.userLat`，首帧蓝点不缺席。
+     */
+    private val _userDot = MutableStateFlow<UserDot?>(null)
+    val userDot: StateFlow<UserDot?> = _userDot.asStateFlow()
+
+    /**
+     * 人是否已经在车边（[RIDE_NEAR_USER_METERS] 内，2026-12-11）。
+     *
+     * 页面用它判「骑行开始 / 远程开锁后要不要让镜头跟着走」。用**实时蓝点**算、只往页面
+     * 送一个布尔：每 2 秒一条的坐标更新不会让页面重组，只有进入 / 离开这个距离时才翻一次。
+     *
+     * 没有在案订单、订单缺坐标、坐标是 0,0 占位、还没定位 → 一律 false（不在车边）。
+     */
+    private val _rideNearUser = MutableStateFlow(false)
+    val rideNearUser: StateFlow<Boolean> = _rideNearUser.asStateFlow()
 
     private val _events = Channel<BikeMapEvent>(Channel.BUFFERED)
     val events = _events.receiveAsFlow()
@@ -598,6 +659,21 @@ class BikeMapViewModel(
                 busy = nowBusy
             }
         }
+        // 人车距离实时判定（2026-12-11）：页面上的 `state.userLat` 是最近一次一次性定位的
+        // 落点，走到车边那个转折靠它判不出来。这里合成实时蓝点与在案订单，只往页面送一个
+        // 布尔（见 [rideNearUser]）——坐标本身不进 `uiState`，页面不会每 2 秒重组。
+        viewModelScope.launch {
+            combine(_userDot, kvcx.state) { dot, snapshot -> dot to snapshot.ride }
+                .collect { (dot, ride) ->
+                    val lat = ride?.lat
+                    val lng = ride?.lng
+                    val near = dot != null && lat != null && lng != null &&
+                        (lat != 0.0 || lng != 0.0) &&
+                        BikeNearby.distanceMeters(dot.lat, dot.lng, lat, lng) <=
+                        RIDE_NEAR_USER_METERS
+                    _rideNearUser.value = near
+                }
+        }
         // 图层缓存先读回来（几十 KB 的文件，毫秒级）：进页那一刻就把上次那片还车点摆上，
         // 命中的话连请求都不发（判定在 domain/ZoneCache）。与下面几条并行，互不依赖
         viewModelScope.launch {
@@ -697,8 +773,11 @@ class BikeMapViewModel(
     fun refreshNearUser() {
         val state = _uiState.value
         if (!state.followUser) return
-        val lat = state.userLat ?: return
-        val lng = state.userLng ?: return
+        // 用**实时**蓝点（2026-12-11）：`uiState.userLat` 是最近一次一次性定位的落点，
+        // 骑了一公里之后它还在出发位置——拿它当查询中心会把地图拽回起点
+        val dot = _userDot.value
+        val lat = dot?.lat ?: state.userLat ?: return
+        val lng = dot?.lng ?: state.userLng ?: return
         if (!lat.isFinite() || !lng.isFinite()) return
         // 查询中心跟着人走：之后「继续找车」/ 8 秒自动收尾那次 refresh() 也查这一片
         pendingLat = lat
@@ -767,7 +846,7 @@ class BikeMapViewModel(
     fun setOnlyAvailable(value: Boolean) {
         if (_uiState.value.onlyAvailable == value) return
         _uiState.update { it.copy(onlyAvailable = value) }
-        rebuildClusters()
+        rebuildClustersAsync()
         viewModelScope.launch { prefs.setEbikeMapOnlyAvailable(value) }
     }
 
@@ -778,7 +857,7 @@ class BikeMapViewModel(
     fun setOnlyOurCampus(value: Boolean) {
         if (_uiState.value.onlyOurCampus == value) return
         _uiState.update { it.copy(onlyOurCampus = value) }
-        rebuildClusters()
+        rebuildClustersAsync()
         // 图层同吃这一份筛选（还车点按围栏过滤，见 KvcxZones.campusOnly）
         applyZones()
         viewModelScope.launch { prefs.setEbikeMapOnlyOurCampus(value) }
@@ -794,8 +873,22 @@ class BikeMapViewModel(
     fun setByBike(value: Boolean) {
         if (_uiState.value.byBike == value) return
         _uiState.update { it.copy(byBike = value) }
-        rebuildClusters()
+        rebuildClustersAsync()
         viewModelScope.launch { prefs.setEbikeMapByBike(value) }
+    }
+
+    /**
+     * 开关类改动的重算（2026-12-11）：状态先翻（UI 立即响应），聚簇与排序走 Default。
+     *
+     * 为什么不在主线程直接 [rebuildClusters]：一百多辆车的 O(n²) 聚簇正好压在点击那一帧上
+     * （切换「按车辆」时最明显），120Hz 一帧 8ms 经不起这个。
+     *
+     * 用 `viewModelScope.launch` 而不是 `withContext`：调用方是 Compose 的事件回调，不能挂起。
+     * 连点时后一次读的是当时最新的 `_uiState`，结果不会错，最多多算一遍——开关是低频动作，
+     * 不值得再加一层去重。
+     */
+    private fun rebuildClustersAsync() {
+        viewModelScope.launch { withContext(Dispatchers.Default) { rebuildClusters() } }
     }
 
     /**
@@ -876,26 +969,29 @@ class BikeMapViewModel(
             it.copy(highlightCarNum = carNum, carDetailIssue = null, carDetailQuerying = null)
         }
         rebuildClusters()
-        val cluster = _uiState.value.clusters.firstOrNull { c -> c.bikes.any { it.carNum == carNum } }
-        if (cluster == null) {
+        // 找车按**未封顶的 bikes**（2026-12-11）：「按车辆」模式不建 clusters，而两种模式的
+        // 数据源本来就是同一批车。clusters 只用来拿"要不要展开哪张卡"（按车辆没有卡）
+        val state = _uiState.value
+        val bike = state.bikes.firstOrNull { it.carNum == carNum }
+        if (bike == null) {
             // 当前列表里没有：可能是筛掉了、车被骑走了或还没查到这一片。
             // 向快趣按车号点一次名（`queryOneCarV2`，官方 loadOneCar 同款），
             // 拿到真实坐标就高亮定位；服务端说它不可用就把原因摆到车辆卡上
             fetchCarDetail(carNum)
             return
         }
+        val cluster = state.clusters.firstOrNull { c -> c.bikes.any { it.carNum == carNum } }
         // 车就在这批结果里（可用）——上一轮那条「不可用」结论作废
         _uiState.update {
             it.copy(
-                expandedKey = cluster.key,
-                focusKey = cluster.key,
+                expandedKey = cluster?.key,
+                focusKey = cluster?.key,
                 focusNonce = it.focusNonce + 1,
                 carDetailIssue = null,
             )
         }
-        pushCamera(cluster.lat, cluster.lng, zoom = null, animated = true)
-        val bike = cluster.bikes.firstOrNull { it.carNum == carNum }
-        if (bike?.available == false) {
+        pushCamera(bike.lat, bike.lng, zoom = null, animated = true)
+        if (!bike.available) {
             // 扫到列表里一辆离线/停用/低电量的车：不弹车辆卡，但给一句原因，
             // 用户可以直接再扫下一辆。
             _events.trySend(
@@ -1042,7 +1138,8 @@ class BikeMapViewModel(
 
     private fun tryResolvePendingFocusCar() {
         val num = pendingFocusCar ?: return
-        val found = _uiState.value.clusters.any { c -> c.bikes.any { it.carNum == num } }
+        // 按未封顶的 bikes 判（2026-12-11）：「按车辆」模式不建 clusters
+        val found = _uiState.value.bikes.any { it.carNum == num }
         if (found) {
             pendingFocusCar = null
             focusCar(num)
@@ -1114,10 +1211,11 @@ class BikeMapViewModel(
             it.copy(
                 userLat = lat,
                 userLng = lng,
-                userAccuracyMeters = sanitizeAccuracy(accuracyMeters),
                 followUser = true,
             )
         }
+        // 蓝点也走独立流：一次性定位要先把它画出来，连续流的第一条读数可能还要几秒
+        _userDot.value = UserDot(lat, lng, sanitizeAccuracy(accuracyMeters))
         rebuildClusters()
         pushCamera(lat, lng, zoom = null, animated = animated)
         pendingLat = lat
@@ -1141,8 +1239,13 @@ class BikeMapViewModel(
      * 用户站着不动也会看到顺序在变。参照点只在查询落地时定一次（见 [BikeMapUiState.anchorLat]）。
      *
      * **也不重算簇**（2026-10-13）：簇的距离用的是那个定死的参照点，与蓝点实时位置无关，
-     * 重算结果逐字段相同——纯浪费（还在主线程，走动时每 2 秒一次）。停车点距离读的是
-     * `state.userLat`，不经过簇，照常跟着蓝点走。
+     * 重算结果逐字段相同——纯浪费（还在主线程，走动时每 2 秒一次）。
+     *
+     * **也不写 `uiState`**（2026-12-11）：蓝点坐标走独立的 [userDot] 流，只有地图那一层
+     * 收集。挂在 `uiState` 上时这条每 2 秒的读数会让整页（含列表里每张卡）重组一遍——
+     * 步行/骑行时持续发生，与拖动叠加就是偶发掉帧。页面里需要"用户在哪"的那几处
+     * （人车距离、定位按钮 active、距离参照）读 `uiState.userLat`，那是**最近一次一次性
+     * 定位的落点**，精度足够；VM 内部要实时值时读 [_userDot]。
      *
      * [fromCache] = 这条读数来自缓存定位（`BikeLocator.updates` 开头那条「五分钟内的
      * 上次定位」，source="session"）。缓存点只挪蓝点、**不参与镜头收敛记账**（2026-11-19
@@ -1158,13 +1261,10 @@ class BikeMapViewModel(
     ) {
         if (!lat.isFinite() || !lng.isFinite()) return
         EbikeUserLocation.update(lat, lng)
-        _uiState.update {
-            it.copy(
-                userLat = lat,
-                userLng = lng,
-                userAccuracyMeters = sanitizeAccuracy(accuracyMeters),
-            )
-        }
+        // **只写独立流**（2026-12-11）：这条读数每 2 秒一条，写 `uiState` 会让整页
+        // （含列表里每张卡）跟着重组；蓝点只需要地图那一层知道。重复读数不重发
+        val dot = UserDot(lat, lng, sanitizeAccuracy(accuracyMeters))
+        if (_userDot.value != dot) _userDot.value = dot
         if (_uiState.value.followUser && !fromCache) followCameraIfMoved(lat, lng)
     }
 
@@ -1175,8 +1275,10 @@ class BikeMapViewModel(
      */
     fun startFollowing() {
         val current = _uiState.value
-        val lat = current.userLat
-        val lng = current.userLng
+        // 实时蓝点优先（2026-12-11）：一次性落点可能已经是几分钟前的
+        val dot = _userDot.value
+        val lat = dot?.lat ?: current.userLat
+        val lng = dot?.lng ?: current.userLng
         val wasFollowing = current.followUser
         if (!wasFollowing) {
             _uiState.update { it.copy(followUser = true) }
@@ -1304,11 +1406,18 @@ class BikeMapViewModel(
             fetched
         }
         // 展示范围（2026-11-18 收小，见 BikeNearby.displayMaxDistanceMeters）：缩小视图最紧
-        // （大范围撒点已停，只留中心附近），「按车辆」次之，聚合模式最宽。
+        // （大范围撒点已停，只留中心附近），「按车辆」次之，聚合模式最宽；三个档位再被
+        // **这批数据开工时的视口**夹一道（2026-12-11）——放大到 z20 时只留眼前这一片。
+        // 视口读的是状态里那份（不是 `viewportHalfDiagonalMeters` 字段）：筛选开关切换时
+        // 口径必须与这批数据一致，否则列表范围会跳。
         val maxDistance = BikeNearby.displayMaxDistanceMeters(
             byBike = state.byBike,
             zoomedOut = state.zoomedOut,
+            viewportHalfDiagonalMeters = state.viewportHalfDiagonalMeters,
         )
+        // 被视口裁过 = 空态要解释"只显示眼前这一片"（见 BikeMapUiState.viewportCapped）
+        val viewportCapped = maxDistance <
+            BikeNearby.displayCeilingMeters(state.byBike, state.zoomedOut)
         val shown = anchored
             // 撒点采样会把上限外的车也捞回来，那些不算"附近"
             .filter { it.distanceMeters <= maxDistance }
@@ -1321,7 +1430,10 @@ class BikeMapViewModel(
                 }
             }
             .let { list -> if (state.onlyAvailable) list.filter { it.available } else list }
-        val allClusters = BikeNearby.cluster(shown)
+        // 「按车辆」模式不消费 clusters（地图逐辆画、列表吃 bikes）：跳过 O(n²) 聚簇
+        // （2026-12-11）。找车那两条（[focusCar] / [tryResolvePendingFocusCar]）已改成从
+        // `bikes` 找，不依赖这里
+        val allClusters = if (state.byBike) emptyList() else BikeNearby.cluster(shown)
         // 卡片与标记封顶（2026-10-01）：列表布局与地图每帧的成本都跟簇数成正比，密度高的
         // 校区能摞到几十处；只画最近的一批，多出来的在列表尾部给一行「还有 N 处更远」。
         // 头部的车辆总数走 bikeCount（未封顶），所以那个数字不会被裁小
@@ -1344,9 +1456,11 @@ class BikeMapViewModel(
         _uiState.update { current ->
             // 高亮车按号在最新结果里重找：找得到才画（车被骑走 / 被筛掉时高亮自然消失）。
             // 列表里没有时退回按车号查到的那一份（`fetchCarDetail`，2026-09-30）——
-            // 它就是为"不在这一批里"的车兜底的
+            // 它就是为"不在这一批里"的车兜底的。
+            // 2026-12-11 起从 `shown`（未封顶、两模式同源）找，不再从 clusters：按车辆模式
+            // 不建簇，从簇里找会让高亮圈整片消失
             val highlighted = current.highlightCarNum?.let { num ->
-                clusters.asSequence().flatMap { it.bikes }.firstOrNull { it.carNum == num }
+                shown.firstOrNull { it.carNum == num }
                     ?: fetchedCarDetail?.takeIf { it.carNum == num }
             }
             current.copy(
@@ -1355,6 +1469,7 @@ class BikeMapViewModel(
                 bikes = shown,
                 bikeCount = shown.size,
                 clusterOverflow = allClusters.size - clusters.size,
+                viewportCapped = viewportCapped,
                 // 列表换了一批，展开态只在那个停车点还在时保留；按车辆模式没有卡片可展开
                 expandedKey = if (current.byBike) {
                     null
@@ -1473,6 +1588,8 @@ class BikeMapViewModel(
             bikes = entry.bikes,
             stillLoading = false,
             zoom = pendingZoom,
+            // 缓存条目记的是"那一片的车"，不记视口：落点就是当前视野，用当前视口夹
+            viewportHalfDiagonal = viewportHalfDiagonalMeters,
             zoomedOut = entry.zoomedOut,
             updatedAtMillis = entry.fetchedAt,
         )
@@ -1507,6 +1624,9 @@ class BikeMapViewModel(
         // 缩放**开工时定一次**：查询期间用户可能又捏了一下，这批结果该按开工时那个范围解释
         val zoom = pendingZoom
         val zoomedOut = BikeNearby.isZoomedOut(zoom)
+        // 视口同理（2026-12-11）：展示上限按"这批数据开工时看到的范围"夹，落地后再捏合
+        // 不影响这一批的口径
+        val viewport = viewportHalfDiagonalMeters
         // 「上次尝试过的中心 / 缩放」在**开工时**就记下（2026-11-19）：一笔查询要 0.5~2 秒才落地，
         // 这期间进页那次定位刚好回来（[onLocated]）或用户点了一下「定位」，位移闸门必须看得见
         // 这笔在飞的请求——否则会再发一轮、把这一笔掐掉：进页白打 5 个请求，首屏还要再晚半秒。
@@ -1558,7 +1678,14 @@ class BikeMapViewModel(
         // 不再撒点 + 补全（那一次要 5~13 个请求），只留中心这一页、展示范围也收小。
         // 放大回来会因缩放变化触发一次正常查询（见 [movedEnough]），大范围那批车会补上。
         if (zoomedOut) {
-            applyResult(lat, lng, centerBikes, stillLoading = false, zoom = zoom)
+            applyResult(
+                lat,
+                lng,
+                centerBikes,
+                stillLoading = false,
+                zoom = zoom,
+                viewportHalfDiagonal = viewport,
+            )
             rememberNearby(lat, lng, centerBikes, zoomedOut = true)
             if (BuildConfig.DEBUG) {
                 Log.d(
@@ -1571,7 +1698,14 @@ class BikeMapViewModel(
         }
 
         if (!sampling) {
-            applyResult(lat, lng, centerBikes, stillLoading = false, zoom = zoom)
+            applyResult(
+                lat,
+                lng,
+                centerBikes,
+                stillLoading = false,
+                zoom = zoom,
+                viewportHalfDiagonal = viewport,
+            )
             rememberNearby(lat, lng, centerBikes, zoomedOut = false)
             if (BuildConfig.DEBUG) {
                 Log.d(TAG, "落地 +${SystemClock.elapsedRealtime() - startedAt}ms（${centerBikes.size} 条）")
@@ -1603,7 +1737,14 @@ class BikeMapViewModel(
             ringJob.await() to (fillJob?.await().orEmpty())
         }
         val merged = BikeNearby.mergeBikes(ringBikes, fillBikes)
-        applyResult(lat, lng, merged, stillLoading = false, zoom = zoom)
+        applyResult(
+            lat,
+            lng,
+            merged,
+            stillLoading = false,
+            zoom = zoom,
+            viewportHalfDiagonal = viewport,
+        )
         rememberNearby(lat, lng, merged, zoomedOut = false)
         if (BuildConfig.DEBUG) {
             Log.d(
@@ -1799,6 +1940,9 @@ class BikeMapViewModel(
      * [zoom] 是**这批查询开工时的缩放**：结果口径（[BikeMapUiState.zoomedOut]）与下一次
      * 「要不要重查」的缩放闸门都用它，不用落地那一刻的 `pendingZoom`（查询期间用户又捏了
      * 一下的话，那已经不是这批数据的口径了）。
+     *
+     * [viewportHalfDiagonal] 同理，是**开工时**量到的视口（[BikeMapUiState.viewportHalfDiagonalMeters]）：
+     * 展示上限按它夹一道，放大档只留眼前这一片。0 = 还没量到，退回档位上限。
      */
     private suspend fun applyResult(
         lat: Double,
@@ -1806,6 +1950,7 @@ class BikeMapViewModel(
         bikes: List<NearbyBike>,
         stillLoading: Boolean,
         zoom: Double,
+        viewportHalfDiagonal: Double = 0.0,
         zoomedOut: Boolean = BikeNearby.isZoomedOut(zoom),
         updatedAtMillis: Long = System.currentTimeMillis(),
     ) {
@@ -1818,8 +1963,11 @@ class BikeMapViewModel(
             lastAttemptZoom = zoom
             // 参照点只在**查询落地时**定一次：拖动过程中不翻，列表顺序才稳（2026-09-30 用户反馈）
             val current = _uiState.value
-            val userLat = current.userLat
-            val userLng = current.userLng
+            // 锚点判定用**实时**蓝点（2026-12-11）：查询要 0.5~2 秒，这段时间用户可能已经走开；
+            // `uiState.userLat` 是最近一次一次性定位的落点，退而求其次
+            val dot = _userDot.value
+            val userLat = dot?.lat ?: current.userLat
+            val userLng = dot?.lng ?: current.userLng
             val fromUser = userLat != null && userLng != null &&
                 BikeNearby.distanceMeters(userLat, userLng, lat, lng) <= USER_ANCHOR_RADIUS_METERS
             _uiState.update {
@@ -1828,6 +1976,7 @@ class BikeMapViewModel(
                     queried = true,
                     failure = null,
                     zoomedOut = zoomedOut,
+                    viewportHalfDiagonalMeters = viewportHalfDiagonal,
                     updatedAtMillis = updatedAtMillis,
                     anchorLat = if (fromUser) userLat else lat,
                     anchorLng = if (fromUser) userLng else lng,
@@ -2056,3 +2205,14 @@ internal const val MAX_PANEL_HEIGHT_DP = 620f
  * 而反复重排。
  */
 internal const val USER_ANCHOR_RADIUS_METERS = 150.0
+
+/**
+ * 人就在车边（米）：骑行开始 / 远程开锁后要不要让镜头跟着用户走的分界。
+ *
+ * 远程开锁（车在几百米外）不跟随——那不是在骑车，镜头留在车上；人走到车边（进入这个
+ * 距离）才在转折点重新打开跟随（2026-10-19 用户口径）。
+ *
+ * 2026-12-11 起判据在 ViewModel 里用**实时蓝点**算（[BikeMapViewModel.rideNearUser]）：
+ * 页面上的 `uiState.userLat` 是最近一次一次性定位的落点，走到车边这个转折靠它判不出来。
+ */
+internal const val RIDE_NEAR_USER_METERS = 100.0

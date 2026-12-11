@@ -570,10 +570,11 @@ private fun RideActionUpper(
             RideCarUpper(
                 carNum = car,
                 // 单车详情（2026-09-30）：按车号从快趣查到的车不在簇列表里，但它就是
-                // 高亮那辆——优先认它，列表里的簇车次之
+                // 高亮那辆——优先认它，列表里的车次之。
+                // **从 bikes 找、不从 clusters**（2026-12-11）：按车辆模式不建簇，
+                // 从簇里找会让车辆卡丢掉电量 / 距离 / 状态
                 bike = state.highlightedCar?.takeIf { it.carNum == car }
-                    ?: state.clusters.asSequence().flatMap { it.bikes }
-                        .firstOrNull { it.carNum == car },
+                    ?: state.bikes.firstOrNull { it.carNum == car },
                 // 服务端明确说这辆车不可用（已出租 / 维修 / 不存在）：卡上当场写出原因
                 issue = state.carDetailIssue?.takeIf { it.carNum == car }?.message,
                 // 正在点名查这辆车：这零点几秒里说"正在查询"，别摆那句"不在附近"
@@ -1575,8 +1576,10 @@ internal fun RideBikePanel(
                 }
             }
             // 失败提示留在列表上方：它要一直看得见，不被列表滚走。
-            // 列表为空时不再重复一遍——下面那版空态已经把"这次没查到"说清楚了
-            state.failure?.takeIf { state.clusters.isNotEmpty() }?.let { failure ->
+            // 列表为空时不再重复一遍——下面那版空态已经把"这次没查到"说清楚了。
+            // **判据用 displayEmpty**（2026-12-11）：按车辆模式没有簇，只看 clusters 会让
+            // 这一条永远不出现
+            state.failure?.takeIf { !state.displayEmpty }?.let { failure ->
                 InlineNoticeRow(
                     message = BikeMapViewModel.failureText(failure),
                     tone = NoticeTone.Warning,
@@ -1608,8 +1611,10 @@ internal fun RideBikePanel(
 
                     // 空态走公共的 EmptyHint：标题 + 正文 + 一个出口，与其它页的空态同一套观感。
                     // 「查失败」与「这一带真没车」分开说：失败时上面已经挂着一条网络提示，
-                    // 底下再写一句「附近没有车」等于把"查询没成"说成"这里没车"（2026-10-01）
-                    state.clusters.isEmpty() -> Column(
+                    // 底下再写一句「附近没有车」等于把"查询没成"说成"这里没车"（2026-10-01）。
+                    // **判据走 displayEmpty**（2026-12-11）：按车辆模式不建簇，只看 clusters
+                    // 会把它误判成「附近没有车」（真机报过的回归）
+                    state.displayEmpty -> Column(
                         modifier = Modifier
                             .fillMaxSize()
                             .verticalScroll(scrollState),
@@ -1629,6 +1634,11 @@ internal fun RideBikePanel(
                                     // 缩小视图只查中心一页（2026-11-18）：没开车筛选时先解释范围
                                     state.zoomedOut ->
                                         "视图缩得较小时只刷新中心附近的车辆；放大地图再看看，或拖到别处试试"
+                                    // 放大档的展示范围被视口裁到屏幕内（2026-12-11）：空不是
+                                    // "这一带没车"，是"只显示眼前这一片"——先说清，别让人以为查挂了
+                                    state.viewportCapped ->
+                                        "当前只显示视野附近的车辆；缩小地图看看这一带别处，" +
+                                            "或把地图拖过去"
                                     // 还车点图层按校区出（2026-11-18）：人离校区太远、这一带又没有车时，
                                     // 拿不到任何校区当上下文，红框整片画不出来——说清楚，别让人以为坏了
                                     else ->

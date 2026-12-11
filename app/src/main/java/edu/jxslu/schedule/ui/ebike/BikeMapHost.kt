@@ -16,6 +16,16 @@ import edu.jxslu.schedule.domain.NearbyBike
 import kotlinx.coroutines.flow.StateFlow
 
 /**
+ * 视图中心与相机中心的最大允许偏差（米）：超过就当投影还没就绪。
+ *
+ * 两条渲染路径的视口测量都用它做一致性校验（2026-12-11）：投影未就绪时
+ * `fromScreenLocation` / `fromPixels` 会给出与相机无关的默认坐标，量出来的半径落在
+ * "看着合理"的区间里，很难发现。正常情况视图中心就是相机中心（误差厘米级），
+ * 100 米只是"别把脏值当真"的宽松门槛。
+ */
+internal const val VIEWPORT_SANITY_METERS = 100.0
+
+/**
  * 地图底图的选择器（DESIGN §3.9 / §4.23，2026-11-17）。
  *
  * 两条渲染路径**同一份参数契约**，页面只跟这里打交道：
@@ -39,9 +49,13 @@ internal fun BikeMapHost(
     byBike: Boolean = false,
     selectedBikeCarNum: String? = null,
     onBikeTap: (String) -> Unit = {},
-    userLat: Double?,
-    userLng: Double?,
-    userAccuracyMeters: Float = 0f,
+    /**
+     * 蓝点的实时位置流（2026-12-11）：与 `userHeadingFlow` 同一套模式，由地图层自己收集。
+     *
+     * 为什么不传 `userLat/userLng`：连续定位每 2 秒一条读数，当参数传会让 `RideScreen`
+     * 整页重组一次（列表里每张卡的 lambda 都换实例）。走流之后只有地图槽重组。
+     */
+    userDotFlow: StateFlow<UserDot?>,
     userHeadingFlow: StateFlow<Float?>,
     rideLat: Double?,
     rideLng: Double?,
@@ -79,6 +93,11 @@ internal fun BikeMapHost(
      * 驱动 `setLogoBottomMargin`，拖动时零重组。
      */
     logoBottomMarginPx: () -> Int = { 0 },
+    /**
+     * 地图被底部面板 + 常驻块盖住的高度（px），两条渲染路径同一份口径。
+     * 视口半对角线要扣掉这一段再算（2026-12-11），见 [AmapMapView.bottomInsetPx]。
+     */
+    bottomInsetPx: () -> Int = { 0 },
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -107,9 +126,7 @@ internal fun BikeMapHost(
             byBike = byBike,
             selectedBikeCarNum = selectedBikeCarNum,
             onBikeTap = onBikeTap,
-            userLat = userLat,
-            userLng = userLng,
-            userAccuracyMeters = userAccuracyMeters,
+            userDotFlow = userDotFlow,
             userHeadingFlow = userHeadingFlow,
             rideLat = rideLat,
             rideLng = rideLng,
@@ -134,6 +151,7 @@ internal fun BikeMapHost(
             initialCenter = initialCenter,
             initialZoom = initialZoom,
             logoBottomMarginPx = logoBottomMarginPx,
+            bottomInsetPx = bottomInsetPx,
             modifier = modifier,
         )
     } else {
@@ -144,9 +162,7 @@ internal fun BikeMapHost(
             byBike = byBike,
             selectedBikeCarNum = selectedBikeCarNum,
             onBikeTap = onBikeTap,
-            userLat = userLat,
-            userLng = userLng,
-            userAccuracyMeters = userAccuracyMeters,
+            userDotFlow = userDotFlow,
             userHeadingFlow = userHeadingFlow,
             rideLat = rideLat,
             rideLng = rideLng,
@@ -166,6 +182,7 @@ internal fun BikeMapHost(
             onUserPan = onUserPan,
             initialCenter = initialCenter,
             initialZoom = initialZoom,
+            bottomInsetPx = bottomInsetPx,
             modifier = modifier,
         )
     }

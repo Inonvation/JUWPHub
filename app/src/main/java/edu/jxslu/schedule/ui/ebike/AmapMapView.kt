@@ -53,6 +53,7 @@ import com.amap.api.maps.model.Marker
 import com.amap.api.maps.model.MarkerOptions
 import com.amap.api.maps.model.Polygon
 import com.amap.api.maps.model.PolygonOptions
+import edu.jxslu.schedule.BuildConfig
 import edu.jxslu.schedule.domain.BikeCluster
 import edu.jxslu.schedule.domain.BikeNearby
 import edu.jxslu.schedule.domain.GcjPoint
@@ -87,9 +88,11 @@ internal fun AmapMapView(
     byBike: Boolean = false,
     selectedBikeCarNum: String? = null,
     onBikeTap: (String) -> Unit = {},
-    userLat: Double?,
-    userLng: Double?,
-    userAccuracyMeters: Float = 0f,
+    /**
+     * 蓝点的实时位置流（2026-12-11）：与 [userHeadingFlow] 同一套模式，由本层自己收集。
+     * 连续定位每 2 秒一条，当参数传会让页面整页重组（见 `BikeMapHost.userDotFlow`）。
+     */
+    userDotFlow: StateFlow<UserDot?>,
     userHeadingFlow: StateFlow<Float?>,
     rideLat: Double?,
     rideLng: Double?,
@@ -147,11 +150,23 @@ internal fun AmapMapView(
      * 调一次 `setLogoBottomMargin`，拖动期间一次重组都不要。
      */
     logoBottomMarginPx: () -> Int = { 0 },
+    /**
+     * 地图被底部面板 + 常驻块盖住的高度（px）。视口半对角线要**扣掉这一段**再算
+     * （2026-12-11）：`visibleRegion` 量的是整个 MapView，盖住的下半屏也算进去了，
+     * 采样半径一直偏大 30~40%——放大后就成了"刷窗口外的车"的一部分成因。
+     *
+     * **lambda 而不是 Int**：它读面板高度，那个值是拖动时的逐帧热值。组合期算成 Int
+     * 传下来 = 每拖一帧重组一次地图槽（与 [logoBottomMarginPx] 同一条纪律）。
+     * 只在底图就绪 / 相机停稳时读一次，拖动期间不消费。
+     */
+    bottomInsetPx: () -> Int = { 0 },
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current.density
     val userHeading by userHeadingFlow.collectAsStateWithLifecycle()
+    // 蓝点走独立流（2026-12-11）：罗盘 10Hz、定位 0.5Hz，两者都只重组这一层
+    val userDot by userDotFlow.collectAsStateWithLifecycle()
 
     val settleCallback by rememberUpdatedState(onCenterSettled)
     val viewportCallback by rememberUpdatedState(onViewportMeasured)
@@ -165,6 +180,9 @@ internal fun AmapMapView(
     // 用户拖动时把正在跑的逐帧缓动停掉（见 animateCameraEased）
     val interrupted = remember { AtomicBoolean(false) }
     val bitmaps = remember(density) { AmapMarkerBitmaps(density) }
+    // 可见区底边距：下面 `remember { MapView(...) }` 里挂的回调要读最新值，而那个块只在
+    // 首次组合执行一次——用委托（每次访问都读 State 的当前值），别在块里捕获首帧的 Int。
+    val bottomInset by rememberUpdatedState(bottomInsetPx)
 
     var mapSize by remember { mutableStateOf(IntSize.Zero) }
     val drawn = remember { DrawnOverlayInputs() }
@@ -199,7 +217,9 @@ internal fun AmapMapView(
                 mapLoaded = true
                 // 首帧就回报一次视口：用户如果一直不拖地图，就再没有别的时机量它
                 // （进页那次定位的停稳回调会被静默区吃掉，见 onCameraChangeFinish）
-                viewportCallback(viewportHalfDiagonalMeters(map))
+                // **放到下一帧**（2026-12-11）：onMapLoaded 刚触发时投影可能还没就绪，当场量
+                // 会拿到与相机无关的默认坐标（见 viewportHalfDiagonalMeters 的一致性校验）
+                post { viewportCallback(viewportHalfDiagonalMeters(this@apply, bottomInset())) }
             }
             map.uiSettings.apply {
                 isZoomControlsEnabled = false
@@ -231,7 +251,7 @@ internal fun AmapMapView(
                     settleTick += 1
                     val target = position?.target ?: return
                     // 视口尺寸同理先回报（2026-11-21）：几何量，与"这次回调吃不吃"无关
-                    val halfDiagonal = viewportHalfDiagonalMeters(this@apply.map)
+                    val halfDiagonal = viewportHalfDiagonalMeters(this@apply, bottomInset())
                     viewportCallback(halfDiagonal)
                     if (suppressor.shouldSwallow(target.latitude, target.longitude)) return
                     settleCallback(target.latitude, target.longitude, position.zoom.toDouble())
@@ -394,12 +414,8 @@ internal fun AmapMapView(
                 colors = colors,
                 clusters = clusters,
                 selectedKey = selectedKey,
-                userPoint = if (userLat != null && userLng != null) {
-                    GcjPoint(userLat, userLng)
-                } else {
-                    null
-                },
-                userAccuracyMeters = userAccuracyMeters,
+                userPoint = userDot?.let { GcjPoint(it.lat, it.lng) },
+                userAccuracyMeters = userDot?.accuracyMeters ?: 0f,
                 userHeading = userHeading,
                 ridePoint = if (rideLat != null && rideLng != null) {
                     GcjPoint(rideLat, rideLng)
@@ -432,7 +448,12 @@ internal fun AmapMapView(
                     drawn.value = static
                 }
                 // 蓝点单独更新：罗盘 10Hz 跳动不该触发整层重建
-                layers.updateUser(inputs.userPoint, userAccuracyMeters, userHeading, colors)
+                layers.updateUser(
+                    inputs.userPoint,
+                    inputs.userAccuracyMeters,
+                    userHeading,
+                    colors,
+                )
             } else {
                 // 底图还没画出第一帧：先不落标记（此刻 add 上去的标记也看不见），
                 // 也不记「已画」——`mapLoaded` 翻转会让这一轮重组再跑一遍，那时一次画齐。
@@ -1076,20 +1097,60 @@ private class AmapLayers(
     }
 }
 
-/** 视口半对角线（米）：拿高德的可见区域四个角现算，喂给采样半径的缩放。 */
-private fun viewportHalfDiagonalMeters(aMap: AMap): Double {
-    val bounds = runCatching { aMap.projection.visibleRegion.latLngBounds }.getOrNull()
-        ?: return 0.0
-    val northEast = bounds.northeast ?: return 0.0
-    val southWest = bounds.southwest ?: return 0.0
-    val centerLat = (northEast.latitude + southWest.latitude) / 2
-    val centerLng = (northEast.longitude + southWest.longitude) / 2
-    return BikeNearby.distanceMeters(
-        centerLat,
-        centerLng,
-        northEast.latitude,
-        northEast.longitude,
+/**
+ * 视口半对角线（米）：取**没被底部面板盖住的那块可见区**现算，喂给采样半径与展示上限的缩放。
+ *
+ * 为什么不能直接用 `visibleRegion`（2026-12-11）：地图视图尺寸恒定（= 整个可用区），让位靠
+ * `graphicsLayer` 整幅上移 `inset/2`（见 `RideScreen` 的注释）。于是视图内可见区是
+ * `[0, inset/2]` 到 `[W, H − inset/2]` 这一块，而 `visibleRegion` 给的是整幅视图——
+ * 底部面板盖掉的下半屏也被算进半径里，量出来偏大 30~40%。放大到 z20 时，这份虚高
+ * 直接变成"采样点落在屏幕外"。
+ *
+ * 用投影把可见矩形右上角与视图中心都换回经纬度再算距离：矩形轴对齐（旋转手势已关），
+ * 两个点就够。
+ */
+private fun viewportHalfDiagonalMeters(mapView: MapView, bottomInsetPx: Int): Double {
+    val projection = runCatching { mapView.map.projection }.getOrNull() ?: return 0.0
+    val width = mapView.width
+    val height = mapView.height
+    if (width <= 0 || height <= 0) return 0.0
+    // 地图上移 inset/2：可见区上下各让 inset/2，中心仍在视图中心
+    val halfInset = (bottomInsetPx.coerceAtLeast(0) / 2).coerceAtMost(height / 2 - 1)
+    val center = runCatching {
+        projection.fromScreenLocation(Point(width / 2, height / 2))
+    }.getOrNull() ?: return 0.0
+    val corner = runCatching {
+        projection.fromScreenLocation(Point(width - 1, halfInset))
+    }.getOrNull() ?: return 0.0
+    // **投影未就绪时 `fromScreenLocation` 会给出与相机无关的默认值**（2026-12-11 模拟器实测：
+    // 39.2,-123.1，而地图在南昌），量出来的半径落在"看着合理"的区间里，很难发现。
+    // 视图中心在投影上必须就是相机中心（地图没有 padding），差出 100 米就当作没量到——
+    // 调用方 `onViewportMeasured` 会忽略 0，等相机真停住那一次再量。
+    val target = runCatching { mapView.map.cameraPosition?.target }.getOrNull() ?: return 0.0
+    if (BikeNearby.distanceMeters(
+            center.latitude,
+            center.longitude,
+            target.latitude,
+            target.longitude,
+        ) > VIEWPORT_SANITY_METERS
+    ) {
+        return 0.0
+    }
+    val meters = BikeNearby.distanceMeters(
+        center.latitude,
+        center.longitude,
+        corner.latitude,
+        corner.longitude,
     )
+    if (BuildConfig.DEBUG) {
+        Log.d(
+            TAG_MAP,
+            "viewport: ${width}x$height inset=$bottomInsetPx half=$halfInset " +
+                "center=${center.latitude},${center.longitude} " +
+                "corner=${corner.latitude},${corner.longitude} -> ${meters.toInt()}m",
+        )
+    }
+    return meters
 }
 
 /**

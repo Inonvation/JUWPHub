@@ -462,12 +462,18 @@ class BikeNearbyTest {
             BikeNearby.sampleRadiusMeters(2000.0),
             1e-9,
         )
-        // 放大到视口半对角线 500 米：0.45 倍 = 225
-        assertEquals(225.0, BikeNearby.sampleRadiusMeters(500.0), 1e-9)
-        // 放到最大档：夹到下限 150
+        // 放大到视口半对角线 400 米：0.8 倍 = 320（环要覆盖屏幕，见 SAMPLE_VIEWPORT_RATIO）
+        assertEquals(320.0, BikeNearby.sampleRadiusMeters(400.0), 1e-9)
+        // 视口再大就贴上限 350
+        assertEquals(
+            BikeNearby.SAMPLE_RADIUS_METERS,
+            BikeNearby.sampleRadiusMeters(500.0),
+            1e-9,
+        )
+        // 放到最大档：夹到下限 60
         assertEquals(
             BikeNearby.SAMPLE_RADIUS_MIN_METERS,
-            BikeNearby.sampleRadiusMeters(100.0),
+            BikeNearby.sampleRadiusMeters(70.0),
             1e-9,
         )
         // z17 默认视野（半对角线约 1 公里）算出来贴着上限
@@ -484,11 +490,80 @@ class BikeNearbyTest {
             BikeNearby.sampleRadiusMeters(0.0, byBike = true),
             1e-9,
         )
-        // 放大到很小：两种模式共用下限 150
+        // 放大到很小：两种模式共用下限 60
         assertEquals(
             BikeNearby.SAMPLE_RADIUS_MIN_METERS,
-            BikeNearby.sampleRadiusMeters(100.0, byBike = true),
+            BikeNearby.sampleRadiusMeters(70.0, byBike = true),
             1e-9,
+        )
+    }
+
+    @Test
+    fun `放大后刷新范围不出屏且展示上限跟着视口收`() {
+        // 2026-12-11：采样半径下限由 150 收到 60（用户口径「地图放大到一定后，窗口外的
+        // 地方也会进入刷新」）。z20 的可见半对角线约 110 米，旧下限 150 比屏幕还大，
+        // 4 个采样点全落在窗口外——刷的是看不见的车。
+        // 比例同时由 0.45 改到 0.8：环要覆盖屏幕（否则屏幕边缘的车被中心页的 20 辆封顶挤掉，
+        // 用户报「放大到某一处停车点后不显示车辆数」）。视口 100 米 → 环 80 米，仍在屏内。
+        assertEquals(80.0, BikeNearby.sampleRadiusMeters(100.0), 1e-9)
+        // 任何缩放级别下，环半径都不许超过视口半对角线（否则采样点在屏幕外）
+        assertTrue(BikeNearby.sampleRadiusMeters(100.0) <= 100.0)
+        assertTrue(BikeNearby.sampleRadiusMeters(133.0) <= 133.0)
+        assertTrue(BikeNearby.sampleRadiusMeters(300.0) <= 300.0)
+
+        // 展示上限跟着视口收：z17（半对角线约 1.2 公里）仍贴着 800 的档位上限
+        assertEquals(
+            BikeNearby.MAX_NEARBY_DISTANCE_METERS,
+            BikeNearby.displayMaxDistanceMeters(
+                byBike = false,
+                zoomedOut = false,
+                viewportHalfDiagonalMeters = 1200.0,
+            ),
+        )
+        // 放大到 z19（半对角线约 300 米）：1.2 倍 = 360，不再允许 800 米外的车进列表
+        assertEquals(
+            360,
+            BikeNearby.displayMaxDistanceMeters(
+                byBike = false,
+                zoomedOut = false,
+                viewportHalfDiagonalMeters = 300.0,
+            ),
+        )
+        // 「按车辆」取两者较小：min(500, 360)
+        assertEquals(
+            360,
+            BikeNearby.displayMaxDistanceMeters(
+                byBike = true,
+                zoomedOut = false,
+                viewportHalfDiagonalMeters = 300.0,
+            ),
+        )
+        // 视口极小（z20，半对角线约 110 米）：展示上限只留眼前这一片，但不少于采样半径
+        val tight = BikeNearby.displayMaxDistanceMeters(
+            byBike = false,
+            zoomedOut = false,
+            viewportHalfDiagonalMeters = 110.0,
+        )
+        assertTrue(tight <= 140)
+        assertTrue(tight >= BikeNearby.sampleRadiusMeters(110.0).toInt())
+
+        // 视口还没量到（首帧）：退回档位上限，别把列表裁空
+        assertEquals(
+            BikeNearby.MAX_NEARBY_DISTANCE_METERS,
+            BikeNearby.displayMaxDistanceMeters(
+                byBike = false,
+                zoomedOut = false,
+                viewportHalfDiagonalMeters = 0.0,
+            ),
+        )
+        // 缩小视图仍是最紧那一档（600），不受视口影响
+        assertEquals(
+            BikeNearby.ZOOMED_OUT_MAX_DISTANCE_METERS,
+            BikeNearby.displayMaxDistanceMeters(
+                byBike = false,
+                zoomedOut = true,
+                viewportHalfDiagonalMeters = 2000.0,
+            ),
         )
     }
 
