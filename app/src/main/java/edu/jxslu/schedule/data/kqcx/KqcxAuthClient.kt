@@ -69,6 +69,14 @@ class KqcxAuthClient private constructor(private val http: OkHttpClient) {
         private const val ENDPOINT_ZONES = "$BASE/v1.0.0/queryZoneList"
 
         /**
+         * 图层分页大小（2026-12-12）：官方用 15（只够画眼前一小片），整库拉取用 100。
+         *
+         * 实测本校 53 个点，一页就够；更大的校区由 `KqcxSessionRepository.queryZones` 翻页补齐。
+         * 别再退回 15——那会让地图上永远只有最近 15 个「P」，另外 38 个点从没画出来过。
+         */
+        const val ZONE_ROWS = 100
+
+        /**
          * 响铃寻车（`greenCarFind`，2026-09-30）：让**在案订单**的车鸣笛，官方骑行页
          * 「响铃寻车」同款（无参数、作用于当前订单）。
          */
@@ -236,21 +244,33 @@ class KqcxAuthClient private constructor(private val http: OkHttpClient) {
     }
 
     /**
-     * 还车点 / 禁停区图层。参数逐字对齐官方：`{lat, lng, carNum, page:1, rows:15}`
+     * 还车点 / 禁停区图层。参数逐字对齐官方：`{lat, lng, carNum, page, rows}`
      * （`carNum` 是"以哪辆车为上下文"，官方在还车点页传选中车、在地图页传最近一辆车）。
+     *
+     * **`rows` 是分页大小，不是固定 15**（2026-12-12 实测）：`rows=100` 一次就能把整个校区
+     * 的还车点拿回来（本校 53 个、56.5 KB；换任意查询点返回的都是同一批 53 个，点位 id 一致）。
+     * 官方自己用 15，所以我们以前每次拖动只画最近 15 个点。整库拉取的参数在
+     * `KqcxSessionRepository.queryZones` 里给，这里只提供入口。
      *
      * `token` 允许空串（2026-10-01 实测：这个接口**不需要凭证**，不带 `token` 头也回
      * `resultCode=1`）——小程序方式没有会话，就空着发，不要为了它按需登一次账号
      * （见 `KvcxRideSession.queryZones` 的注释）。
      */
-    suspend fun zonesJson(token: String, lat: Double, lng: Double, carNum: String): String =
+    suspend fun zonesJson(
+        token: String,
+        lat: Double,
+        lng: Double,
+        carNum: String,
+        rows: Int = ZONE_ROWS,
+        page: Int = 1,
+    ): String =
         withContext(Dispatchers.IO) {
             val body = FormBody.Builder()
                 .add("lat", lat.toString())
                 .add("lng", lng.toString())
                 .add("carNum", carNum)
-                .add("page", "1")
-                .add("rows", "15")
+                .add("page", page.toString())
+                .add("rows", rows.toString())
                 .build()
             val request = if (token.isBlank()) {
                 baseRequest(ENDPOINT_ZONES)

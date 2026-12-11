@@ -10,7 +10,12 @@ import kotlin.math.abs
  * 提前量的候选与夹取只在这里写，设置页滚轮与存储读路径都引用它。
  */
 object ReminderDefaults {
-    const val DEFAULT_LEAD_MINUTES = 10
+    /**
+     * 默认提前量（**2026-12-11 用户口径：20 分钟**，原 10）。考试条目在课表里与上课同链，
+     * 所以「考前 20 分钟提醒带三证」不另设一套时刻，就靠这个默认值 + `examKitLine` 的文案。
+     * 已存过值的用户仍按自己的选择（[coerceLead] 只吸附非法值）。
+     */
+    const val DEFAULT_LEAD_MINUTES = 20
     val LEAD_CHOICES = listOf(5, 10, 15, 20, 30)
 
     /** 存储值落在候选之外（手改数据/旧值）时吸附到最近的候选档。 */

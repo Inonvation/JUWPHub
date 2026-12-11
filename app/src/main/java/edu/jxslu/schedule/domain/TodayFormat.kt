@@ -63,19 +63,35 @@ fun placeTeacherLine(course: Course): String {
 }
 
 /**
- * 灵动岛倒计时卡片的正文：`@南B208 · 10:15 上课`（无地点只留后半句）。
+ * 灵动岛倒计时卡片的正文：`@南B208 · 10:15 上课`（无地点只留后半句）；
+ * **考试条目只给三证句**（2026-12-11，见 [examKitLine]）。
  *
  * **地点在前**：倒计时卡是「马上要出门」的场景，地点是唯一不能猜的信息；
  * 上课时刻放后面，与芯片的剩余分钟数互为印证。不走 [metaLine] 是因为那里
  * 以时间段开头、地点被挤到中段，而卡片正文只有一行。
  */
 fun liveClassLine(slots: List<TimeSlot>, course: Course): String {
+    // 考试条目只留三证句（2026-12-11）：卡片正文只有一行，地点在芯片（`liveChipText`）、
+    // 时刻由 chronometer 倒数，再拼进去反而把三证这句挤到省略号后面
+    examKitLine(course)?.let { return it }
     val location = compactPosition(course.position)
     return listOfNotNull(
         location.takeIf { it.isNotBlank() }?.let { "@$it" },
         "${clockOf(slots, course)} 上课",
     ).joinToString(" · ")
 }
+
+/**
+ * 考试条目的固定提醒句（2026-12-11 用户口径）：考前提醒带齐三证。
+ *
+ * 考试在课表里就是 `Course(kind = Exam)`，与上课共用提醒链（默认提前量 20 分钟），
+ * 差异只体现在文案上，所以这句只在这里定义一份，通知正文与倒计时卡片都从它来。
+ */
+const val EXAM_KIT_REMINDER = "记得带身份证、学生证、一卡通三证哦"
+
+/** 只有考试条目要带的三证提示；普通课程返回 null，调用点用 `listOfNotNull` / `?.let` 拼。 */
+fun examKitLine(course: Course): String? =
+    EXAM_KIT_REMINDER.takeIf { course.kind == CourseKind.Exam }
 
 /**
  * 灵动岛芯片上的短文案：`南B208·8分`（无地点时退回 `剩8分`）。

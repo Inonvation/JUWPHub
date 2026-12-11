@@ -15,6 +15,7 @@ import edu.jxslu.schedule.data.kqcx.KqcxSessionRepository
 import edu.jxslu.schedule.data.kqcx.KvcxZoneSource
 import edu.jxslu.schedule.data.kqcx.ZoneCacheStore
 import edu.jxslu.schedule.data.prefs.DisplayPrefsStore
+import edu.jxslu.schedule.domain.BikeBatch
 import edu.jxslu.schedule.domain.BikeCluster
 import edu.jxslu.schedule.domain.BikeFailure
 import edu.jxslu.schedule.domain.BikeMapViewport
@@ -86,6 +87,34 @@ sealed interface BikeMapEvent {
  * （如「车辆已出租」）。车辆卡按车号认领，换车 / 清高亮时一起清。
  */
 data class CarDetailIssue(val carNum: String, val message: String)
+
+/**
+ * 「这一带没有车」到底是被哪一道筛掉的（2026-12-12）。
+ *
+ * 为什么要有：空态原来只按**开关当前状态**猜文案（"可关掉「只看本校」或「只看可用」"），
+ * 猜错了就把用户引到错误的方向——用户 2026-12-11 报「这一块区域刷新不出来」，界面上
+ * 只说"附近没有车"，看不出是接口没回、还是被筛掉了、还是被视口裁掉了。
+ * 现在按 [BikeNearby] 那条过滤链**实际吃掉的次数**报，一句一行。
+ */
+enum class BikeEmptyReason {
+    /** 列表非空，不需要解释。 */
+    None,
+
+    /** 接口这一带就没回任何车（服务范围外 / 深夜无车）。 */
+    NoData,
+
+    /** 回了不少，但都在展示范围外（视口裁过 / 缩小视图只留中心）。 */
+    Distance,
+
+    /** 回了不少，但都不在本校围栏内（「只看本校」）。 */
+    Campus,
+
+    /** 回了不少，但当前都不可用（「只看可用」）。 */
+    Available,
+
+    /** 回了不少，但车型批次被筛掉了（三批开关）。 */
+    Batch,
+}
 
 /**
  * 附近单车地图页状态（DESIGN §3.9）。
@@ -167,6 +196,19 @@ data class BikeMapUiState(
      */
     val byBike: Boolean = false,
     /**
+     * 「按车号标注新车型」（2026-12-11）：第二批（`1000006xx` 起）与第三批（`2` 开头）
+     * 的车号行左上角画一个三角。默认开，进页从 DataStore 恢复（`ebike_highlight_batch`）。
+     * **纯展示**：关掉只影响三角，不重算簇、不重查接口。
+     */
+    val highlightBatch: Boolean = true,
+    /**
+     * 车型筛选（2026-12-11）：只显示这些批次的车。默认全选。
+     *
+     * **空集合 = 用户把三批都关掉了**，列表为空并提示「至少打开一批」——不是"全部显示"。
+     * 不落盘：这是"这一次想看哪批"的临时筛选，与「只看可用 / 只看本校」那种长期偏好不同。
+     */
+    val batchFilter: Set<BikeBatch> = BikeBatch.entries.toSet(),
+    /**
      * 过滤后（未封顶）的车辆列表，按距离升序：**「按车辆」模式的唯一数据源**。
      *
      * 与 [clusters] 同一批输入（同一套筛选 + 800 米展示上限，缩小视图 600 米），只是不做聚簇、
@@ -202,6 +244,15 @@ data class BikeMapUiState(
      */
     val viewportCapped: Boolean = false,
     /**
+     * 列表为空时**实际是哪一道筛掉的**（2026-12-12，见 [BikeEmptyReason]）。
+     *
+     * 空态文案按它说，而不是按两个开关的当前值猜：猜错会把用户引到错的开关上，
+     * 也看不出"接口根本没回车"与"回来了但被筛掉"的区别。
+     */
+    val emptyReason: BikeEmptyReason = BikeEmptyReason.None,
+    /** 这一批接口**取回**的车辆数（未过任何筛选）：空态解释里的"N 辆"。 */
+    val fetchedCount: Int = 0,
+    /**
      * 需要在列表里定位过去的停车点；[focusNonce] 递增用来区分"又点了一次同一个点"。
      *
      * 点地图标记时列表要滚到对应的卡片并高亮（DESIGN §3.9）——标记在屏幕中央，
@@ -209,6 +260,13 @@ data class BikeMapUiState(
      */
     val focusKey: String? = null,
     val focusNonce: Long = 0L,
+    /**
+     * 「按车辆」模式要滚到的车号（2026-12-11）：`focusCar` 在这一档设它，列表据此
+     * `animateScrollToItem` 滚过去（扫车身码进页 / 车辆卡定位都走这条路）。
+     *
+     * 聚合模式用 [focusKey]（停车点卡），两者互斥：这一档没有卡片可展开，只能按行滚。
+     */
+    val focusCarNum: String? = null,
     // 面板高度（原 `panelHeightDp`）**故意不在这里**：它是拖动时的逐帧热值，挂在整页读的
     // `uiState` 上会让每拖一帧就重启一次 `RideScreen` 函数体。现在存在 VM 自己的
     // `panelHeight` 上，且只允许在布局 / 绘制相位读（见那处声明）。
@@ -511,6 +569,9 @@ class BikeMapViewModel(
     /** 在飞的图层请求：新的一发就把旧的取消（图层只跟最新中心点）。 */
     private var zoneJob: Job? = null
 
+    /** 上一次图层请求的开工时刻：失败后按 [ZONE_RETRY_MS] 静默，别每个停手都重试。 */
+    private var zoneAttemptAt = 0L
+
     /**
      * 用户点开锁 / 锁车 / 还车时让地图查询让路：这些请求和写动作共用连接池，
      * 高峰期继续并发只会让开锁/还车排在后面。取消后把加载态收干净，动作完成再按需刷新。
@@ -674,9 +735,18 @@ class BikeMapViewModel(
                     _rideNearUser.value = near
                 }
         }
-        // 图层缓存先读回来（几十 KB 的文件，毫秒级）：进页那一刻就把上次那片还车点摆上，
-        // 命中的话连请求都不发（判定在 domain/ZoneCache）。与下面几条并行，互不依赖
+        // 图层：**先恢复车号上下文，再按校区把整库摆上**（2026-12-12）。
+        // 两件事必须在同一个协程里按顺序做：整库按校区命中，没有校区名就什么都摆不出来；
+        // 而旧写法把它们拆成两个协程并发跑，谁先谁后不确定。
+        // 车号上下文跨会话兜底（2026-12-11）：进页就在没车的角落时，会话内拿不到任何车号，
+        // 旧实现干脆不发图层请求，屏幕上连一个「P」都没有。图层接口只要"哪个校区"，
+        // 用上次留下的车号照样能拉回本校那批点。
         viewModelScope.launch {
+            val num = runCatching { prefs.ebikeZoneCarNum.first() }.getOrNull().orEmpty()
+            if (num.isNotBlank() && lastZoneCar == null) {
+                val campus = runCatching { prefs.ebikeZoneCampus.first() }.getOrNull().orEmpty()
+                lastZoneCar = ZoneCarContext(num, campus)
+            }
             zoneEntries = zoneCache?.load().orEmpty()
             seedZonesFromCache()
         }
@@ -693,6 +763,9 @@ class BikeMapViewModel(
         }
         viewModelScope.launch {
             setByBike(prefs.ebikeMapByBike.first())
+        }
+        viewModelScope.launch {
+            setHighlightBatch(prefs.ebikeHighlightBatch.first())
         }
         // 首屏查询：中心与建图中心同源（[initialViewport]），地图第一帧落在哪就查哪一片。
         // 旧版这里是「异步读上次视野 → pushCamera → 查」，定位先回来时整条被跳过，
@@ -721,10 +794,29 @@ class BikeMapViewModel(
         zoom: Double,
     ) {
         if (!lat.isFinite() || !lng.isFinite()) return
-        if (zoom.isFinite() && zoom > 0) pendingZoom = zoom
+        if (BuildConfig.DEBUG) {
+            Log.d(TAG, "停手 z${"%.2f".format(zoom)} @ ${"%.5f".format(lat)},${"%.5f".format(lng)}")
+        }
+        onCenterMoved(lat, lng, zoom)
+        scheduleQuery()
+    }
+
+    /**
+     * 相机中心的最新读数（2026-12-12）：**只记"下一次查哪儿"，不安排查询**。
+     *
+     * 为什么单开一条：`onMapSettled`（停手）是唯一安排查询的信号，但它可能一次都不来——
+     * 手势被 SDK 吞掉、`position.target` 为 null、动画收尾没回调。旧版把 `pendingLat/Lng`
+     * 只在停手时写，停手一丢，`pendingLat/Lng` 就停在上一处，于是「刷新」按钮、定位、
+     * 跟随补查全都查**上一片**：屏幕上要么是别的区域的车，要么一片空白（用户 2026-12-11
+     * 报的「拖过去刷新不出来」）。中心点永远跟手之后，这条链路不再依赖停手信号。
+     *
+     * 高频调用（拖动时 30~60Hz），只写普通变量：不碰 `uiState`、不打日志。
+     */
+    fun onCenterMoved(lat: Double, lng: Double, zoom: Double) {
+        if (!lat.isFinite() || !lng.isFinite()) return
         pendingLat = lat
         pendingLng = lng
-        scheduleQuery()
+        if (zoom.isFinite() && zoom > 0) pendingZoom = zoom
     }
 
     /**
@@ -872,9 +964,34 @@ class BikeMapViewModel(
      */
     fun setByBike(value: Boolean) {
         if (_uiState.value.byBike == value) return
-        _uiState.update { it.copy(byBike = value) }
+        // 按车辆模式的行滚动目标只属于那一档：切走就清，切回来不该自己滚一次
+        _uiState.update { it.copy(byBike = value, focusCarNum = null) }
         rebuildClustersAsync()
         viewModelScope.launch { prefs.setEbikeMapByBike(value) }
+    }
+
+    /**
+     * 「按车号标注新车型」开关（2026-12-11）：纯展示，只翻状态并落盘。
+     *
+     * 不重算簇、不重查接口——三角是按 `bike.batch` 现画的，与列表内容无关。
+     */
+    fun setHighlightBatch(value: Boolean) {
+        if (_uiState.value.highlightBatch == value) return
+        _uiState.update { it.copy(highlightBatch = value) }
+        viewModelScope.launch { prefs.setEbikeHighlightBatch(value) }
+    }
+
+    /**
+     * 车型筛选的单批开关（2026-12-11）：数据已在手上，重算簇即可（与两个筛选开关同口径）。
+     *
+     * 三批都关掉时列表为空，空态会提示「至少打开一批」——**别把空集合当"全部"**。
+     */
+    fun setBatchEnabled(batch: BikeBatch, enabled: Boolean) {
+        val current = _uiState.value.batchFilter
+        val next = if (enabled) current + batch else current - batch
+        if (next == current) return
+        _uiState.update { it.copy(batchFilter = next) }
+        rebuildClustersAsync()
     }
 
     /**
@@ -986,6 +1103,8 @@ class BikeMapViewModel(
             it.copy(
                 expandedKey = cluster?.key,
                 focusKey = cluster?.key,
+                // 按车辆模式没有停车点卡：列表靠这个车号滚过去（2026-12-11）
+                focusCarNum = if (state.byBike) carNum else null,
                 focusNonce = it.focusNonce + 1,
                 carDetailIssue = null,
             )
@@ -1418,18 +1537,32 @@ class BikeMapViewModel(
         // 被视口裁过 = 空态要解释"只显示眼前这一片"（见 BikeMapUiState.viewportCapped）
         val viewportCapped = maxDistance <
             BikeNearby.displayCeilingMeters(state.byBike, state.zoomedOut)
-        val shown = anchored
-            // 撒点采样会把上限外的车也捞回来，那些不算"附近"
-            .filter { it.distanceMeters <= maxDistance }
-            // 只看本校：车队归属 + 围栏双条件（师大校园的车在这里被挡掉）
-            .let { list ->
-                if (state.onlyOurCampus) {
-                    list.filter { BikeNearby.isOurCampusBike(it.lat, it.lng, it.campusName) }
-                } else {
-                    list
-                }
-            }
-            .let { list -> if (state.onlyAvailable) list.filter { it.available } else list }
+        // 过滤链逐道记数（2026-12-12）：空态要说出**是哪一道**把车吃光的，
+        // 排查也要能一眼看出"接口没回"与"回来了但被筛掉"
+        val inRange = anchored.filter { it.distanceMeters <= maxDistance }
+        val ourCampus = if (state.onlyOurCampus) {
+            inRange.filter { BikeNearby.isOurCampusBike(it.lat, it.lng, it.campusName) }
+        } else {
+            inRange
+        }
+        val usable = if (state.onlyAvailable) ourCampus.filter { it.available } else ourCampus
+        val shown = usable.filter { it.batch in state.batchFilter }
+        val emptyReason = emptyReasonOf(
+            fetchedCount = fetched.size,
+            inRangeCount = inRange.size,
+            ourCampusCount = ourCampus.size,
+            usableCount = usable.size,
+            shownCount = shown.size,
+        )
+        if (BuildConfig.DEBUG) {
+            Log.d(
+                TAG,
+                "筛选: 取回 ${fetched.size} → 范围 ${inRange.size} → 本校 ${ourCampus.size}" +
+                    " → 可用 ${usable.size} → 车型 ${shown.size}" +
+                    "（上限 ${maxDistance.toInt()} 米 · 视口 ${state.viewportHalfDiagonalMeters.toInt()} 米" +
+                    " · 参照 ${originLat?.let { "%.5f".format(it) }},${originLng?.let { "%.5f".format(it) }}）",
+            )
+        }
         // 「按车辆」模式不消费 clusters（地图逐辆画、列表吃 bikes）：跳过 O(n²) 聚簇
         // （2026-12-11）。找车那两条（[focusCar] / [tryResolvePendingFocusCar]）已改成从
         // `bikes` 找，不依赖这里
@@ -1470,6 +1603,8 @@ class BikeMapViewModel(
                 bikeCount = shown.size,
                 clusterOverflow = allClusters.size - clusters.size,
                 viewportCapped = viewportCapped,
+                emptyReason = emptyReason,
+                fetchedCount = fetched.size,
                 // 列表换了一批，展开态只在那个停车点还在时保留；按车辆模式没有卡片可展开
                 expandedKey = if (current.byBike) {
                     null
@@ -1503,7 +1638,17 @@ class BikeMapViewModel(
             val lat = pendingLat
             val lng = pendingLng
             val zoom = pendingZoom
-            if (!force && !movedEnough(lat, lng, zoom)) return@launch
+            if (!force && !movedEnough(lat, lng, zoom)) {
+                // 排查用（2026-12-11 用户报「刷新不出来」）：知道是"没查"还是"查了没结果"
+                if (BuildConfig.DEBUG) {
+                    Log.d(
+                        TAG,
+                        "闸门挡下（位移 < ${BikeNearby.MIN_REQUERY_SHIFT_METERS.toInt()} 米" +
+                            " 且缩放 < $ZOOM_REQUERY_STEP 级）",
+                    )
+                }
+                return@launch
+            }
             val cached = if (useCache) {
                 cachedNearby(lat, lng, BikeNearby.isZoomedOut(zoom))
             } else {
@@ -1566,11 +1711,16 @@ class BikeMapViewModel(
         NearbyBikeCache.bestCovering(nearbyCache, lat, lng, System.currentTimeMillis(), zoomedOut)
 
     /**
-     * 用上一批结果落地：车辆接口一个请求都不发，图层照旧走它自己的落盘缓存 / 网络。
+     * 用上一批结果落地：车辆接口**先不发**，图层照旧走它自己的整库缓存 / 网络。
      * 落地走 [applyResult] 同一条路（参照点、聚簇、待定位车都由它统一处理）。
      *
-     * [lat] / [lng] 是**这次请求的中心**（与缓存中心最多差 [NearbyBikeCache.COVER_RADIUS_METERS]）：
+     * [lat] / [lng] 是**这次请求的中心**（与缓存中心最多差 [NearbyBikeCacheEntry.radiusMeters]）：
      * 按它落状态，距离与「距中心」才对应现在看到的这一片；缓存条目的时间仍按原查询时刻记。
+     *
+     * **先旧后新**（2026-12-12）：命中只保证"立刻有内容"，不保证是最新的。条目超过
+     * [NearbyBikeCache.REFRESH_AFTER_MS] 就顺手在后台补一次（[startQuery]），用户看到的
+     * 是先出内容、再原地更新，不必对着空白等一个往返。补查在飞时 `loading` 会亮起来，
+     * 那是诚实的"正在更新"，不是空白。
      */
     private suspend fun applyCachedNearby(
         entry: NearbyBikeCacheEntry,
@@ -1579,8 +1729,14 @@ class BikeMapViewModel(
         forceZones: Boolean,
     ) {
         fetchZones(lat, lng, forceZones)
+        val now = System.currentTimeMillis()
         if (BuildConfig.DEBUG) {
-            Log.d(TAG, "缓存命中（${entry.bikes.size} 条 · 缩小视图=${entry.zoomedOut}）")
+            Log.d(
+                TAG,
+                "缓存命中（${entry.bikes.size} 条 · 缩小视图=${entry.zoomedOut}" +
+                    " · 查过 ${entry.radiusMeters.toInt()} 米 / 命中 ${NearbyBikeCache.hitRadiusMeters(entry).toInt()} 米" +
+                    " · 已过 ${(now - entry.fetchedAt) / 1000} 秒）",
+            )
         }
         applyResult(
             lat = lat,
@@ -1597,6 +1753,10 @@ class BikeMapViewModel(
         // 「还没有车当上下文」上，这里趁 fetched 已就位补发；换校区时也用这片的车号纠正
         flushPendingZone()
         reloadZonesForSite(lat, lng, entry.bikes)
+        // 偏旧就在后台补一次（先旧后新）：不 await，落地由它自己走 applyResult
+        if (NearbyBikeCache.needsRefresh(entry, now)) {
+            startQuery(lat, lng, forceZones)
+        }
     }
 
     /** 记一条结果供下一次平移复用（只在内存，见 [NearbyBikeCache]）。 */
@@ -1605,6 +1765,7 @@ class BikeMapViewModel(
         lng: Double,
         bikes: List<NearbyBike>,
         zoomedOut: Boolean,
+        radiusMeters: Double,
     ) {
         nearbyCache = NearbyBikeCache.put(
             nearbyCache,
@@ -1614,6 +1775,7 @@ class BikeMapViewModel(
                 fetchedAt = System.currentTimeMillis(),
                 bikes = bikes,
                 zoomedOut = zoomedOut,
+                radiusMeters = radiusMeters,
             ),
         )
     }
@@ -1627,6 +1789,12 @@ class BikeMapViewModel(
         // 视口同理（2026-12-11）：展示上限按"这批数据开工时看到的范围"夹，落地后再捏合
         // 不影响这一批的口径
         val viewport = viewportHalfDiagonalMeters
+        // 这一批**查过多大范围**：采样环半径（缩小视图 / 稀疏区域虽然不发环，但服务端已经把
+        // 它那一片的都给了，按同一个半径记只多不少）。缓存命中判据就是它（2026-12-12）
+        val sampleRadius = BikeNearby.sampleRadiusMeters(
+            viewport,
+            byBike = _uiState.value.byBike,
+        )
         // 「上次尝试过的中心 / 缩放」在**开工时**就记下（2026-11-19）：一笔查询要 0.5~2 秒才落地，
         // 这期间进页那次定位刚好回来（[onLocated]）或用户点了一下「定位」，位移闸门必须看得见
         // 这笔在飞的请求——否则会再发一轮、把这一笔掐掉：进页白打 5 个请求，首屏还要再晚半秒。
@@ -1686,7 +1854,7 @@ class BikeMapViewModel(
                 zoom = zoom,
                 viewportHalfDiagonal = viewport,
             )
-            rememberNearby(lat, lng, centerBikes, zoomedOut = true)
+            rememberNearby(lat, lng, centerBikes, zoomedOut = true, radiusMeters = sampleRadius)
             if (BuildConfig.DEBUG) {
                 Log.d(
                     TAG,
@@ -1706,7 +1874,7 @@ class BikeMapViewModel(
                 zoom = zoom,
                 viewportHalfDiagonal = viewport,
             )
-            rememberNearby(lat, lng, centerBikes, zoomedOut = false)
+            rememberNearby(lat, lng, centerBikes, zoomedOut = false, radiusMeters = sampleRadius)
             if (BuildConfig.DEBUG) {
                 Log.d(TAG, "落地 +${SystemClock.elapsedRealtime() - startedAt}ms（${centerBikes.size} 条）")
             }
@@ -1726,7 +1894,7 @@ class BikeMapViewModel(
         // 原来的「z < 16.5 撒 8 个方位」不再有可达区间，一并删掉——少 4 个请求。
         val byBike = _uiState.value.byBike
         val ring = RING_SAMPLE_POINTS
-        val radius = BikeNearby.sampleRadiusMeters(viewportHalfDiagonalMeters, byBike = byBike)
+        val radius = sampleRadius
         val (ringBikes, fillBikes) = coroutineScope {
             val ringJob = async { mergeSamples(lat, lng, centerBikes, ring, radius) }
             // 补全的桩从**中心结果**里挑：用户正看着的那处大桩一定在最近的 20 辆里，
@@ -1745,7 +1913,7 @@ class BikeMapViewModel(
             zoom = zoom,
             viewportHalfDiagonal = viewport,
         )
-        rememberNearby(lat, lng, merged, zoomedOut = false)
+        rememberNearby(lat, lng, merged, zoomedOut = false, radiusMeters = sampleRadius)
         if (BuildConfig.DEBUG) {
             Log.d(
                 TAG,
@@ -1771,16 +1939,19 @@ class BikeMapViewModel(
      */
     private fun fetchZones(lat: Double, lng: Double, force: Boolean) {
         val source = zoneSource ?: return
-        val needFetch = applyCachedZones(lat, lng, force)
+        // 先定"这一片算哪个校区"——整库缓存按校区命中（2026-12-12），不再按查询中心。
         // 这一带有车就用这一带的车号（官方同口径）；没车就用上一次的上下文——
         // 接口只要"哪个校区"，没车不等于没还车点（见 ZoneCarContext 的注释）
-        val context = zoneContextOf(fetched) ?: lastZoneCar
+        val context = zoneContextOf(fetched, lat, lng) ?: lastZoneCar
         if (context == null) {
-            // 本次会话还没拿到过任何车：先记下这次的中心，等中心结果回来再发
-            if (needFetch) pendingZone = ZonePending(lat, lng, force)
+            // 本次会话还没拿到过任何车号：先记下这次的中心，等中心结果回来再发
+            pendingZone = ZonePending(lat, lng, force)
             return
         }
-        if (needFetch) launchZoneRequest(source, lat, lng, context)
+        if (!applyCachedZones(context, force)) return
+        // 刚失败过的这一轮别再试（见 ZONE_RETRY_MS）：图层每次停手都会走到这里
+        if (!force && System.currentTimeMillis() - zoneAttemptAt < ZONE_RETRY_MS) return
+        launchZoneRequest(source, lat, lng, context)
     }
 
     /**
@@ -1800,9 +1971,18 @@ class BikeMapViewModel(
      * 现在拿得到"哪个校区"就问哪个校区，**围栏过滤由 `applyZones` 按图层所属校区决定**
      * （别人校区的点用自己的围栏筛必然筛空，那种情况下不筛）。
      */
-    private fun zoneContextOf(bikes: List<NearbyBike>): ZoneCarContext? {
-        val car = if (_uiState.value.onlyOurCampus) {
-            bikes.firstOrNull { BikeNearby.isOurCampus(it.campusName) } ?: bikes.firstOrNull()
+    private fun zoneContextOf(
+        bikes: List<NearbyBike>,
+        lat: Double,
+        lng: Double,
+    ): ZoneCarContext? {
+        // 「只看本校」开着、而且**查询中心就在本校围栏内**时，图层必须是本校校区的：
+        // 这一带最近的车可能是马路对面师大的，拿它当上下文会把整层换成师大那批还车点，
+        // 画在几公里外的坐标上——本校这边一个「P」都不剩（2026-12-12 用户报
+        // 「停车点都刷新不出来」）。没有本校车就回 null，调用方沿用上一次的车号。
+        val ourSite = _uiState.value.onlyOurCampus && BikeNearby.inCampusFence(lat, lng)
+        val car = if (ourSite) {
+            bikes.firstOrNull { BikeNearby.isOurCampus(it.campusName) }
         } else {
             bikes.firstOrNull()
         }
@@ -1810,29 +1990,33 @@ class BikeMapViewModel(
     }
 
     /**
-     * 缓存命中就立刻把图层摆进状态；返回 true = 还要联网。
+     * 这个校区的整库命中就立刻摆进状态；返回 true = 还要联网。
      *
-     * 缓存里有覆盖当前中心的条目、但已过期时不返回 true 也不行——过期就该刷新，
-     * 只是刷新期间用户看的是旧图层而不是空白（[fetchZones] 调用点不阻塞它）。
-     * [force]（用户点了「刷新」）直接要求联网。
+     * **按校区命中**（2026-12-12）：整库覆盖整个校区，所以拖到哪儿都算命中，与查询中心无关。
+     * 命中**不等于**不发请求：超过 [ZoneCache.REFRESH_AFTER_MS]（30 分钟）仍要后台核对一次
+     * ——用户问过「停车点有变更缓存也会跟着变吧」，答案就是"先画上、半小时内一定核对过"，
+     * 且「刷新」按钮 [force] 立刻重拉。
      */
-    private fun applyCachedZones(lat: Double, lng: Double, force: Boolean): Boolean {
-        val cached = ZoneCache.bestCovering(zoneEntries, lat, lng) ?: return true
-        // 在飞的旧请求（更早的中心）回来时不该盖掉刚摆上的缓存：序号往前推一格让它作废，
-        // 顺手取消——那发的数据已经用不上了，别白占一次往返
+    private fun applyCachedZones(context: ZoneCarContext, force: Boolean): Boolean {
+        val cached = ZoneCache.bestForCampus(zoneEntries, context.campusName) ?: return true
+        // 在飞的旧请求（更早的校区 / 更早的一批）回来时不该盖掉刚摆上的库：序号往前推一格让它
+        // 作废，顺手取消——那发的数据已经用不上了，别白占一次往返
         zoneNonce += 1
         zoneJob?.cancel()
         fetchedZones = cached.zones
+        // 围栏判定看的是"这层属于哪个校区"（见 applyZones）：摆上哪个校区的库就要记哪个
+        lastZoneCar = context
         applyZones()
         if (force) return true
-        return !ZoneCache.isFresh(cached, System.currentTimeMillis())
+        return ZoneCache.needsRefresh(cached, System.currentTimeMillis())
     }
 
-    /** 缓存读回来 / 补发之前，把覆盖当前中心的图层先摆上（网上还没结果时才摆）。 */
+    /** 缓存读回来之后，把**上次那个校区**的整库先摆上（网上还没结果时才摆）。 */
     private fun seedZonesFromCache() {
         // 网络结果（哪怕是空图层）已经是"当前的说法"，别拿旧缓存把它盖回去
         if (zonesFromNetwork || fetchedZones != KvcxZones.EMPTY) return
-        val best = ZoneCache.bestCovering(zoneEntries, pendingLat, pendingLng) ?: return
+        val campus = lastZoneCar?.campusName ?: return
+        val best = ZoneCache.bestForCampus(zoneEntries, campus) ?: return
         fetchedZones = best.zones
         applyZones()
     }
@@ -1841,10 +2025,13 @@ class BikeMapViewModel(
     private fun flushPendingZone() {
         val source = zoneSource ?: return
         val pending = pendingZone ?: return
+        // 上下文还没有就**留着**（2026-12-12）：旧版先清 `pendingZone` 再取上下文，
+        // 取不到就 `return`——首次进页正好落在没车的地方时，这次图层请求就此永久丢掉，
+        // 这一片一直没有还车点，直到某次查询碰巧回了至少一辆车
+        val context = zoneContextOf(fetched, pending.lat, pending.lng) ?: lastZoneCar ?: return
         pendingZone = null
-        val context = zoneContextOf(fetched) ?: lastZoneCar ?: return
-        // 补发前再吃一次缓存：等中心结果这段时间里，缓存可能刚读回来（进页那次）
-        if (applyCachedZones(pending.lat, pending.lng, pending.force)) {
+        // 补发前再吃一次整库：等中心结果这段时间里，缓存可能刚读回来（进页那次）
+        if (applyCachedZones(context, pending.force)) {
             launchZoneRequest(source, pending.lat, pending.lng, context)
         }
     }
@@ -1861,9 +2048,12 @@ class BikeMapViewModel(
         bikes: List<NearbyBike>,
     ) {
         val source = zoneSource ?: return
-        val context = zoneContextOf(bikes) ?: return
+        val context = zoneContextOf(bikes, lat, lng) ?: return
         if (context.campusName == lastZoneCar?.campusName) return
-        launchZoneRequest(source, lat, lng, context)
+        // 换校区先看这个校区的整库在不在（2026-12-12）：在且新鲜就不发请求，直接换一层
+        if (applyCachedZones(context, force = false)) {
+            launchZoneRequest(source, lat, lng, context)
+        }
     }
 
     private fun launchZoneRequest(
@@ -1874,6 +2064,9 @@ class BikeMapViewModel(
     ) {
         val nonce = ++zoneNonce
         lastZoneCar = context
+        zoneAttemptAt = System.currentTimeMillis()
+        // 车号上下文落盘（2026-12-11）：下次进页在没车的角落也能拉图层，见 init 里那段
+        viewModelScope.launch { prefs.setEbikeZoneCar(context.carNum, context.campusName) }
         zoneJob?.cancel()
         zoneJob = viewModelScope.launch {
             // 取消要原样抛出去（与 `sampleAt` 同一口径）：吞掉它会让取消变成一次"图层失败"
@@ -1897,10 +2090,16 @@ class BikeMapViewModel(
                 Log.d(TAG, "zone net ok: spots=${zones.parkSpots.size} campus=${context.campusName}")
             }
             applyZones()
-            // 成功结果写回缓存（只存非空，上面已挡掉空表）
+            // 成功结果写回缓存（只存非空，上面已挡掉空表）：整库按校区存，见 ZoneCache
             zoneEntries = ZoneCache.put(
                 zoneEntries,
-                ZoneCacheEntry(lat, lng, System.currentTimeMillis(), zones),
+                ZoneCacheEntry(
+                    campusName = context.campusName,
+                    lat = lat,
+                    lng = lng,
+                    fetchedAt = System.currentTimeMillis(),
+                    zones = zones,
+                ),
             )
             zoneCache?.save(zoneEntries)
         }
@@ -2106,6 +2305,15 @@ class BikeMapViewModel(
         private const val SAMPLE_PAGE_SIZE = 20
 
         /**
+         * 图层请求失败后的静默期（毫秒）：这期间不再重试。
+         *
+         * 30 分钟 SWR（[ZoneCache.REFRESH_AFTER_MS]）意味着"整库偏旧就核对一次"，而
+         * `fetchZones` 每次拖动停手都会走到——网络不通时，没有这道闸就是每个停手一个请求。
+         * 「刷新」按钮 `force` 不受它限制（用户明确要最新）。
+         */
+        private const val ZONE_RETRY_MS = 2 * 60 * 1000L
+
+        /**
          * 列表与地图最多画多少处停车点（2026-10-01）。
          *
          * 列表每项都是一张 `AppCard`，地图每帧给每簇画圆 + 数字，成本都跟簇数成正比；
@@ -2124,9 +2332,11 @@ class BikeMapViewModel(
 
         /**
          * 同一档缩放里变化多少级才重查（2026-11-18）。捏合过程会连续触发停手回调，
-         * 每一小步都发请求纯属浪费；0.75 级已是肉眼可见的视野变化。
+         * 每一小步都发请求纯属浪费；**2026-12-11 由 0.75 收到 0.5**——用户报「放大缩小都
+         * 没有」：捏合一次常常只走 0.5~0.7 级，0.75 的闸门会把整次缩放吞掉，数据停在旧范围。
+         * 0.5 级在 z17 上是肉眼可见的视野变化（约 40%），再小就不值得重发一轮请求了。
          */
-        private const val ZOOM_REQUERY_STEP = 0.75
+        private const val ZOOM_REQUERY_STEP = 0.5
 
         /**
          * 大桩补全（2026-10-29，见 [fillBigSpot]）的**挑桩**门槛：中心那一页只有 20 条，
@@ -2175,6 +2385,27 @@ class BikeMapViewModel(
                 runCatching { Graph.kvcxRide(Graph.appContext) }.getOrNull(),
             ) as T
     }
+}
+
+/**
+ * 过滤链的逐道计数 → 空态原因（纯函数，`BikeEmptyReasonTest` 钉住）。
+ *
+ * 顺序就是用户该被引导的顺序：接口没回 → 范围外 → 别校 → 不可用 → 车型。
+ * 前面那道把列表吃空，后面那些计数本来也必然是 0，按顺序取第一个"归零"的即可。
+ */
+internal fun emptyReasonOf(
+    fetchedCount: Int,
+    inRangeCount: Int,
+    ourCampusCount: Int,
+    usableCount: Int,
+    shownCount: Int,
+): BikeEmptyReason = when {
+    shownCount > 0 -> BikeEmptyReason.None
+    fetchedCount == 0 -> BikeEmptyReason.NoData
+    inRangeCount == 0 -> BikeEmptyReason.Distance
+    ourCampusCount == 0 -> BikeEmptyReason.Campus
+    usableCount == 0 -> BikeEmptyReason.Available
+    else -> BikeEmptyReason.Batch
 }
 
 /**

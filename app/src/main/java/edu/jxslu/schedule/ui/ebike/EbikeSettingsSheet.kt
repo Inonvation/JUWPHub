@@ -79,6 +79,12 @@ internal fun EbikeSettingsSheet(
     onOpenKvcxAccount: () -> Unit,
     /** 清缓存等结果提示的出口（走宿主页面的 Snackbar）。 */
     onNotice: (String, NoticeTone) -> Unit,
+    /**
+     * 地图「按车号标注新车型」（2026-12-11）：归 `BikeMapViewModel`（地图显示偏好），
+     * 不在骑行偏好快照里，所以从页面直接传进来。
+     */
+    highlightBatch: Boolean,
+    onHighlightBatchChange: (Boolean) -> Unit,
 ) {
     val prefs by viewModel.ebikePrefs.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -173,6 +179,8 @@ internal fun EbikeSettingsSheet(
                         )
                     }
                 },
+                highlightBatch = highlightBatch,
+                onHighlightBatchChange = onHighlightBatchChange,
             )
 
             MapCacheCard(
@@ -525,6 +533,8 @@ private fun ReminderSettingsSection(
 private fun MapSettingsSection(
     amapChoice: String,
     onAmapChoiceChange: (Boolean) -> Unit,
+    highlightBatch: Boolean,
+    onHighlightBatchChange: (Boolean) -> Unit,
 ) {
     val enabled = amapChoice == AMAP_CHOICE_AGREED
     val haptics = rememberAppHaptics()
@@ -547,6 +557,18 @@ private fun MapSettingsSection(
                         onAmapChoiceChange(it)
                     },
                 )
+            },
+        )
+        // 按车号标注新车型（2026-12-11 用户要求）：第二批 / 第三批车型不同，
+        // 列表车号行左上角加一个三角；关掉后两种显示方式都不标
+        SettingSwitchRow(
+            title = "按车号标注新车型",
+            subtitle = "第二批（车号 1000006xx 起）与第三批（车号 2 开头）的车号行左上角加一个三角，" +
+                "方便一眼挑出这两批车型",
+            checked = highlightBatch,
+            onCheckedChange = {
+                haptics.toggle()
+                onHighlightBatchChange(it)
             },
         )
     }

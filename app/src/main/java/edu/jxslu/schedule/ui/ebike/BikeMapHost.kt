@@ -68,6 +68,11 @@ internal fun BikeMapHost(
     camera: CameraRequest?,
     onCenterSettled: (Double, Double, Double) -> Unit,
     /**
+     * 相机中心**每一帧**的回报（2026-12-12）：只更新"下一次查询该查哪儿"，不安排查询。
+     * 停手信号可能一次都不来，中心点必须永远跟手（见 [AmapMapView.onCenterMoved]）。
+     */
+    onCenterMoved: (Double, Double, Double) -> Unit = { _, _, _ -> },
+    /**
      * 视口半对角线（米）的测量值：底图就绪时一次、之后每次相机停稳一次。
      * 与「停手」无关（程序性移动的停稳回调会被静默区吃掉），见 `BikeMapViewModel.onViewportMeasured`。
      */
@@ -137,6 +142,7 @@ internal fun BikeMapHost(
             colors = colors,
             camera = camera,
             onCenterSettled = onCenterSettled,
+            onCenterMoved = onCenterMoved,
             onViewportMeasured = onViewportMeasured,
             zones = zones,
             onClusterTap = onClusterTap,
@@ -173,6 +179,7 @@ internal fun BikeMapHost(
             colors = colors,
             camera = camera,
             onCenterSettled = onCenterSettled,
+            onCenterMoved = onCenterMoved,
             onViewportMeasured = onViewportMeasured,
             zones = zones,
             onClusterTap = onClusterTap,

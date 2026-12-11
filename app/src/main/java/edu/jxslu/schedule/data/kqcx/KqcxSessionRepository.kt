@@ -331,7 +331,28 @@ class KqcxSessionRepository(
     override suspend fun queryZones(lat: Double, lng: Double, carNum: String?): KvcxZones? {
         if (carNum.isNullOrBlank()) return null
         return try {
-            KvcxZones.parse(client.zonesJson(token.orEmpty(), lat, lng, carNum))
+            // 整库拉取（2026-12-12）：一页 [KqcxAuthClient.ZONE_ROWS] 个点，满页就翻下一页。
+            // 官方客户端只要最近 15 个，我们缓存整座校区——进页即画、拖到哪儿都在，
+            // 12 小时才发一次请求（见 domain/ZoneCache）
+            var merged: KvcxZones? = null
+            var page = 1
+            while (page <= ZONE_MAX_PAGES) {
+                val one = KvcxZones.parse(
+                    client.zonesJson(
+                        token = token.orEmpty(),
+                        lat = lat,
+                        lng = lng,
+                        carNum = carNum,
+                        rows = KqcxAuthClient.ZONE_ROWS,
+                        page = page,
+                    ),
+                )
+                merged = merged?.merge(one) ?: one
+                // 没回满一页 = 这个校区就这么多，不用再翻
+                if (one.parkSpots.size < KqcxAuthClient.ZONE_ROWS) break
+                page += 1
+            }
+            merged
         } catch (e: CancellationException) {
             throw e // 取消必须穿透：吞掉会破坏调用方的结构化并发
         } catch (_: Throwable) {
@@ -685,6 +706,15 @@ class KqcxSessionRepository(
     private companion object {
         /** 服务端「订单已结束」（官方 case 12003）。 */
         const val CODE_ORDER_ENDED = 12003
+
+        /**
+         * 图层整库最多翻几页（2026-12-12）。
+         *
+         * 一页 [KqcxAuthClient.ZONE_ROWS] = 100 个点，本校实测 53 个（一页就完）。
+         * 上限 4 页 = 400 个点，够任何校园；翻到上限还没完就当"这一页之后没有了"，
+         * 少几个边缘点也比无限翻页好。
+         */
+        const val ZONE_MAX_PAGES = 4
 
         /** 服务端「需先取头盔」（官方 16015 分支）。 */
         const val CODE_HELMET_REQUIRED = 16015

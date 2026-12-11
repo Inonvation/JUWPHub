@@ -86,6 +86,21 @@ internal val KEY_UJING_NOTICE_SEEN_AT = longPreferencesKey("ujing_notice_seen_at
 internal val KEY_EBIKE_MAP_ONLY_AVAILABLE = booleanPreferencesKey("ebike_map_only_available")
 internal val KEY_EBIKE_MAP_ONLY_OUR_CAMPUS = booleanPreferencesKey("ebike_map_only_our_campus")
 internal val KEY_EBIKE_MAP_BY_BIKE = booleanPreferencesKey("ebike_map_by_bike")
+
+/**
+ * 「按车号标注新车型」（DESIGN §3.9，2026-12-11）：第二批（`1000006xx` 起）与第三批
+ * （`2` 开头）的车号行左上角画一个三角。默认开，见 `ebikeHighlightBatch`。
+ */
+internal val KEY_EBIKE_HIGHLIGHT_BATCH = booleanPreferencesKey("ebike_highlight_batch")
+
+/**
+ * 上次成功拉取还车点图层用的**车号上下文**（2026-12-11）：车号 + 所属校区。
+ *
+ * 图层接口只要"哪个校区"这个上下文；会话内没有车号时（进页就在没车的角落）旧实现
+ * 干脆不发请求，屏幕上连一个「P」都没有。跨会话留一份，下次进页能直接用它拉。
+ */
+internal val KEY_EBIKE_ZONE_CAR_NUM = stringPreferencesKey("ebike_zone_car_num")
+internal val KEY_EBIKE_ZONE_CAMPUS = stringPreferencesKey("ebike_zone_campus")
 /**
  * 地图底图选择（DESIGN §3.9，2026-11-17）：`unset` / `agreed` / `declined`。
  * 高德 SDK 要求先取得用户对隐私政策的同意，第一次进共享单车地图页问一次，答案落这里。

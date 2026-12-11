@@ -1039,6 +1039,9 @@ fun RideScreen(
                         colors = markerColors,
                         camera = state.camera,
                         onCenterSettled = viewModel::onMapSettled,
+                        // 中心点每一帧都回报（2026-12-12）：停手信号丢了也不会让下一次查询
+                        // 查上一片（见 BikeMapViewModel.onCenterMoved）
+                        onCenterMoved = viewModel::onCenterMoved,
                         // 视口尺寸与「停手」分开回报（2026-11-21）：它是几何量，程序性移动的
                         // 停手回调被静默区吃掉，靠那条路会在用户拖图之前一直是 0
                         onViewportMeasured = viewModel::onViewportMeasured,
@@ -1420,6 +1423,7 @@ fun RideScreen(
         RideFilterSheet(
             onlyOurCampus = state.onlyOurCampus,
             onlyAvailable = state.onlyAvailable,
+            batchFilter = state.batchFilter,
             onToggleOnlyOurCampus = {
                 haptics.tap()
                 viewModel.setOnlyOurCampus(!state.onlyOurCampus)
@@ -1427,6 +1431,10 @@ fun RideScreen(
             onToggleOnlyAvailable = {
                 haptics.tap()
                 viewModel.setOnlyAvailable(!state.onlyAvailable)
+            },
+            onToggleBatch = { batch ->
+                haptics.tap()
+                viewModel.setBatchEnabled(batch, batch !in state.batchFilter)
             },
             onDismiss = { showFilterSheet = false },
         )
@@ -1462,6 +1470,9 @@ fun RideScreen(
             onDismiss = { showSettings = false },
             onOpenKvcxAccount = openAccount,
             onNotice = { message, tone -> showNotice(scope, snackbar, message, tone) },
+            // 地图「按车号标注新车型」：归 BikeMapViewModel（不在这份骑行偏好快照里）
+            highlightBatch = state.highlightBatch,
+            onHighlightBatchChange = viewModel::setHighlightBatch,
         )
     }
 

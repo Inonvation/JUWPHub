@@ -1,57 +1,36 @@
 package edu.jxslu.schedule.domain
 
 /**
- * 还车点 / 禁停区图层的**缓存策略**（DESIGN §3.9，2026-09-28 用户口径：停车点缓存）。
+ * 还车点 / 禁停区图层的**缓存策略**（DESIGN §3.9，2026-09-28；**2026-12-12 改成整校区库**）。
  *
- * 这里只放**纯判定**：一条缓存管多大范围、多久算新鲜、新的结果怎么写回列表；读写落盘在
+ * 这里只放**纯判定**：一条缓存活多久、按什么找、新的结果怎么写回列表；读写落盘在
  * `data/kqcx/ZoneCacheStore`，编排在 `BikeMapViewModel`。
  *
- * **缓存的定位（2026-09-29 校正）**：接口回的是"离查询点最近的 15 个"，集合极其局部
- * （实测挪 100 米换 5 个、挪 400 米换 13 个），所以缓存**不是**"整片区域免加载"，只服务
- * 两件事：① **进页把上次那片先摆上**（缓存中心就是上次的查询中心，与恢复的视野重合，
- * 省掉冷启动那一次等待）；② **几乎没动的微调**不重复问。真正的移动一律重新拉（0.2~0.3s），
- * 与官方"每次 drag-end 都拉"同口径——覆盖半径一旦放大，就会拿旧视野的点冒充新视野的图层。
+ * **为什么不再按"查询中心"存**：接口的 `rows` 是分页大小，`rows=100` 一次就能把**整个校区**
+ * 的还车点拿回来（2026-12-12 实测：本校 53 个点、56.5 KB、换任意查询点返回的都是同一批 53 个、
+ * 点位 `id` 完全一致）。既然如此，缓存就不该再假装"某次查询的那 15 个"——
+ * 旧口径覆盖半径只有 50 米（挪 100 米就换 5 个点，半径放大就会拿旧视野的点冒充新视野），
+ * 于是每次拖动停手都要重新拉一次，而屏幕上永远只有最近的 15 个点，另外 38 个从没画出来过。
  *
- * 一条缓存 = 「以某点为中心查到的这批图层」。点查询天然带中心，所以缓存也按中心存；
- * 距离用 [BikeNearby.distanceMeters]（与列表同口径，GCJ-02 直接量，不过 Gcj02）。
+ * 现在一条缓存 = **一个校区的整库**，键是校区名（车号上下文里就有，不必先发请求）：
+ * 进页读盘即画、拖到哪儿都在、12 小时内一个请求都不发。
  */
 data class ZoneCacheEntry(
-    /** 这次查询的中心（GCJ-02）。 */
+    /** 校区名（`servicesiteName`，如「南昌工程学院」）。**这是唯一的命中键**。 */
+    val campusName: String,
+    /** 最近一次拉取时的查询中心（GCJ-02）。只作诊断，不参与命中判定。 */
     val lat: Double,
     val lng: Double,
     /** 拉到这批图层的时刻（epoch 毫秒）。 */
     val fetchedAt: Long,
-    /** 原始图层（**未过滤**：「只看本校」是展示口径，开关变化不重拉）。 */
+    /** 该校区整库（**未过滤**：「只看本校」是展示口径，开关变化不重拉）。 */
     val zones: KvcxZones,
 )
 
 object ZoneCache {
 
     /**
-     * 一条缓存覆盖的中心半径（米）。**只能取"几乎同一视野"这么小**。
-     *
-     * 2026-09-29 实测（本校车号，校园内五个查询点）：接口回的 `givecarList` 是**离查询点
-     * 最近的 15 个还车点**，而这个集合极其局部——中心往东 400 米，真实 15 个里有 **13 个**
-     * 不在原地那 15 个里；往东 800 米是 **15/15** 全换；就算只挪 100 米也换掉 5 个。
-     * 所以半径一旦放大（初版是 1 公里），就会出现"视图移到有停车点的地方，P 却刷不出来"：
-     * 我们拿旧中心的 15 个点当新视野的图层了（用户 2026-09-29 报的就是这个）。
-     *
-     * 50 米 = 只服务两种场景：**进页时把上次那片摆上**（缓存中心就是上次的查询中心，
-     * 与恢复的视野重合）和**几乎没动的微调**。真正的移动一律重新拉（实测 0.2~0.3s，
-     * 用户察觉不到），与官方"每次 drag-end 都拉"同口径。
-     */
-    const val COVER_RADIUS_METERS = 50.0
-
-    /**
-     * 与已有缓存中心近到什么程度就把那条替换掉（米）：同一片视野别越攒越多条。
-     *
-     * 略大于 [COVER_RADIUS_METERS]（100 > 50）：两条相距 100 米以内的缓存覆盖范围本来
-     * 就几乎重合，留两条只是浪费名额；再远就值得各留一条（"上次看的那一片"要能找回来）。
-     */
-    const val REPLACE_RADIUS_METERS = 100.0
-
-    /**
-     * 缓存新鲜期。期内命中覆盖半径就不发请求；过期仍会**先摆上旧图层**再刷新
+     * 缓存新鲜期。期内命中整库就不发请求；过期仍会**先摆上旧图层**再刷新
      * （见 `BikeMapViewModel.fetchZones`），所以过期不等于空白。
      *
      * 12 小时：半天刷一次，运营方早晚调整了还车点最迟半天内跟上。图层是装饰性提示，
@@ -59,34 +38,44 @@ object ZoneCache {
      */
     const val TTL_MS = 12L * 60 * 60 * 1000
 
-    /** 最多留几条（超了丢最旧的）：按"最近看过的视野"记，12 条够把常用几处都找回来。 */
-    const val MAX_ENTRIES = 12
+    /**
+     * 命中之后**多久以内不用再核对**（毫秒）。
+     *
+     * 30 分钟（2026-12-12 用户问「停车点有变更缓存也会跟着变吧」）：整库是快照，运营方加了
+     * 或撤了点位，我们最多晚半小时跟上——命中仍**立刻画**（不等网络），只是顺手在后台拉一次，
+     * 回来后原地换一层。比 TTL 短得多，是因为"画得快"和"数据新"可以同时要：
+     * 先画旧的、再核对，用户既不用等，也不会看到半天前撤掉的点。
+     */
+    const val REFRESH_AFTER_MS = 30L * 60 * 1000
+
+    /**
+     * 最多留几个校区的库（超了丢最旧的）。
+     *
+     * 4 个：本校 + 隔壁师大 + 两个备用（运营方以后铺到第三所学校时不用改代码）。
+     * 一个校区 53 个点 ≈ 56 KB，四份也就 200 KB 上下。
+     */
+    const val MAX_SITES = 4
 
     /** [entry] 是否还在新鲜期内。[now] 为当前时刻（epoch 毫秒）。 */
     fun isFresh(entry: ZoneCacheEntry, now: Long): Boolean =
         now - entry.fetchedAt < TTL_MS
 
-    /**
-     * 覆盖 ([lat], [lng]) 的缓存里**最新**的一条；没有覆盖的返回 null。
-     *
-     * 取最新而不是最近的：两条都覆盖时，新拉到的那条才是当前服务端的说法。
-     */
-    fun bestCovering(entries: List<ZoneCacheEntry>, lat: Double, lng: Double): ZoneCacheEntry? =
-        entries
-            .filter { BikeNearby.distanceMeters(it.lat, it.lng, lat, lng) <= COVER_RADIUS_METERS }
-            .maxByOrNull { it.fetchedAt }
+    /** 命中之后还要不要再核对一次（[entry] 已经偏旧，见 [REFRESH_AFTER_MS]）。 */
+    fun needsRefresh(entry: ZoneCacheEntry, now: Long): Boolean =
+        now - entry.fetchedAt >= REFRESH_AFTER_MS
+
+    /** 这个校区的整库；没有返回 null（校区名为空也回 null——没有键就没有命中）。 */
+    fun bestForCampus(entries: List<ZoneCacheEntry>, campusName: String): ZoneCacheEntry? {
+        if (campusName.isBlank()) return null
+        return entries.filter { it.campusName == campusName }.maxByOrNull { it.fetchedAt }
+    }
 
     /**
-     * 写入一条结果：落在 [REPLACE_RADIUS_METERS] 内的旧条目被替换（同一个片区
-     * 反复拖动不会攒出一串几乎重合的条目），随后只保留最新的 [MAX_ENTRIES] 条。
+     * 写入一个校区的整库：同校区的旧条目被**替换**（整库是快照，不是增量），
+     * 随后只保留最新的 [MAX_SITES] 个校区。
      */
-    fun put(entries: List<ZoneCacheEntry>, entry: ZoneCacheEntry): List<ZoneCacheEntry> {
-        val kept = entries.filter {
-            BikeNearby.distanceMeters(it.lat, it.lng, entry.lat, entry.lng) >
-                REPLACE_RADIUS_METERS
-        }
-        return (kept + entry)
+    fun put(entries: List<ZoneCacheEntry>, entry: ZoneCacheEntry): List<ZoneCacheEntry> =
+        (entries.filter { it.campusName != entry.campusName } + entry)
             .sortedByDescending { it.fetchedAt }
-            .take(MAX_ENTRIES)
-    }
+            .take(MAX_SITES)
 }

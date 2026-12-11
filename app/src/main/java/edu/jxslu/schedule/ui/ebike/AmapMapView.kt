@@ -105,6 +105,18 @@ internal fun AmapMapView(
     camera: CameraRequest?,
     onCenterSettled: (Double, Double, Double) -> Unit,
     /**
+     * 相机中心**每一帧**的回报（2026-12-12）：只更新"下一次查询该查哪儿"，不安排查询。
+     *
+     * 为什么需要：`onCameraChangeFinish` 是唯一安排查询的信号，但它可能因为各种原因
+     * 一次都不来（手势被 SDK 吞、`position.target` 为 null）。这时 ViewModel 里的
+     * `pendingLat/Lng` 会停在上一处，「刷新」按钮、定位、跟随补查全都查错地方——
+     * 屏幕上就是"拖过去了，一刷新还是上一片，或者干脆空白"。
+     * 中心点永远跟手之后，即使停手信号丢了，下一次查询用的也是**地图现在看着的那一片**。
+     *
+     * 高频（拖动时 30~60Hz），所以只许写几个普通变量：不能进 Compose 状态、不能打日志。
+     */
+    onCenterMoved: (Double, Double, Double) -> Unit = { _, _, _ -> },
+    /**
      * 视口半对角线（米）：底图就绪时一次、之后每次相机停稳一次（**先于静默区判断**）。
      * 它是几何量，与"这次停手是不是用户动作"无关——进页那次定位是程序性移动，回调必被
      * [CameraSuppressor] 吃掉，不先回报的话整段会话都按 0 算（见 `BikeMapViewModel.onViewportMeasured`）。
@@ -169,6 +181,7 @@ internal fun AmapMapView(
     val userDot by userDotFlow.collectAsStateWithLifecycle()
 
     val settleCallback by rememberUpdatedState(onCenterSettled)
+    val moveCallback by rememberUpdatedState(onCenterMoved)
     val viewportCallback by rememberUpdatedState(onViewportMeasured)
     val clusterTapCallback by rememberUpdatedState(onClusterTap)
     val bikeTapCallback by rememberUpdatedState(onBikeTap)
@@ -194,71 +207,90 @@ internal fun AmapMapView(
     // 声明在 mapView 之前：监听要在 onCreate 之后、组合期内就挂上（见下）。
     var mapLoaded by remember { mutableStateOf(false) }
 
+    // 高德 SDK 的 so 加载失败**不会从 `MapsInitializer.initialize` 冒出来**：SDK 自己在
+    // `AeUtil.loadLib` 里 catch 掉 `UnsatisfiedLinkError`、只返回 false（拆包确认），
+    // 崩点落在建 `MapView` / `onCreate` 这一步。16 KB 页设备上就是这样（`libAMapSDK_MAP`
+    // 是 4 KB 对齐，2026-12-12 实测），兜不住就是进地图页直接崩。所以构造与 onCreate
+    // 一起兜住，兜住后走上层同一条回退：报 onSdkUnavailable，页面换 osmdroid 栅格。
+    val unavailableCallback by rememberUpdatedState(onSdkUnavailable)
+
     val mapView = remember {
         // 仍然用 MapView（SurfaceView）而不是 TextureMapView（2026-11-17 两次实测）：
         // TextureMapView 参与 Compose 合成、可以整层淡入，但全屏相机动画会掉帧——
         // 用户直接反馈「定位/回校区的移动不如以前顺」。闪屏改用「盖一层不透明占位」
         // 解决（见下面 mapLoaded 那段），SurfaceView 的动画流畅度留住。
-        MapView(context).apply {
-            onCreate(null)
-            // **onCreate 之后立刻挂「底图就绪」监听**（2026-11-18 修误回退）：它原本挂在
-            // 组合结束后的 DisposableEffect 里，而 onCreate 在组合期就同步跑完了。瓦片命中
-            // 内存缓存时底图可能很快就画好，回调抢在监听挂上之前发出 → 永远等不到
-            // → 10 秒后误判「SDK 不可用」整层回退栅格。onMapLoaded 由渲染线程投回主线程，
-            // 不可能在 onCreate 调用栈内送达，所以挂在这里既无竞态、也不用碰 onCreate 之前
-            // 的 `map`（那时它是否可用取决于 SDK 实现，不赌）。
-            map.setOnMapLoadedListener {
-                // 3D 楼块（2026-11-19 用户要求补回）：官方要求在 `onMapLoaded` 里设，早调会被
-                // 首帧渲染重置回默认。2026-11-18 为压拖动开销关过一版，用户随即报「楼没了」——
-                // 校园尺度下用户靠楼体辨认方位（「图书馆后面那排车桩」），这一层留着；
-                // 拖动开销靠关掉其余装饰层（见 trimBasemapLayers）来省。
-                runCatching { map.showBuildings(true) }
-                    .onFailure { Log.w(TAG_MAP, "开启 3D 楼块失败", it) }
-                mapLoaded = true
-                // 首帧就回报一次视口：用户如果一直不拖地图，就再没有别的时机量它
-                // （进页那次定位的停稳回调会被静默区吃掉，见 onCameraChangeFinish）
-                // **放到下一帧**（2026-12-11）：onMapLoaded 刚触发时投影可能还没就绪，当场量
-                // 会拿到与相机无关的默认坐标（见 viewportHalfDiagonalMeters 的一致性校验）
-                post { viewportCallback(viewportHalfDiagonalMeters(this@apply, bottomInset())) }
-            }
-            map.uiSettings.apply {
-                isZoomControlsEnabled = false
-                isCompassEnabled = false
-                isScaleControlsEnabled = false
-                isRotateGesturesEnabled = false
-                isTiltGesturesEnabled = false
-            }
-            map.mapType = AMap.MAP_TYPE_NORMAL
-            map.setMaxZoomLevel(MAX_ZOOM)
-            map.setMinZoomLevel(MIN_ZOOM)
-            // 底图上每帧都要重算、而这张图用不到的图层先关掉（见 trimBasemapLayers）
-            map.trimBasemapLayers()
-            map.moveCamera(
-                CameraUpdateFactory.newLatLngZoom(
-                    LatLng(
-                        initialCenter?.lat ?: BikeNearby.DEFAULT_CENTER_LAT,
-                        initialCenter?.lng ?: BikeNearby.DEFAULT_CENTER_LNG,
-                    ),
-                    (initialZoom ?: BikeNearby.DEFAULT_ZOOM).toFloat(),
-                ),
-            )
-            map.setOnCameraChangeListener(object : AMap.OnCameraChangeListener {
-                override fun onCameraChange(position: CameraPosition?) = Unit
-
-                override fun onCameraChangeFinish(position: CameraPosition?) {
-                    // 停手就重算一次 P 图标的避让（缩放变了，重叠关系也变了）。
-                    // 放在吞掉回调的判断**之前**：程序性移动同样会让缩放变化。
-                    settleTick += 1
-                    val target = position?.target ?: return
-                    // 视口尺寸同理先回报（2026-11-21）：几何量，与"这次回调吃不吃"无关
-                    val halfDiagonal = viewportHalfDiagonalMeters(this@apply, bottomInset())
-                    viewportCallback(halfDiagonal)
-                    if (suppressor.shouldSwallow(target.latitude, target.longitude)) return
-                    settleCallback(target.latitude, target.longitude, position.zoom.toDouble())
+        runCatching {
+            MapView(context).apply {
+                onCreate(null)
+                // **onCreate 之后立刻挂「底图就绪」监听**（2026-11-18 修误回退）：它原本挂在
+                // 组合结束后的 DisposableEffect 里，而 onCreate 在组合期就同步跑完了。瓦片命中
+                // 内存缓存时底图可能很快就画好，回调抢在监听挂上之前发出 → 永远等不到
+                // → 超时后误判「SDK 不可用」整层回退栅格。onMapLoaded 由渲染线程投回主线程，
+                // 不可能在 onCreate 调用栈内送达，所以挂在这里既无竞态、也不用碰 onCreate 之前
+                // 的 `map`（那时它是否可用取决于 SDK 实现，不赌）。
+                map.setOnMapLoadedListener {
+                    // 3D 楼块（2026-11-19 用户要求补回）：官方要求在 `onMapLoaded` 里设，早调会被
+                    // 首帧渲染重置回默认。2026-11-18 为压拖动开销关过一版，用户随即报「楼没了」——
+                    // 校园尺度下用户靠楼体辨认方位（「图书馆后面那排车桩」），这一层留着；
+                    // 拖动开销靠关掉其余装饰层（见 trimBasemapLayers）来省。
+                    runCatching { map.showBuildings(true) }
+                        .onFailure { Log.w(TAG_MAP, "开启 3D 楼块失败", it) }
+                    mapLoaded = true
+                    // 首帧就回报一次视口：用户如果一直不拖地图，就再没有别的时机量它
+                    // （进页那次定位的停稳回调会被静默区吃掉，见 onCameraChangeFinish）
+                    // **放到下一帧**（2026-12-11）：onMapLoaded 刚触发时投影可能还没就绪，当场量
+                    // 会拿到与相机无关的默认坐标（见 viewportHalfDiagonalMeters 的一致性校验）
+                    post { viewportCallback(viewportHalfDiagonalMeters(this@apply, bottomInset())) }
                 }
-            })
-            // 只读不拦：返回 false，地图自己的手势照常处理（监听器在下面挂）
-        }
+                map.uiSettings.apply {
+                    isZoomControlsEnabled = false
+                    isCompassEnabled = false
+                    isScaleControlsEnabled = false
+                    isRotateGesturesEnabled = false
+                    isTiltGesturesEnabled = false
+                }
+                map.mapType = AMap.MAP_TYPE_NORMAL
+                map.setMaxZoomLevel(MAX_ZOOM)
+                map.setMinZoomLevel(MIN_ZOOM)
+                // 底图上每帧都要重算、而这张图用不到的图层先关掉（见 trimBasemapLayers）
+                map.trimBasemapLayers()
+                map.moveCamera(
+                    CameraUpdateFactory.newLatLngZoom(
+                        LatLng(
+                            initialCenter?.lat ?: BikeNearby.DEFAULT_CENTER_LAT,
+                            initialCenter?.lng ?: BikeNearby.DEFAULT_CENTER_LNG,
+                        ),
+                        (initialZoom ?: BikeNearby.DEFAULT_ZOOM).toFloat(),
+                    ),
+                )
+                map.setOnCameraChangeListener(object : AMap.OnCameraChangeListener {
+                    override fun onCameraChange(position: CameraPosition?) {
+                        // 只喂"下一次查哪儿"，不安排查询（见 [onCenterMoved]）
+                        val target = position?.target ?: return
+                        moveCallback(target.latitude, target.longitude, position.zoom.toDouble())
+                    }
+
+                    override fun onCameraChangeFinish(position: CameraPosition?) {
+                        // 停手就重算一次 P 图标的避让（缩放变了，重叠关系也变了）。
+                        // 放在吞掉回调的判断**之前**：程序性移动同样会让缩放变化。
+                        settleTick += 1
+                        val target = position?.target ?: return
+                        // 视口尺寸同理先回报（2026-11-21）：几何量，与"这次回调吃不吃"无关
+                        val halfDiagonal = viewportHalfDiagonalMeters(this@apply, bottomInset())
+                        viewportCallback(halfDiagonal)
+                        if (suppressor.shouldSwallow(target.latitude, target.longitude)) return
+                        settleCallback(target.latitude, target.longitude, position.zoom.toDouble())
+                    }
+                })
+                // 只读不拦：返回 false，地图自己的手势照常处理（监听器在下面挂）
+            }
+        }.onFailure {
+            Log.w(TAG_MAP, "高德 MapView 创建失败，回退 osmdroid 栅格", it)
+        }.getOrNull()
+    }
+    if (mapView == null) {
+        LaunchedEffect(Unit) { unavailableCallback() }
+        return
     }
     val aMap = remember(mapView) { mapView.map }
     // logo 位置随面板高度变，所以不能只在建图时设一次。
@@ -274,22 +306,36 @@ internal fun AmapMapView(
             }
     }
     /**
-     * 用户接管地图（单指拖动）：先停掉程序性相机动画，别让缓动继续和手指抢，再让 ViewModel
-     * 退出自动跟随（与 osmdroid 版同口径）。触摸回调与手势回调两条路都通到这里，重复调用无害。
+     * 用户接管地图（拖动 / 双指缩放）：先停掉程序性相机动画，再清掉 [CameraSuppressor]
+     * 的静默区（2026-11-19）。
      *
-     * 顺手清掉 [CameraSuppressor] 的静默区（2026-11-19）：程序性移动会开 1.2 秒时间窗，
-     * 用户在这段时间里拖动并松手，收尾的 `onCameraChangeFinish` 会被吃掉——拖完不重查。
+     * **缩放也要走这一步**（2026-12-11，修用户报「视角停到某块区域老是刷新不出来，
+     * 放大缩小都没有」）：旧版只有单指拖动才清，而双指缩放不触发 `onScroll`——刚点过
+     * 「定位」（程序性移动开 1.2 秒静默窗）之后立刻缩放，缩放的 `onCameraChangeFinish`
+     * 会被静默区吃掉，之后没有回调，这一片就再也不查。
+     *
+     * 与退出跟随分开：[onUserPan] 才是"用户要看别处"的意思，缩放不退出跟随。
      */
-    val onUserTakeOver: () -> Unit = remember {
+    val clearSuppressor: () -> Unit = remember {
         {
             interrupted.set(true)
             aMap.stopAnimation()
             suppressor.clear()
+        }
+    }
+    val onUserTakeOver: () -> Unit = remember {
+        {
+            clearSuppressor()
             panCallback()
         }
     }
     val touchTracker = remember {
-        MapTouchTracker(ViewConfiguration.get(context).scaledTouchSlop.toFloat(), onUserTakeOver)
+        MapTouchTracker(
+            touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat(),
+            onPan = onUserTakeOver,
+            // 双指缩放：清静默区，但**不退出跟随**（缩放时用户仍看着自己，同 2026-10-19 口径）
+            onPinch = clearSuppressor,
+        )
     }
     // 最近一次触摸的屏幕坐标。高德的 `OnMarkerClickListener` 只给 Marker、不给手指位置，
     // 而「P 被点中时该不该转给它旁边的聚合圈」必须按**真实手指位置**判（2026-11-18）：
@@ -340,7 +386,6 @@ internal fun AmapMapView(
     }
 
     // 「底图就绪」监听在 mapView 的 remember 里挂（见上），这里只负责走的时候摘掉。
-    val unavailableCallback by rememberUpdatedState(onSdkUnavailable)
     DisposableEffect(aMap) {
         onDispose { aMap.setOnMapLoadedListener(null) }
     }
@@ -527,23 +572,30 @@ internal fun AmapMapView(
             ?.coerceIn(MIN_ZOOM.toDouble(), MAX_ZOOM.toDouble())
             ?.toFloat()
         suppressor.aim(request.lat, request.lng)
-        suppressor.quietFor(if (request.animated) MOVE_QUIET_MS else RESTORE_QUIET_MS)
-        if (!request.animated) {
-            aMap.moveCamera(
-                if (zoom != null) {
-                    CameraUpdateFactory.newLatLngZoom(target, zoom)
-                } else {
-                    CameraUpdateFactory.newLatLng(target)
-                },
-            )
-        } else {
-            // 逐帧缓动（2026-11-17 起；2026-11-18 对齐栅格路径的观感）。
-            // 高德自带的 animateCamera 只有线性插值，这里自己按帧推进。
-            // 时长与曲线**照抄 osmdroid**（见 [cameraAnimMs] 的注释）：用户要求"视角移动
-            // 和栅格地图体验一致"，两边参数一样才不会一快一慢、一个匀速一个缓。
-            val targetZoom = zoom ?: aMap.cameraPosition?.zoom ?: BikeNearby.DEFAULT_ZOOM.toFloat()
-            interrupted.set(false)
-            animateCameraEased(aMap, target, targetZoom, cameraAnimMs(zoom != null), interrupted)
+        // 逐帧 `moveCamera` 期间每一帧都可能补一次 `onCameraChangeFinish`：整段动画算"程序性
+        // 在跑"，一律吞掉（精确到帧，见 CameraSuppressor.beginMove）。用 finally 兜住取消 /
+        // 异常：标志位挂住会让之后所有停手都上报不了
+        suppressor.beginMove()
+        try {
+            if (!request.animated) {
+                aMap.moveCamera(
+                    if (zoom != null) {
+                        CameraUpdateFactory.newLatLngZoom(target, zoom)
+                    } else {
+                        CameraUpdateFactory.newLatLng(target)
+                    },
+                )
+            } else {
+                // 逐帧缓动（2026-11-17 起；2026-11-18 对齐栅格路径的观感）。
+                // 高德自带的 animateCamera 只有线性插值，这里自己按帧推进。
+                // 时长与曲线**照抄 osmdroid**（见 [cameraAnimMs] 的注释）：用户要求"视角移动
+                // 和栅格地图体验一致"，两边参数一样才不会一快一慢、一个匀速一个缓。
+                val targetZoom = zoom ?: aMap.cameraPosition?.zoom ?: BikeNearby.DEFAULT_ZOOM.toFloat()
+                interrupted.set(false)
+                animateCameraEased(aMap, target, targetZoom, cameraAnimMs(zoom != null), interrupted)
+            }
+        } finally {
+            suppressor.endMove()
         }
         appliedCallback(request.nonce)
     }
@@ -699,9 +751,6 @@ private const val CAMERA_ANIM_PAN_MS = 1_000L
  * 代价是网络极慢时可能误降级（本次会话用栅格），下次冷启动会重新试官方 SDK。
  */
 private const val SDK_LOAD_TIMEOUT_MS = 5_000L
-
-private const val MOVE_QUIET_MS = 1_200L
-private const val RESTORE_QUIET_MS = 300L
 
 /**
  * 图层的增删（2026-11-17；2026-11-18 由「全清 + 全画」改成按 key 复用）。
@@ -1163,6 +1212,8 @@ private fun viewportHalfDiagonalMeters(mapView: MapView, bottomInsetPx: Int): Do
 private class MapTouchTracker(
     private val touchSlop: Float,
     private val onPan: () -> Unit,
+    /** 双指按下（缩放开始）：清静默区，但**不**退出跟随（见 `AmapMapView.clearSuppressor`）。 */
+    private val onPinch: () -> Unit = {},
 ) {
     private var downX = 0f
     private var downY = 0f
@@ -1176,7 +1227,10 @@ private class MapTouchTracker(
                 downY = event.y
             }
 
-            MotionEvent.ACTION_POINTER_DOWN -> panned = true
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                panned = true
+                onPinch()
+            }
 
             MotionEvent.ACTION_MOVE -> {
                 if (!panned && event.pointerCount == 1) {

@@ -1070,6 +1070,31 @@ class DisplayPrefsStore(internal val context: Context) {
     }.distinctUntilChanged()
 
     /**
+     * 「按车号标注新车型」（DESIGN §3.9，2026-12-11）：第二批（`1000006xx` 起）与
+     * 第三批（`2` 开头）的车号行左上角画一个三角。
+     *
+     * 默认**开**（用户口径：这两批车型不同，要一眼看得出来）；关掉后列表与地图都不标。
+     * 批次规则在 [edu.jxslu.schedule.domain.BikeNearby.batchOf]。
+     */
+    val ebikeHighlightBatch: Flow<Boolean> = context.displayDataStore.data.map { p ->
+        p[KEY_EBIKE_HIGHLIGHT_BATCH] ?: true
+    }.distinctUntilChanged()
+
+    /**
+     * 上次拉取还车点图层用的车号上下文（2026-12-11）：[ebikeZoneCarNum] + 它所属的校区名。
+     *
+     * 只用来回答"哪个校区"——图层接口按车号所属校区出点，不需要车真的在旁边。
+     * 跨会话留一份，进页就在没车的角落时也能把还车点画出来（旧实现会话内没车号就不发请求）。
+     */
+    val ebikeZoneCarNum: Flow<String> = context.displayDataStore.data.map { p ->
+        p[KEY_EBIKE_ZONE_CAR_NUM].orEmpty()
+    }.distinctUntilChanged()
+
+    val ebikeZoneCampus: Flow<String> = context.displayDataStore.data.map { p ->
+        p[KEY_EBIKE_ZONE_CAMPUS].orEmpty()
+    }.distinctUntilChanged()
+
+    /**
      * 附近单车地图的**显示方式**（DESIGN §3.9，2026-10-29）：true = 按车辆逐个画图标，
      * false（默认）= 按停车点聚成数字圈。
      *
@@ -1712,6 +1737,18 @@ class DisplayPrefsStore(internal val context: Context) {
 
     /** 记住附近单车地图的显示方式（按停车点 / 按车辆），见 [ebikeMapByBike]。 */
     suspend fun setEbikeMapByBike(value: Boolean) = put(KEY_EBIKE_MAP_BY_BIKE, value)
+
+    /** 记住「按车号标注新车型」（2026-12-11），见 [ebikeHighlightBatch]。 */
+    suspend fun setEbikeHighlightBatch(value: Boolean) = put(KEY_EBIKE_HIGHLIGHT_BATCH, value)
+
+    /** 记住还车点图层的车号上下文（2026-12-11），见 [ebikeZoneCarNum]。空车号不写。 */
+    suspend fun setEbikeZoneCar(carNum: String, campusName: String) {
+        if (carNum.isBlank()) return
+        context.displayDataStore.edit {
+            it[KEY_EBIKE_ZONE_CAR_NUM] = carNum
+            it[KEY_EBIKE_ZONE_CAMPUS] = campusName
+        }
+    }
 
     /**
      * 地图底图选择（DESIGN §3.9，2026-11-17）：见 [ebikeAmapChoice]。

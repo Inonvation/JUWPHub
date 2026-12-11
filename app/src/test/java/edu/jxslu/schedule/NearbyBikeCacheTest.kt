@@ -42,38 +42,62 @@ class NearbyBikeCacheTest {
         at: Long = now,
         bikes: List<NearbyBike> = listOf(bike()),
         zoomedOut: Boolean = false,
+        radiusMeters: Double = 150.0,
     ): NearbyBikeCacheEntry = NearbyBikeCacheEntry(
         lat = lat,
         lng = lng,
         fetchedAt = at,
         bikes = bikes,
         zoomedOut = zoomedOut,
+        radiusMeters = radiusMeters,
     )
 
     @Test
-    fun `覆盖半径内命中、超出一律不命中`() {
-        val entries = listOf(entry(at = now - 1_000))
-        // 40 米内（覆盖半径 50 米）
+    fun `命中半径是查询半径的一半、且不超过 80 米`() {
+        // 查询半径 150 米 → 命中半径 75 米
+        val entries = listOf(entry(at = now - 1_000, radiusMeters = 150.0))
         assertEquals(
             entries.first(),
-            NearbyBikeCache.bestCovering(
-                entries,
-                north(40.0),
-                centerLng,
-                now,
-                zoomedOut = false,
-            ),
+            NearbyBikeCache.bestCovering(entries, north(70.0), centerLng, now, zoomedOut = false),
         )
-        // 70 米外：那是另一片视野，重新联网
+        // 90 米外：虽然还在"查过的那一圈"里，但已经不是"这一屏"了，重新联网
+        assertNull(
+            NearbyBikeCache.bestCovering(entries, north(90.0), centerLng, now, zoomedOut = false),
+        )
+        // 半径 0（老条目 / 视口还没量到）视为不覆盖：宁可贵一次请求
         assertNull(
             NearbyBikeCache.bestCovering(
-                entries,
-                north(70.0),
+                listOf(entry(radiusMeters = 0.0)),
+                centerLat,
                 centerLng,
                 now,
                 zoomedOut = false,
             ),
         )
+    }
+
+    @Test
+    fun `宽视野下命中半径被 80 米封顶`() {
+        // 缩小档查询半径 350 米：命中半径不是 175，而是 80
+        val wide = entry(at = now - 1_000, radiusMeters = 350.0)
+        assertEquals(80.0, NearbyBikeCache.hitRadiusMeters(wide), 0.001)
+        assertNull(
+            NearbyBikeCache.bestCovering(listOf(wide), north(120.0), centerLng, now, zoomedOut = false),
+        )
+        assertEquals(
+            wide,
+            NearbyBikeCache.bestCovering(listOf(wide), north(70.0), centerLng, now, zoomedOut = false),
+        )
+    }
+
+    @Test
+    fun `偏旧的命中要补一次、前一半时间不补`() {
+        val fresh = entry(at = now - NearbyBikeCache.REFRESH_AFTER_MS + 1)
+        val older = entry(at = now - NearbyBikeCache.REFRESH_AFTER_MS)
+        assertFalse(NearbyBikeCache.needsRefresh(fresh, now))
+        assertTrue(NearbyBikeCache.needsRefresh(older, now))
+        // 还没过新鲜期，仍然可以先用它顶着（先旧后新）
+        assertTrue(NearbyBikeCache.isFresh(older, now))
     }
 
     @Test

@@ -38,6 +38,21 @@ enum class BikeStatus(val label: String) {
     Offline("离线"),
 }
 
+/**
+ * 车辆批次（2026-12-11 用户口径）：按车号规律区分学校分三批投放的车型。
+ *
+ * 用户口径：`1000006xx` 起是第二批、`2` 开头是第三批，这两批车型不同、要能一眼看出来；
+ * 其余（`1` 开头、后三位小于 600）是第一批。
+ *
+ * **判据只看车号**：运营方接口没有批次字段，`carTypeName`（[NearbyBike.model]）实测
+ * 不足以区分（都是「电单车」）。规则在 [BikeNearby.batchOf]，纯函数、有单测。
+ */
+enum class BikeBatch(val label: String) {
+    First("第一批"),
+    Second("第二批"),
+    Third("第三批"),
+}
+
 /** 一辆车。字段只保留出码与展示要用的部分，`sn` / `bluetoothKey` 一类一律不取。 */
 data class NearbyBike(
     /** 完整车号（9 位，如 `100000652`），直接进出行链接。 */
@@ -54,6 +69,11 @@ data class NearbyBike(
     val campusName: String,
     /** 离本次查询中心点的距离（本地算，见 [BikeNearby.distanceMeters]）。 */
     val distanceMeters: Int,
+    /**
+     * 车辆批次（2026-12-11）：解析时按车号算一次（见 [BikeNearby.batchOf]），
+     * 列表与筛选直接用。默认值引用 [carNum]，所以构造点不用逐处传。
+     */
+    val batch: BikeBatch = BikeNearby.batchOf(carNum),
 ) {
     val available: Boolean get() = status == BikeStatus.Available
 
@@ -175,8 +195,14 @@ object BikeNearby {
      */
     const val CLUSTER_RADIUS_METERS = 10.0
 
-    /** 查询中心点位移小于该值不重复发请求（DESIGN §4.23 数据纪律）。 */
-    const val MIN_REQUERY_SHIFT_METERS = 30.0
+    /**
+     * 查询中心点位移小于该值不重复发请求（DESIGN §4.23 数据纪律）。
+     *
+     * **2026-12-11 由 30 收到 20**（用户报「视角停到某块区域老是刷新不出来」）：30 米在
+     * z17 下不到屏幕的 3%，但在放大档（视口半对角线 ~100 米）已经是一屏的三分之一——
+     * 拖了半个屏幕还判"没动"，数据一直停在上一片。20 米对站定抖动仍足够。
+     */
+    const val MIN_REQUERY_SHIFT_METERS = 20.0
 
     /**
      * 跟随镜头到了新位置后，离**上一次查询的中心**超过这么远就该为这一片重查一次（米，2026-11-19）。
@@ -448,6 +474,25 @@ object BikeNearby {
         val fixed = SITE_NAME_FIXES[name] ?: name
         if (fixed.isNotEmpty() && fixed.all { it.isDigit() }) return ""
         return fixed
+    }
+
+    /**
+     * 车号 → 批次（纯函数，单测锁定，2026-12-11）。
+     *
+     * - `2` 开头 → 第三批（`200000xxx`）；
+     * - `1` 开头、后三位 ≥ 600 → 第二批（`100000600` 起，用户口径「车尾号 6xx 以上」）；
+     * - 其余（含非 9 位 / 非数字的异常车号）→ 第一批兜底。
+     *
+     * 用后三位比较而不是"第 7 位 ≥ 6"：车号长度异常时前者仍给出稳定结果。
+     * **别改成按 `carTypeName` 判**：运营方那一列全是「电单车」，分不出批次。
+     */
+    fun batchOf(carNum: String): BikeBatch {
+        val tail = carNum.takeLast(3).toIntOrNull()
+        return when {
+            carNum.startsWith("2") -> BikeBatch.Third
+            carNum.startsWith("1") && tail != null && tail >= 600 -> BikeBatch.Second
+            else -> BikeBatch.First
+        }
     }
 
     /**

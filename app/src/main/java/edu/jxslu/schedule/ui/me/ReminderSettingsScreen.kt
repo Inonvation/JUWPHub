@@ -154,7 +154,7 @@ fun ReminderSettingsScreen(
                 Spacer(Modifier.height(8.dp))
                 SettingSwitchRow(
                     title = "开启上课提醒",
-                    subtitle = "上课前提醒 + 上课时刻提醒，点击通知直达 App",
+                    subtitle = "上课前提醒 + 上课时刻提醒（考试条目会提示带三证），点击直达 App",
                     checked = enabled,
                     onCheckedChange = { value ->
                         viewModel.setEnabled(value)

@@ -86,4 +86,19 @@ class RemarkPreviewTest {
             ReminderNotifications.notificationLine(slots, course),
         )
     }
+
+    /** 考试条目（2026-12-11）：meta 与备注之间多一行三证提示。 */
+    @Test
+    fun `notification line adds exam kit reminder`() {
+        val slots = listOf(TimeSlot(1, "08:30", "09:10"))
+        val exam = Course(
+            id = 0, name = "高等数学", teacher = "", position = "南B302", day = 1,
+            startSection = 1, endSection = 1, weeks = (1..16).toSet(),
+            kind = CourseKind.Exam, remark = "带计算器",
+        )
+        assertEquals(
+            "${metaLine(slots, exam)}\n$EXAM_KIT_REMINDER\n带计算器",
+            ReminderNotifications.notificationLine(slots, exam),
+        )
+    }
 }

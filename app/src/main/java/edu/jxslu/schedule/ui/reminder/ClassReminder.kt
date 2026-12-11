@@ -33,9 +33,11 @@ import edu.jxslu.schedule.data.repo.PendingLaunch
 import edu.jxslu.schedule.data.repo.PendingNotification
 import edu.jxslu.schedule.domain.ReminderPlan
 import edu.jxslu.schedule.domain.Course
+import edu.jxslu.schedule.domain.CourseKind
 import edu.jxslu.schedule.domain.TimeSlot
 import edu.jxslu.schedule.domain.dueReminderPlan
 import edu.jxslu.schedule.domain.dueClassStartPlan
+import edu.jxslu.schedule.domain.examKitLine
 import edu.jxslu.schedule.domain.metaLine
 import edu.jxslu.schedule.domain.nextHomeworkReminder
 import edu.jxslu.schedule.domain.HomeworkReminderPlan
@@ -398,7 +400,7 @@ internal object ReminderNotifications {
                     notificationId = CLASS_START_NOTIFICATION_ID,
                     channelId = CHANNEL_ID,
                     category = NotificationCompat.CATEGORY_EVENT,
-                    title = "上课 · ${startDue.course.name}",
+                    title = reminderTitle(startDue.course),
                     text = notificationLine(slots, startDue.course),
                     eventAt = startDue.startAt.atZone(zone).toInstant().toEpochMilli(),
                     enqueuedAt = System.currentTimeMillis(),
@@ -414,7 +416,7 @@ internal object ReminderNotifications {
                 val posted = postClassNotification(
                     context,
                     id = CLASS_START_NOTIFICATION_ID,
-                    title = "上课 · ${startDue.course.name}",
+                    title = reminderTitle(startDue.course),
                     text = notificationLine(slots, startDue.course),
                     strongVibration = strongVibration,
                 )
@@ -607,17 +609,23 @@ internal object ReminderNotifications {
     }
 
     /**
-     * 上课类通知正文（2026-10-08）：`metaLine`（时刻 · @地点 · 教师）+ 备注
-     * （有备注才换行追加，无备注维持原样）；备注过 [remarkPreview] 截断，
-     * 通知 BigText 能放多行但用户手写的备注长短不受控，与卡片共用一个上限。
+     * 上课类通知正文：`metaLine`（时刻 · @地点 · 教师）+ 考试条目的三证句
+     * （2026-12-11，`examKitLine`）+ 备注（2026-10-08，有备注才换行追加）；
+     * 备注过 [remarkPreview] 截断，通知 BigText 能放多行但用户手写的备注长短不受控，
+     * 与卡片共用一个上限。空行一律不出现（`listOfNotNull` 收口）。
      * internal：RemarkPreviewTest 直调钉住「通知带备注」契约（private 测不到，
      * 同文件 ReminderNotifications 已有 internal 先例）。
      */
     internal fun notificationLine(slots: List<TimeSlot>, course: Course): String {
         val meta = metaLine(slots, course)
-        val remark = remarkPreview(course.remark) ?: return meta
-        return "$meta\n$remark"
+        // 考试条目多一行三证提示（2026-12-11）：上课时刻那条走 BigTextStyle，整句一定看得全
+        return listOfNotNull(meta, examKitLine(course), remarkPreview(course.remark))
+            .joinToString("\n")
     }
+
+    /** 通知标题「上课 · 课名」/「考试 · 课名」：考试条目与上课同链，标题得说清是哪件事。 */
+    private fun reminderTitle(course: Course): String =
+        "${if (course.kind == CourseKind.Exam) "考试" else "上课"} · ${course.name}"
 
     /**
      * 上课类通知的点击落点：主界面（今日页）。两条通知共用同一个 PendingIntent

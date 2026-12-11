@@ -41,9 +41,10 @@ internal object AmapMaps {
     /**
      * 初始化 SDK。
      *
-     * @return true = 已经具备创建地图的条件（用户同意过、initialize 已调）；
-     *   false = 用户没同意过，调用方必须走栅格。**返回 true 不代表 key 有效**——
-     *   那要等 `onMapLoaded`。
+     * @return true = 已经具备创建地图的条件（用户同意过、initialize 没抛异常）；
+     *   false = 用户没同意过、没配 key，或 initialize 抛了异常——调用方必须走栅格。
+     *   **返回 true 也不代表能建图**：so 加载失败要等 `MapView` 构造才暴露（见 `AmapMapView`），
+     *   key 无效要等 `onMapLoaded`。
      */
     fun prepare(context: Context): Boolean {
         if (!privacyAgreed) return false
@@ -58,9 +59,13 @@ internal object AmapMaps {
                 // 注意方法名里那个大写 I：SDK 自己的拼写，照着抄，别"修"
                 MapsInitializer.setContourLIneEnable(false)
             }.onFailure { Log.w(TAG, "地形 / 等高线开关设置失败", it) }
-            runCatching { MapsInitializer.initialize(context.applicationContext) }
+            // initialize 声明 throws RemoteException，真抛了就不算「具备建图条件」：
+            // 旧写法吞掉异常仍然返回 true，调用方照旧渲染高德视图、然后在更晚的地方崩。
+            val ok = runCatching { MapsInitializer.initialize(context.applicationContext) }
                 .onFailure { Log.w(TAG, "initialize 抛异常，本次回退 osmdroid 栅格", it) }
-            initialized = true
+                .isSuccess
+            initialized = ok
+            if (!ok) return false
         }
         return true
     }

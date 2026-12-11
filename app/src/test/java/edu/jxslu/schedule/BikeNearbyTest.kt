@@ -1,5 +1,6 @@
 package edu.jxslu.schedule
 
+import edu.jxslu.schedule.domain.BikeBatch
 import edu.jxslu.schedule.domain.BikeCluster
 import edu.jxslu.schedule.domain.BikeNearby
 import edu.jxslu.schedule.domain.BikeStatus
@@ -496,6 +497,39 @@ class BikeNearbyTest {
             BikeNearby.sampleRadiusMeters(70.0, byBike = true),
             1e-9,
         )
+    }
+
+    @Test
+    fun `车号批次按投放批次划分`() {
+        // 2026-12-11 用户口径：第三批 2 开头、第二批 1000006xx 起、其余第一批。
+        // 这两批车型不同，列表要在车号行左上角标出来（批次筛选也按它）。
+        assertEquals(BikeBatch.Third, BikeNearby.batchOf("200000001"))
+        assertEquals(BikeBatch.Third, BikeNearby.batchOf("200000999"))
+
+        // 边界：600 起算第二批，599 仍是第一批
+        assertEquals(BikeBatch.Second, BikeNearby.batchOf("100000600"))
+        assertEquals(BikeBatch.Second, BikeNearby.batchOf("100000652"))
+        assertEquals(BikeBatch.First, BikeNearby.batchOf("100000599"))
+        assertEquals(BikeBatch.First, BikeNearby.batchOf("100000001"))
+
+        // 异常车号兜底第一批：不能崩，也不能被误标成新批次
+        assertEquals(BikeBatch.First, BikeNearby.batchOf(""))
+        assertEquals(BikeBatch.First, BikeNearby.batchOf("abc"))
+        assertEquals(BikeBatch.First, BikeNearby.batchOf("10000065"))
+
+        // 解析出来的车自带批次（默认参数，构造点不用逐处传）
+        val bike = NearbyBike(
+            carNum = "100000652",
+            lat = 28.688,
+            lng = 116.028,
+            batteryPercent = 80.0,
+            status = BikeStatus.Available,
+            model = "电单车",
+            siteName = "",
+            campusName = "",
+            distanceMeters = 10,
+        )
+        assertEquals(BikeBatch.Second, bike.batch)
     }
 
     @Test

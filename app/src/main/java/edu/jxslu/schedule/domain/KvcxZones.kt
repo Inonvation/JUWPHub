@@ -54,6 +54,22 @@ data class KvcxZones(
     fun campusOnly(inFence: (lat: Double, lng: Double) -> Boolean): KvcxZones =
         copy(parkSpots = parkSpots.filter { inFence(it.lat, it.lng) })
 
+    /**
+     * 把另一页 / 另一批图层并进来（2026-12-12，整库拉取用）。
+     *
+     * 按**点位 id** 去重（没有 id 的老数据按坐标），禁停区按首个顶点去重。
+     * 先到的那份优先：同一页里重复的点位保留第一条。
+     */
+    fun merge(other: KvcxZones): KvcxZones {
+        val spots = LinkedHashMap<String, KvcxParkSpot>()
+        (parkSpots + other.parkSpots).forEach { spot -> spots.putIfAbsent(spot.key, spot) }
+        val nogo = LinkedHashMap<String, List<GcjPoint>>()
+        (nogoZones + other.nogoZones).forEach { outline ->
+            nogo.putIfAbsent(outline.firstOrNull()?.let { "${it.lat},${it.lng}" }.orEmpty(), outline)
+        }
+        return KvcxZones(parkSpots = spots.values.toList(), nogoZones = nogo.values.toList())
+    }
+
     companion object {
         val EMPTY = KvcxZones(emptyList(), emptyList())
 
@@ -76,6 +92,7 @@ data class KvcxZones(
                     lng = lng,
                     outline = obj.outline(),
                     name = obj.stringAt("name"),
+                    id = obj.intAt("id"),
                 )
             }
             val nogo = result.arr("nogoZoneList").mapNotNull { item ->
@@ -113,9 +130,23 @@ data class KvcxParkSpot(
     val lng: Double,
     val outline: List<GcjPoint>,
     val name: String = "",
+    /**
+     * 运营方点位 id（2026-12-12）：整库拉取 / 分页合并时按它去重，[UNKNOWN_ID] = 接口没给。
+     *
+     * 有默认值是为了兼容老缓存文件（那时没存 id）：按坐标去重的那条路仍在（[key]）。
+     */
+    val id: Int = UNKNOWN_ID,
 ) {
     /** 列表里的标题：没有名字时退回通用说法，不留空行。 */
     val displayName: String get() = name.ifBlank { "还车点" }
+
+    /** 去重键：有点位 id 用它，否则用坐标（坐标是双精度，字符串形式稳定）。 */
+    internal val key: String
+        get() = if (id > 0) "id:$id" else "$lat,$lng"
+
+    companion object {
+        const val UNKNOWN_ID = 0
+    }
 }
 
 /**
@@ -140,6 +171,10 @@ private fun JsonObject.doubleAt(key: String): Double? =
 /** 字符串字段（缺字段 / null 都回空串，调用方用 displayName 兜底）。 */
 private fun JsonObject.stringAt(key: String): String =
     (this[key] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+
+/** 整数字段（可能给成字符串或小数）；缺字段回 0。 */
+private fun JsonObject.intAt(key: String): Int =
+    (this[key] as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull()?.toInt() ?: 0
 
 /** 多边形顶点：`scopeArray: [{lat, lng}, …]`；缺字段 / 坏点直接丢那一项。 */
 private fun JsonObject.outline(): List<GcjPoint> =

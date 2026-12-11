@@ -70,8 +70,13 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -91,7 +96,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.sp
 import edu.jxslu.schedule.Graph
+import edu.jxslu.schedule.domain.BikeBatch
 import edu.jxslu.schedule.domain.BikeCluster
 import edu.jxslu.schedule.domain.BikeNearby
 import edu.jxslu.schedule.domain.EbikeAutoReturn
@@ -1347,6 +1354,17 @@ private fun RideSettledUpper(summary: KvcxReturnSummary) {
  * 四态就地展示：还没查过（加载）/ 空（附「回到校区」出口）/ 失败（**保留上一次的列表**）/
  * 有数据。失败时不清空列表：拿用户刚看到的那批车配一条提示，比清成空白有用。
  */
+/**
+ * 空态的主按钮该指向哪（2026-12-12）：被筛选吃掉的指向「打开筛选」，其余指向「回到校区」。
+ *
+ * 空态文案说"关掉只看本校就能看到"时，出口必须是那个开关所在的弹层——指向「回到校区」
+ * 等于把用户送到另一个方向。
+ */
+private fun BikeEmptyReason.fixableByFilter(): Boolean =
+    this == BikeEmptyReason.Campus ||
+        this == BikeEmptyReason.Available ||
+        this == BikeEmptyReason.Batch
+
 @Composable
 internal fun RideBikePanel(
     state: BikeMapUiState,
@@ -1397,6 +1415,15 @@ internal fun RideBikePanel(
         // `animateScrollToItem` 自己会分趟逼近移动中的目标（旧版手写偏移才需要
         // `awaitSettledOffset` 那套保护）：这里直接按行号滚，不留 300ms 的等待
         bikeListState.animateScrollToItem(index)
+    }
+    // 「按车号找车」（扫车身码 / 车辆卡定位）在按车辆模式没有停车点卡，`focusKey` 是 null；
+    // 列表按这个车号滚过去（2026-12-11）。与上一条互不覆盖：点地图图标走 selectedCarNum，
+    // 按车号找车走 focusCarNum——两条各自表达"用户要看这一辆"的不同入口。
+    LaunchedEffect(state.focusCarNum, state.focusNonce, state.byBike) {
+        if (!state.byBike) return@LaunchedEffect
+        val carNum = state.focusCarNum ?: return@LaunchedEffect
+        val index = state.bikes.indexOfFirst { it.carNum == carNum }
+        if (index >= 0) bikeListState.animateScrollToItem(index)
     }
     LaunchedEffect(state.focusNonce) {
         val key = state.focusKey
@@ -1626,19 +1653,33 @@ internal fun RideBikePanel(
                                 // `failQuery` 不会清它，上面那条提示行会挂着）——别写「里是上一次的结果」
                                 "查询没成功；点右上角刷新重试，或把地图拖到别处看看。"
                             } else {
-                                when {
-                                    state.onlyOurCampus && state.onlyAvailable ->
-                                        "这一带没有可用的本校车，可关掉「只看本校」或「只看可用」看看全部"
-                                    state.onlyOurCampus -> "这一带没有本校的车，关掉「只看本校」看看全部"
-                                    state.onlyAvailable -> "这一带没有可用的车，关掉「只看可用」看看全部"
-                                    // 缩小视图只查中心一页（2026-11-18）：没开车筛选时先解释范围
-                                    state.zoomedOut ->
-                                        "视图缩得较小时只刷新中心附近的车辆；放大地图再看看，或拖到别处试试"
-                                    // 放大档的展示范围被视口裁到屏幕内（2026-12-11）：空不是
-                                    // "这一带没车"，是"只显示眼前这一片"——先说清，别让人以为查挂了
-                                    state.viewportCapped ->
-                                        "当前只显示视野附近的车辆；缩小地图看看这一带别处，" +
-                                            "或把地图拖过去"
+                                // 文案按**实际被哪一道筛掉**说（2026-12-12，见 BikeEmptyReason）：
+                                // 旧版按两个开关的当前值猜，"附近没有车"可能其实是接口没回、
+                                // 也可能是 20 辆全被围栏筛掉，用户照着提示关开关也修不好
+                                when (state.emptyReason) {
+                                    BikeEmptyReason.Batch ->
+                                        if (state.batchFilter.isEmpty()) {
+                                            "三批车型都被筛掉了；在筛选里至少打开一批"
+                                        } else {
+                                            "这一带取到 ${state.fetchedCount} 辆车，" +
+                                                "都被车型批次筛掉了；在筛选里打开对应批次"
+                                        }
+                                    BikeEmptyReason.Campus ->
+                                        "这一带取到 ${state.fetchedCount} 辆车，都不在本校校区内；" +
+                                            "关掉「只看本校」就能看到"
+                                    BikeEmptyReason.Available ->
+                                        "这一带取到 ${state.fetchedCount} 辆车，当前都不可用" +
+                                            "（在骑 / 维修 / 离线）；关掉「只看可用」就能看到"
+                                    // 展示范围被视口裁到屏幕内（2026-12-11）：空不是"这一带没车"，
+                                    // 是"只显示眼前这一片"——先说清，别让人以为查挂了
+                                    BikeEmptyReason.Distance ->
+                                        if (state.viewportCapped) {
+                                            "当前只显示视野附近的车辆；缩小地图看看这一带别处，" +
+                                                "或把地图拖过去"
+                                        } else {
+                                            "视图缩得较小时只刷新中心附近的车辆；放大地图再看看，" +
+                                                "或拖到别处试试"
+                                        }
                                     // 还车点图层按校区出（2026-11-18）：人离校区太远、这一带又没有车时，
                                     // 拿不到任何校区当上下文，红框整片画不出来——说清楚，别让人以为坏了
                                     else ->
@@ -1646,8 +1687,16 @@ internal fun RideBikePanel(
                                             "还车点范围是按校区提供的，离校区太远时画不出来"
                                 }
                             },
-                            actionLabel = "回到校区",
-                            onAction = onResetToCampus,
+                            actionLabel = if (state.emptyReason.fixableByFilter()) {
+                                "打开筛选"
+                            } else {
+                                "回到校区"
+                            },
+                            onAction = if (state.emptyReason.fixableByFilter()) {
+                                onOpenFilter
+                            } else {
+                                onResetToCampus
+                            },
                         )
                     }
 
@@ -1678,6 +1727,7 @@ internal fun RideBikePanel(
                                         onClick = { onPick(bike.carNum) },
                                         onUnlock = onUnlock,
                                         onGenerate = onGenerateForCar,
+                                        highlightBatch = state.highlightBatch,
                                     )
                                 }
                             }
@@ -1705,6 +1755,7 @@ internal fun RideBikePanel(
                                         onPick = onPick,
                                         onUnlock = onUnlock,
                                         onGenerateForCar = onGenerateForCar,
+                                        highlightBatch = state.highlightBatch,
                                         // 展开后多出来的高度（预测收起位移用，见 focus 那个 effect）
                                         onExpandedHeight = { px -> expandedExtraPx[cluster.key] = px },
                                         modifier = Modifier.onGloballyPositioned { coords ->
@@ -1896,17 +1947,20 @@ private fun RideFilterButton(filtered: Boolean, onClick: () -> Unit) {
 }
 
 /**
- * 筛选弹层：两枚开关收进一个入口，面板头行只留摘要 + 按车号 + 筛选 + 刷新。
+ * 筛选弹层：两枚长期开关 + 三批车型的临时筛选，收进一个入口，面板头行只留摘要 + 按车号 + 筛选 + 刷新。
  *
  * 数据已在手上，改动只重算簇与图层、不重查接口（DESIGN §3.9）。
+ * **车型筛选不落盘**（2026-12-11）：它是"这一次想看哪批"的临时选择，与另外两个长期偏好不同。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun RideFilterSheet(
     onlyOurCampus: Boolean,
     onlyAvailable: Boolean,
+    batchFilter: Set<BikeBatch>,
     onToggleOnlyOurCampus: () -> Unit,
     onToggleOnlyAvailable: () -> Unit,
+    onToggleBatch: (BikeBatch) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -1938,8 +1992,29 @@ internal fun RideFilterSheet(
                 checked = onlyAvailable,
                 onCheckedChange = { onToggleOnlyAvailable() },
             )
+            // 车型批次（2026-12-11 用户口径）：三批各自开 / 关，默认全开。
+            // 三批全关时列表为空、空态会提示至少打开一批——**别把空集合当"全部"**。
             Text(
-                text = "两个开关都会记住；改动只重算列表与图层，不重新请求接口。",
+                text = "车型批次",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                modifier = Modifier.padding(top = 6.dp),
+            )
+            BikeBatch.entries.forEach { batch ->
+                SettingSwitchRow(
+                    title = batch.label,
+                    subtitle = when (batch) {
+                        BikeBatch.First -> "车号 1 开头、后三位小于 600"
+                        BikeBatch.Second -> "车号 1000006xx 起（第二批投放）"
+                        BikeBatch.Third -> "车号 2 开头（第三批投放）"
+                    },
+                    checked = batch in batchFilter,
+                    onCheckedChange = { onToggleBatch(batch) },
+                )
+            }
+            Text(
+                text = "只看本校 / 只看可用会记住；车型筛选只对这一次生效。" +
+                    "所有改动只重算列表与图层，不重新请求接口。",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
             )
@@ -1958,6 +2033,8 @@ private fun RideClusterCard(
     onPick: (String) -> Unit,
     onUnlock: (String) -> Unit,
     onGenerateForCar: (String) -> Unit,
+    /** 「按车号标注新车型」开关（2026-12-11），见 [RideBikeRow]。 */
+    highlightBatch: Boolean = false,
     /** 展开后那段内容的高度（px）：面板拿它预测「上一张卡收起会把目标卡顶上去多少」。 */
     onExpandedHeight: (Int) -> Unit = {},
     modifier: Modifier = Modifier,
@@ -2057,6 +2134,7 @@ private fun RideClusterCard(
                             onClick = { onPick(bike.carNum) },
                             onUnlock = { onUnlock(bike.carNum) },
                             onGenerate = { onGenerateForCar(bike.carNum) },
+                            highlightBatch = highlightBatch,
                         )
                     }
                 }
@@ -2064,6 +2142,12 @@ private fun RideClusterCard(
         }
     }
 }
+
+/** 批次三角的直角边（dp）：要放下一个「二 / 三」字，车号行的缩进宽度必须 ≥ 它。 */
+private val BATCH_TRIANGLE_DP = 24f
+
+/** 三角上那个字的字号（sp）。 */
+private const val BATCH_LABEL_SP = 10f
 
 /**
  * 车辆行：**整行点击 = 选中这辆车**（动作条换成车辆卡），行尾直接给生成乘车码 / 开锁。
@@ -2086,6 +2170,11 @@ private fun RideBikeRow(
     onUnlock: () -> Unit,
     onGenerate: () -> Unit,
     /**
+     * 「按车号标注新车型」（2026-12-11）：第二批 / 第三批的车号行左上角画一个三角。
+     * 关掉设置开关时传 false，整层不画。
+     */
+    highlightBatch: Boolean = false,
+    /**
      * 左内边距：在停车点卡里缩进到停车点名那一列（14 + 图标 18 + 间距 10，2026-09-30）；
      * 「按车辆」模式的平铺列表没有上一层标题，给 14 即可（2026-10-29）。
      */
@@ -2093,9 +2182,68 @@ private fun RideBikeRow(
 ) {
     val scheme = MaterialTheme.colorScheme
     val haptics = rememberAppHaptics()
+    // 批次三角（2026-12-11 用户口径）：第二批 / 第三批各一个颜色 + 一个字，深浅模式都读主题色
+    // 与对应的 on 色（保证对比）。第一批不画。
+    val batchTint = if (highlightBatch) {
+        when (bike.batch) {
+            BikeBatch.First -> null
+            BikeBatch.Second -> scheme.primary
+            BikeBatch.Third -> scheme.tertiary
+        }
+    } else {
+        null
+    }
+    val batchOnTint = when (bike.batch) {
+        BikeBatch.Second -> scheme.onPrimary
+        BikeBatch.Third -> scheme.onTertiary
+        BikeBatch.First -> scheme.onSurface
+    }
+    val batchLabel = if (highlightBatch) {
+        when (bike.batch) {
+            BikeBatch.First -> null
+            BikeBatch.Second -> "二"
+            BikeBatch.Third -> "三"
+        }
+    } else {
+        null
+    }
+    // 每行复用同一个 Path / Paint：滚动时每帧都会走 drawWithContent，别每帧 new
+    val triangle = remember { Path() }
+    val labelPaint = remember {
+        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            textAlign = android.graphics.Paint.Align.CENTER
+        }
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .drawWithContent {
+                drawContent()
+                // 左上角直角三角形（2026-12-11 用户口径）：**只占缩进区**，不压车号、不改行高。
+                // 直角边固定 24dp（要放下一个「二 / 三」字）；缩进宽度必须 ≥ 它，
+                // 按车辆模式的 26dp 就是为这个留的。
+                if (batchTint != null && batchLabel != null) {
+                    val size = BATCH_TRIANGLE_DP.dp.toPx()
+                    triangle.reset()
+                    triangle.moveTo(0f, 0f)
+                    triangle.lineTo(size, 0f)
+                    triangle.lineTo(0f, size)
+                    triangle.close()
+                    drawPath(path = triangle, color = batchTint)
+                    drawIntoCanvas { canvas ->
+                        labelPaint.color = batchOnTint.toArgb()
+                        labelPaint.textSize = BATCH_LABEL_SP.sp.toPx()
+                        // 三角的重心附近：直角边 24dp 时 (7.2dp, 10.6dp) 左右，字落在斜边内侧
+                        canvas.nativeCanvas.drawText(
+                            batchLabel,
+                            size * 0.30f,
+                            size * 0.44f,
+                            labelPaint,
+                        )
+                    }
+                }
+            }
             .clickable(onClickLabel = "选中车 ${bike.carNum}") {
                 haptics.tap()
                 onClick()
@@ -2158,6 +2306,8 @@ private fun RideBikeCard(
     onClick: () -> Unit,
     onUnlock: (String) -> Unit,
     onGenerate: (String) -> Unit,
+    /** 「按车号标注新车型」开关（2026-12-11），见 [RideBikeRow]。 */
+    highlightBatch: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     AppCard(
@@ -2172,7 +2322,9 @@ private fun RideBikeCard(
             onClick = onClick,
             onUnlock = { onUnlock(bike.carNum) },
             onGenerate = { onGenerate(bike.carNum) },
-            startPadding = 14.dp,
+            highlightBatch = highlightBatch,
+            // 26dp：给左上角那个 24dp 的批次三角留位（2026-12-11），车号不再从 14dp 起
+            startPadding = 26.dp,
         )
     }
 }

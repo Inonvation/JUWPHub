@@ -136,9 +136,14 @@
   楼栋与 POI 也全。天地图相关代码（`TiandituVec` / `TiandituCva` / `MapDatum` /
   `Gcj02.toWgs84` / `BuildConfig.TIANDITU_KEY` / `ebikeHdMap` 偏好）**已整体删除**。
 - **回退判据**：`MapsInitializer.initialize` **返回 void**（拆包确认），key 校验在服务端异步
-  做，所以「初始化成功」不等于「key 有效」。唯一可靠信号是 `AMap.OnMapLoadedListener`：
-  `AmapMapView` 起一个 **10 秒**计时，到点还没等到就整层切 osmdroid 栅格，并在地图角上
-  显示「高德地图不可用，已用基础底图」。回退是**进程内**的，下次冷启动重试。
+  做，所以「初始化成功」不等于「key 有效」。两条判据：
+  ① 可靠信号是 `AMap.OnMapLoadedListener`——`AmapMapView` 起一个 **5 秒**计时，到点还没等到
+  就整层切 osmdroid 栅格；
+  ② `MapView` 构造 / `onCreate` 抛异常（2026-12-12）：SDK 在 `AeUtil.loadLib` 里自己 catch
+  `UnsatisfiedLinkError`、只返回 false，所以 so 加载失败不会从 `initialize` 暴露，崩点在建视图
+  这一步——16 KB 页设备上 `libAMapSDK_MAP` 是 4 KB 对齐，走的就是这条。构造期异常由
+  `AmapMapView` 兜住、直接报 `onSdkUnavailable`，不再崩。
+  两条都落到地图角上的「高德地图不可用，已用基础底图」。回退是**进程内**的，下次冷启动重试。
 - **隐私合规**：8.1.0 起必须先 `updatePrivacyShow` / `updatePrivacyAgree` 才能碰 SDK。
   本应用没有独立的隐私弹层，这件事由**首启「用户须知」**承担——那份正文里已写明地图来自
   高德；`amapChoice` 默认 `agreed`，设置页留开关（关掉 = 走栅格，也是失效后的手动重试入口）。

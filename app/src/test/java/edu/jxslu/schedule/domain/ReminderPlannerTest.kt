@@ -158,6 +158,14 @@ class ReminderPlannerTest {
         assertEquals(30, ReminderDefaults.coerceLead(45))
     }
 
+    @Test
+    fun defaultLead_isTwenty() {
+        // 2026-12-11 用户口径：默认提前量 20 分钟；考试条目共用这条链，
+        // 「考前 20 分钟提醒带三证」靠的就是这个默认值 + examKitLine 的文案
+        assertEquals(20, ReminderDefaults.DEFAULT_LEAD_MINUTES)
+        assertEquals(20, ReminderDefaults.coerceLead(ReminderDefaults.DEFAULT_LEAD_MINUTES))
+    }
+
     // ---- 日期覆盖（调休 / 停课，§4.40）进提醒口径（2026-10-07 实报修复）----
     // 纯函数层一直收 overrides 参数，但核对层曾漏传——「AI 调完课今天没课了」
     // 仍按裸课表在原时间点发提醒。以下用例把「覆盖参与提醒计算」钉在纯函数层。

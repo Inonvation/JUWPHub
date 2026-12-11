@@ -2,7 +2,6 @@ package edu.jxslu.schedule.ui.ebike
 
 import android.content.Context
 import android.graphics.Canvas
-import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.ViewConfiguration
 import android.util.Log
@@ -275,6 +274,12 @@ internal fun OsmMapView(
      */
     onCenterSettled: (Double, Double, Double) -> Unit,
     /**
+     * 地图中心**每一次滚动 / 缩放事件**的回报（2026-12-12）：只更新"下一次查询该查哪儿"，
+     * 不安排查询。理由与 [AmapMapView] 同名参数一致——停手信号可能一次都不来，
+     * 中心点必须永远跟手，否则下一次「刷新」/ 定位会查上一片。
+     */
+    onCenterMoved: (Double, Double, Double) -> Unit = { _, _, _ -> },
+    /**
      * 视口半对角线（米）：布局完成时一次、之后每次滚动 / 缩放事件一次（**先于静默区判断**）。
      * 用于按视口缩放采样半径（`BikeNearby.sampleRadiusMeters`）与跟随的回中距离
      * （`BikeNearby.followRecenterMeters`）。拿不到包围盒时回 0，调用方忽略。
@@ -313,6 +318,7 @@ internal fun OsmMapView(
     val userDot by userDotFlow.collectAsStateWithLifecycle()
     // 回调每次重组刷新：地图监听器只建一次，闭包捕获旧 lambda 会读到过期状态
     val settleCallback by rememberUpdatedState(onCenterSettled)
+    val moveCallback by rememberUpdatedState(onCenterMoved)
     val viewportCallback by rememberUpdatedState(onViewportMeasured)
     // 可见区底边距：`remember { MapView(...) }` 里的监听器只建一次，靠委托每次读最新值
     val bottomInset by rememberUpdatedState(bottomInsetPx)
@@ -337,6 +343,8 @@ internal fun OsmMapView(
                 suppressor.clear()
                 panCallback()
             },
+            // 双指缩放：同样清静默区，但不退出跟随（2026-12-11）
+            onPinch = { suppressor.clear() },
         )
     }
     val settleScope = rememberCoroutineScope()
@@ -378,6 +386,9 @@ internal fun OsmMapView(
                 object : MapListener {
                     override fun onScroll(event: ScrollEvent?): Boolean {
                         val center = mapCenter ?: return false
+                        // 中心点先喂给"下一次查哪儿"（2026-12-12）：与"要不要查"无关，
+                        // 停手信号丢了也不能让查询中心停在上一片
+                        moveCallback(center.latitude, center.longitude, zoomLevelDouble)
                         // 视口尺寸先回报（2026-11-21）：几何量，与"这次回调吃不吃"无关。
                         // 拖动不改变视口，值也基本不变，贵不了一分——省得再判断一次
                         val halfDiagonal = viewportHalfDiagonalMeters(this@apply, bottomInset())
@@ -394,6 +405,7 @@ internal fun OsmMapView(
 
                     override fun onZoom(event: ZoomEvent?): Boolean {
                         val center = mapCenter ?: return false
+                        moveCallback(center.latitude, center.longitude, zoomLevelDouble)
                         val halfDiagonal = viewportHalfDiagonalMeters(this@apply, bottomInset())
                         viewportCallback(halfDiagonal)
                         if (suppressor.shouldSwallow(center.latitude, center.longitude)) {
@@ -511,9 +523,6 @@ internal fun OsmMapView(
         val maxZoom = AMAP_MAX_ZOOM.toDouble()
         val zoom = request.zoom?.coerceAtMost(maxZoom)
         suppressor.aim(targetPoint.lat, targetPoint.lng)
-        // osmdroid 的 animateTo 是**非阻塞**的：启动动画就返回，帧要等后面几帧才跑。
-        // 所以静默只能按时间窗开，不能"等动画结束再关"——那样第一帧就已经漏出去了
-        suppressor.quietFor(if (request.animated) MOVE_QUIET_MS else RESTORE_QUIET_MS)
         when {
             // 恢复上次视野：直接落位，不该从校园中心慢慢滑过去
             !request.animated -> {
@@ -522,9 +531,8 @@ internal fun OsmMapView(
             }
             // 定位 / 点分组联动：保持用户当前缩放，别把他调好的视野拉回默认级别
             zoom == null -> mapView.controller.animateTo(target)
-            // 例外：400ms 是 osmdroid 相机动画自己的时长，不套 Compose 的 Motion 四档——
-            // 它跑在 View 层的动画线程上，且与下面的 MOVE_QUIET_MS 静默窗口绑定（静默窗口按
-            // "盖住动画本身 + 收尾几帧"算出来的）；改这里必须同步改 MOVE_QUIET_MS
+            // 400ms 是 osmdroid 相机动画自己的时长，不套 Compose 的 Motion 四档——
+            // 它跑在 View 层的动画线程上
             else -> mapView.controller.animateTo(target, zoom, 400L)
         }
         // 瞄准点**不清**：移动结束不等于事件结束，osmdroid 之后还会补一次滚动回调，
@@ -533,12 +541,6 @@ internal fun OsmMapView(
     }
 }
 
-/** 程序性移动的静默窗口：盖住动画本身（400 毫秒）与收尾的几帧。 */
-private const val MOVE_QUIET_MS = 1_200L
-
-/** 恢复视野没有动画，只要盖住 setCenter 之后补发的那一帧。 */
-private const val RESTORE_QUIET_MS = 300L
-
 /**
  * 程序性移动的「静默区」。
  *
@@ -546,28 +548,41 @@ private const val RESTORE_QUIET_MS = 300L
  * 回调又会走 ViewModel 的重查判定。点分组那条尤其不能重查：那批车已经取回来了，
  * 再问一次接口只会让用户刚展开的列表当场换一批内容。
  *
- * 两条规则：
- * 1. **时间窗**（[quietFor]）——窗口内一律吃掉。中间帧可能离瞄准点几百米，只看半径兜不住；
- * 2. **瞄准点 30 米半径**——窗口过后还剩一个收尾回调，它与 ViewModel 的重查阈值同半径，
- *    也就是说被它吃掉的回调本来也触发不了重查，行为没有旁路。用户一旦拖出 30 米，
- *    瞄准点立刻作废，之后的回调照常上报。
+ * **只有一条规则：瞄准点 30 米半径**。程序性移动的收尾回调一定落在瞄准点上，
+ * 它与 ViewModel 的重查阈值同半径——被吃掉的回调本来也触发不了重查，行为没有旁路。
+ * 用户一旦拖出 30 米，瞄准点立刻作废，之后的回调照常上报。
  *
- * 用时间而不是标志位：animateTo 不阻塞，协程里"动画之后"仍在第一帧之前，标志位来不及摆；
- * 时间窗还天然不会挂住，不存在"忘了清标志导致再也查不了"的故障模式。
+ * **时间窗已删（2026-12-12）**：旧版还有一个「程序性移动后 1.2 秒内一律吃掉」的时间窗，
+ * 理由是"中间帧可能离瞄准点几百米"。但 `onCameraChangeFinish` 只在相机真停住时回调一次、
+ * 落点就是瞄准点，中间帧走的是 `onCameraChange`（本来就不触发查询）——时间窗挡的是它自己
+ * 想象出来的问题，代价却是**用户在 1.2 秒内拖完 / 捏完，收尾回调被无声吃掉，这一片再也不查**
+ * （用户 2026-12-11 报的「视角停到某块区域老是刷新不出来、放大缩小都没有」，日志里连
+ * 「停手」都不打）。用户动手就是最高优先级，别用时间窗跟它抢。
  */
 internal class CameraSuppressor {
-    private var quietUntil = 0L
     private var lat: Double? = null
     private var lng: Double? = null
+
+    /**
+     * 程序性动画**正在逐帧推进**（高德那条路自己按帧 `moveCamera`，每一帧都可能补一次
+     * `onCameraChangeFinish`）。这段时间里的回调一律是程序性的，与瞄准点无关。
+     *
+     * 用标志位而不是时间窗：动画是 `suspend` 循环，`beginMove` / `endMove` 卡在它的两头，
+     * 边界精确到帧；时间窗要么盖不住（动画比窗长）、要么盖过头（把用户的手势一起吞了）。
+     */
+    private var moving = false
+
+    fun beginMove() {
+        moving = true
+    }
+
+    fun endMove() {
+        moving = false
+    }
 
     fun aim(lat: Double, lng: Double) {
         this.lat = lat
         this.lng = lng
-    }
-
-    /** 接下来这段时间内的中心回调一律吃掉。 */
-    fun quietFor(millis: Long) {
-        quietUntil = SystemClock.uptimeMillis() + millis
     }
 
     fun release() {
@@ -577,7 +592,7 @@ internal class CameraSuppressor {
 
     /** true = 这次回调要吃掉。 */
     fun shouldSwallow(lat: Double, lng: Double): Boolean {
-        if (SystemClock.uptimeMillis() < quietUntil) return true
+        if (moving) return true
         val aimLat = this.lat ?: return false
         val aimLng = this.lng ?: return false
         if (BikeNearby.distanceMeters(aimLat, aimLng, lat, lng) < SUPPRESS_RADIUS_METERS) {
@@ -588,14 +603,14 @@ internal class CameraSuppressor {
     }
 
     /**
-     * 用户接管地图：静默区立刻作废（2026-11-19）。
+     * 用户接管地图：瞄准点立刻作废（2026-11-19）。
      *
-     * 程序性移动（跟随 / 定位 / 回到校区）都会开一个 [quietFor] 时间窗，用户在这 1.2 秒里
-     * 拖动并松手时，收尾的 `onCameraChangeFinish` 会被时间窗吃掉——不重查、也不算用户
-     * 意图，屏幕上留着上一片的车。用户动手就是最高优先级：清掉窗口与瞄准点。
+     * 程序性移动（跟随 / 定位 / 回到校区）都会留一个瞄准点，用户紧接着拖到同一片并松手时，
+     * 收尾回调会被当成程序性移动的收尾吃掉——不重查，屏幕上留着上一片的车。
+     * 用户动手就是最高优先级：清掉瞄准点。
      */
     fun clear() {
-        quietUntil = 0L
+        moving = false
         release()
     }
 
@@ -721,6 +736,8 @@ private class SettleWatcher(
 private class TouchTracker(
     private val touchSlop: Float,
     private val onPan: () -> Unit,
+    /** 双指按下（缩放开始）：清静默区，但**不**退出跟随（同高德版，2026-12-11）。 */
+    private val onPinch: () -> Unit = {},
 ) : Overlay() {
 
     var down = false
@@ -740,8 +757,10 @@ private class TouchTracker(
             }
 
             MotionEvent.ACTION_POINTER_DOWN -> {
-                // 双指缩放 / 双指拖动不退出跟随（也不是单指拖动）
+                // 双指缩放 / 双指拖动不退出跟随（也不是单指拖动），但要清静默区：
+                // 程序性移动开的 1.2 秒窗会把缩放后的 onZoom 一起吞掉（2026-12-11）
                 panned = true
+                onPinch()
             }
 
             MotionEvent.ACTION_MOVE -> {

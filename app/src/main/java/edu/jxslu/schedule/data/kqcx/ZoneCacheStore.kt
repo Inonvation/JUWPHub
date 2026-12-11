@@ -12,10 +12,10 @@ import kotlinx.serialization.builtins.ListSerializer
 import java.io.File
 
 /**
- * 还车点 / 禁停区图层的落盘缓存（DESIGN §3.9，2026-09-28；策略在 [ZoneCache]）。
+ * 还车点 / 禁停区图层的落盘缓存（DESIGN §3.9，2026-09-28；**2026-12-12 改成整校区库**）。
  *
- * `filesDir` 下一份 JSON，存「以某点为中心查到的那批图层」（最多 [ZoneCache.MAX_ENTRIES] 条）。
- * 冷启动进地图、或拖回缓存覆盖的片区时先用它把图层顶起来，命中新鲜缓存连请求都不发
+ * `filesDir` 下一份 JSON，存「每个校区的整库」（最多 [ZoneCache.MAX_SITES] 个校区）。
+ * 冷启动进地图、或拖到任何地方都先用它把图层顶起来，命中新鲜的整库连请求都不发
  * （判定全在 domain 层，本类只负责读写）。
  *
  * 读写都在 IO 线程（[JsonFileStore] 自己调度）；读写都不抛——缓存坏了等于没有缓存，不影响主链路。
@@ -38,7 +38,12 @@ class ZoneCacheStore(private val file: File) {
     private val store = JsonFileStore(file, ListSerializer(EntryRow.serializer()))
 
     /** 全部缓存条目（读不到/坏了回空表，调用方当"没有缓存"处理）。 */
-    suspend fun load(): List<ZoneCacheEntry> = store.read().orEmpty().map(::toDomain)
+    suspend fun load(): List<ZoneCacheEntry> =
+        store.read().orEmpty()
+            // 校区为空 = 2026-12-12 之前按查询中心存的旧条目：口径不同（那 15 个点不是整库），
+            // 留着会让"进页先画"画出残缺的一批，直接丢
+            .filter { it.campus.isNotBlank() }
+            .map(::toDomain)
 
     /** 覆盖写整份缓存（条数由 [ZoneCache.put] 控制在小表，整写比增量稳）。 */
     suspend fun save(entries: List<ZoneCacheEntry>) {
@@ -54,6 +59,7 @@ class ZoneCacheStore(private val file: File) {
     // ---------- 序列化影子（本体不是 @Serializable，字段一一对应；与本地快照类缓存同手法） ----------
 
     private fun toDomain(row: EntryRow): ZoneCacheEntry = ZoneCacheEntry(
+        campusName = row.campus,
         lat = row.lat,
         lng = row.lng,
         fetchedAt = row.fetchedAt,
@@ -64,6 +70,7 @@ class ZoneCacheStore(private val file: File) {
                     lng = spot.lng,
                     outline = spot.outline.map { GcjPoint(it.lat, it.lng) },
                     name = spot.name,
+                    id = spot.id,
                 )
             },
             nogoZones = row.nogo.map { outline -> outline.map { GcjPoint(it.lat, it.lng) } },
@@ -74,6 +81,7 @@ class ZoneCacheStore(private val file: File) {
     )
 
     private fun toRow(entry: ZoneCacheEntry): EntryRow = EntryRow(
+        campus = entry.campusName,
         lat = entry.lat,
         lng = entry.lng,
         fetchedAt = entry.fetchedAt,
@@ -83,6 +91,7 @@ class ZoneCacheStore(private val file: File) {
                 lng = spot.lng,
                 outline = spot.outline.map { PointRow(it.lat, it.lng) },
                 name = spot.name,
+                id = spot.id,
             )
         },
         nogo = entry.zones.nogoZones.map { outline ->
@@ -92,9 +101,15 @@ class ZoneCacheStore(private val file: File) {
 
     @Serializable
     private data class EntryRow(
-        val lat: Double,
-        val lng: Double,
-        val fetchedAt: Long,
+        /**
+         * 校区名（2026-12-12 起是命中键）。**必须有默认值**：老版本写下的缓存是按查询中心
+         * 存的、没有这一列，缺默认值会让整份文件解码失败；读回时校区为空的那几条会被丢掉
+         * （它们的口径是"某次查询的 15 个点"，与整库不是一回事），代价只是升级后重拉一次。
+         */
+        val campus: String = "",
+        val lat: Double = 0.0,
+        val lng: Double = 0.0,
+        val fetchedAt: Long = 0L,
         val spots: List<SpotRow> = emptyList(),
         val nogo: List<List<PointRow>> = emptyList(),
     )
@@ -110,6 +125,8 @@ class ZoneCacheStore(private val file: File) {
          * （静默回归，页面只是少一层「P」，没人会报错）。
          */
         val name: String = "",
+        /** 运营方点位 id（2026-12-12 加）：整库去重靠它。老文件没有这一列，缺省 0。 */
+        val id: Int = 0,
     )
 
     @Serializable

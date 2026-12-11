@@ -2,6 +2,7 @@ package edu.jxslu.schedule.domain
 
 import edu.jxslu.schedule.data.DefaultData
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -121,6 +122,21 @@ class LiveClassUpdateTest {
     fun liveClassLine_customTimeCourse() {
         val custom = course(isCustomTime = true, customStartTime = "12:30")
         assertEquals("@南B208 · 12:30 上课", liveClassLine(slots, custom))
+    }
+
+    @Test
+    fun liveClassLine_examIsKitReminder() {
+        // 考试条目（2026-12-11）：正文只留三证句——地点在芯片、时刻由 chronometer 倒数，
+        // 再拼进去会把「记得带身份证…」挤到省略号后面
+        val exam = course().copy(kind = CourseKind.Exam)
+        assertEquals("记得带身份证、学生证、一卡通三证哦", liveClassLine(slots, exam))
+        assertEquals(EXAM_KIT_REMINDER, liveClassLine(slots, exam))
+    }
+
+    @Test
+    fun examKitLine_onlyForExams() {
+        assertNull(examKitLine(course()))
+        assertEquals(EXAM_KIT_REMINDER, examKitLine(course().copy(kind = CourseKind.Exam)))
     }
 
     @Test

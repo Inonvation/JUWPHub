@@ -70,8 +70,7 @@ class KvcxZonesTest {
     }
 
     @Test
-    fun `只看本校只筛还车点不筛禁停区`() {
-        val json = """
+    fun `只看本校只筛还车点不筛禁停区`() {        val json = """
             {"resultCode":1,"errorCode":0,"result":{
               "givecarList":[
                 {"lat":28.68,"lng":115.85},
@@ -157,5 +156,75 @@ class KvcxZonesTest {
         assertTrue(KvcxZones.parse("""{"resultCode":0,"errorCode":500,"resultMsg":"x"}""").isEmpty)
         assertTrue(KvcxZones.parse("not json").isEmpty)
         assertTrue(KvcxZones.EMPTY.isEmpty)
+    }
+
+    @Test
+    fun `解析点位 id`() {
+        val json = """
+            {"resultCode":1,"errorCode":0,"result":{
+              "givecarList":[
+                {"lat":28.680,"lng":115.850,"id":3538},
+                {"lat":28.681,"lng":115.851,"id":"3539"},
+                {"lat":28.682,"lng":115.852}
+              ],
+              "nogoZoneList":[]
+            }}
+        """.trimIndent()
+
+        val zones = KvcxZones.parse(json)
+
+        // 数字与字符串都认（快趣字段类型不稳定）；缺字段按"没有 id"
+        assertEquals(3538, zones.parkSpots[0].id)
+        assertEquals(3539, zones.parkSpots[1].id)
+        assertEquals(0, zones.parkSpots[2].id)
+    }
+
+    @Test
+    fun `整库分页合并按点位 id 去重`() {
+        val page1 = KvcxZones.parse(
+            """
+            {"resultCode":1,"errorCode":0,"result":{
+              "givecarList":[
+                {"lat":28.680,"lng":115.850,"id":1,"name":"东门"},
+                {"lat":28.681,"lng":115.851,"id":2,"name":"北门"}
+              ],
+              "nogoZoneList":[{"scopeArray":[{"lat":1.0,"lng":2.0},{"lat":1.1,"lng":2.1},{"lat":1.0,"lng":2.2}]}]
+            }}
+            """.trimIndent(),
+        )
+        val page2 = KvcxZones.parse(
+            """
+            {"resultCode":1,"errorCode":0,"result":{
+              "givecarList":[
+                {"lat":28.681,"lng":115.851,"id":2,"name":"北门"},
+                {"lat":28.682,"lng":115.852,"id":3,"name":"南门"}
+              ],
+              "nogoZoneList":[{"scopeArray":[{"lat":1.0,"lng":2.0},{"lat":1.1,"lng":2.1},{"lat":1.0,"lng":2.2}]}]
+            }}
+            """.trimIndent(),
+        )
+
+        val merged = page1.merge(page2)
+
+        // 两页并起来：id 2 重复只留一份，禁停区同理
+        assertEquals(3, merged.parkSpots.size)
+        assertEquals(listOf(1, 2, 3), merged.parkSpots.map { it.id })
+        assertEquals(1, merged.nogoZones.size)
+        // 先到的那份优先（第一页的名字不被第二页覆盖）
+        assertEquals("北门", merged.parkSpots[1].displayName)
+        // 纯函数：原对象不变
+        assertEquals(2, page1.parkSpots.size)
+    }
+
+    @Test
+    fun `没有 id 的老点位按坐标去重`() {
+        val a = KvcxZones.parse(
+            """{"resultCode":1,"errorCode":0,"result":{"givecarList":[{"lat":28.68,"lng":115.85}],"nogoZoneList":[]}}""",
+        )
+        val b = KvcxZones.parse(
+            """{"resultCode":1,"errorCode":0,"result":{"givecarList":[{"lat":28.68,"lng":115.85},{"lat":28.69,"lng":115.86}],"nogoZoneList":[]}}""",
+        )
+
+        assertEquals(2, a.merge(b).parkSpots.size)
     }
 }
