@@ -43,6 +43,7 @@ JSON（2026-10-07 抓的 2026-2027-1 页面，老师姓名已替换为「某老�
 `SessionCookieRulesTest`（「网页里有没有会话」：只认会话标识，`bzb_*` 这类站点标记不算）、
 `CasLoginClassifierTest`（CAS 应答四分类：302 成功/凭证错/验证码/认不出的 200 不当凭证错）、
 `LoginGateRulesTest`（防锁号闸门：窗口/计数/停用/可信期）、
+`NetworkSnapshotTest`（VPN / 代理判定：默认网络 VPN / LinkProperties 代理 / 全局代理 / 空值与 "null" / 分应用代理不含本应用放行）、
 `LoginStateRulesTest`（状态卡三档：凭证/网页会话/停用优先级 + 身份区标题的三格合成）、
 `CookieBridgeTest`（cookie 拼接：hostOnly 不写 Domain/Secure/HttpOnly/Path）、
 `MemoryCookieJarTest`（分桶/快照/回灌/路径匹配）、`ProfileSyncRulesTest`（学籍卡补抓闸门：班级空/今日试过/隔日重试）、`TokenFreshnessTest`（落盘 token 新鲜度：过期/时钟回拨）、

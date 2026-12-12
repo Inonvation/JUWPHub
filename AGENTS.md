@@ -33,6 +33,7 @@
 | 桌面小组件 / 快捷设置磁贴 | `.agents/rules/widget.md` |
 | 教务课表导入 / 考试 / 成绩 / 教材 / 选课 / 教学日历 / 评教 / 实习基地 | `.agents/rules/import-jw.md` |
 | 登录 / 凭证 / 会话 / 自动填表 / 首启引导 | `.agents/rules/login-session.md` |
+| VPN / 代理前置拦截 / 启动闸门 / 拦截弹窗 | `.agents/rules/vpn-guard.md` |
 | 笔记 / 作业 / Markdown / 公式 / 课程备注 | `.agents/rules/notes-homework.md` |
 | 共享单车 / 地图 / 免费时长提醒 / 自动还车 | `.agents/rules/ebike.md` |
 | 快趣账号登录 / 用车 / 卡券 / 设置 | `.agents/rules/ebike-account.md` |
@@ -284,6 +285,7 @@ domain/       纯 JVM 逻辑：课程/作息/学期/成绩/考试/调课差异/�
 data/local    Room v21（表清单见「工程实况」；迁移只加不删，实体索引必须与迁移对齐）
 data/repo     ScheduleRepository（备份模型在 ScheduleBackup）+ 各业务 Repository / Sync
 data/prefs    DataStore 显示偏好（DisplayPrefsStore + 按功能拆出的扩展文件）
+data/net      共享 OkHttp（AppHttp）+ VPN / 代理闸门（NetworkGuard / VpnGuardInterceptor）
 data/jw       强智教务：URL / 课表 / 考试 / 成绩 / 学业 / 培养方案 / 教材 / 选课 / 日历 / 评教
 data/xg       学工表单与宿舍报修（只读）
 data/qiekj    胖乖生活（登录/开水/余额/订单/每日签到）

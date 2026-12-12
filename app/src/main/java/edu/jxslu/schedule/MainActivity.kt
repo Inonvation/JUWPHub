@@ -87,6 +87,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import edu.jxslu.schedule.data.prefs.DisplayPrefs
 import edu.jxslu.schedule.data.repo.AppShellPrefs
+import edu.jxslu.schedule.data.net.NetworkGuard
 import edu.jxslu.schedule.data.qiekj.QiekjAutoSignInRunner
 import edu.jxslu.schedule.ui.reminder.QiekjSignInNoticeBus
 import edu.jxslu.schedule.ui.reminder.QiekjSignInNoticeHost
@@ -94,6 +95,7 @@ import edu.jxslu.schedule.data.prefs.OnboardingSyncOutcome
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
 import edu.jxslu.schedule.ui.common.washerScanIntent
 import edu.jxslu.schedule.ui.common.DialogWindowFadeEffect
+import edu.jxslu.schedule.ui.common.VpnBlockHost
 import edu.jxslu.schedule.ui.common.NoticeTone
 import edu.jxslu.schedule.ui.common.postNotice
 import edu.jxslu.schedule.ui.common.rememberQuickScan
@@ -251,14 +253,27 @@ class MainActivity : ComponentActivity() {
         // 之后主窗口不会被绘制，观感就是「点通知直接进目标页」。
         // 引导窗口刚起时不叠——那会儿课表还没导入，落点没有意义（与上面那条 finish 同一口径）。
         if (!startedOnboarding) {
+            // VPN / 代理开着时先不叠二级页：把落点转存给 JuwApp 的 LaunchedEffect，
+            // 用户关掉 VPN、点「已关闭，重启」后业务树恢复时再打开。
+            val vpnBlocked = NetworkGuard.isBlocked()
             if (coldStartSubpage != null) {
-                openSubpage(this, coldStartSubpage)
-            } else if (coldStartRouteScreen != null) {
-                // 「去开水」胶囊（_start）在进页前武装一次性令牌，页面首帧消费后自动开水
-                if (coldStartRoute == ROUTE_WATER_START || coldStartRoute == ROUTE_QZXY_START) {
-                    WaterAutoStart.arm(coldStartRouteScreen)
+                if (vpnBlocked) {
+                    pendingSubpages.value = listOf(coldStartSubpage)
+                } else {
+                    openSubpage(this, coldStartSubpage)
                 }
-                openSubpage(this, SubpageRequest(screen = coldStartRouteScreen))
+            } else if (coldStartRouteScreen != null) {
+                if (vpnBlocked) {
+                    // blocked 时不武装开水令牌：令牌是进程内单槽、没有 TTL，万一 pendingRoute
+                    // 被后续通知覆盖，残留令牌会在用户手动进开水页时误开阀（会计费）
+                    pendingRoute.value = coldStartRoute
+                } else {
+                    // 「去开水」胶囊（_start）在进页前武装一次性令牌，页面首帧消费后自动开水
+                    if (coldStartRoute == ROUTE_WATER_START || coldStartRoute == ROUTE_QZXY_START) {
+                        WaterAutoStart.arm(coldStartRouteScreen)
+                    }
+                    openSubpage(this, SubpageRequest(screen = coldStartRouteScreen))
+                }
             }
         }
     }
@@ -274,6 +289,7 @@ class MainActivity : ComponentActivity() {
         // 宿舍报修（DESIGN §4.49）：只在回到前台时核对（不做后台轮询）。
         // 30 分钟内不重复打接口，闸门在 DormRepairSync 里；用 applicationContext 不持有 Activity。
         Graph.appScope.launch {
+            if (NetworkGuard.isBlocked()) return@launch
             DormRepairReminder.checkOnAppOpen(applicationContext)
         }
         // 胖乖每日签到（默认关）：开关开着时每天首次回到前台检查一次；
@@ -281,6 +297,7 @@ class MainActivity : ComponentActivity() {
         // 本次真签到成功经 QiekjSignInNoticeBus 落到壳层底部提示卡（组合内才有
         // shellSnackbar，这里只管发）；已签与失败不发。
         Graph.appScope.launch {
+            if (NetworkGuard.isBlocked()) return@launch
             QiekjAutoSignInRunner.runIfDue(
                 prefs = Graph.displayPrefs(applicationContext),
                 repo = Graph.qiekj(applicationContext),
@@ -322,7 +339,14 @@ class MainActivity : ComponentActivity() {
             // 只在「记录在、窗口没了」时补：二级页还活着说明它只是被前置，什么都不用做
             // （pendingRestore 内部已经带这道门）。同步启动，不走组合里的 LaunchedEffect：
             // onNewIntent 发生在窗口被带到前台、首帧绘制之前，这里启动的二级页能与主界面同一批上屏
-            SubpageStack.pendingRestore().forEach { openSubpage(this, it) }
+            val restore = SubpageStack.pendingRestore()
+            if (NetworkGuard.isBlocked()) {
+                // VPN / 代理开着时先转存：现在启动会在弹窗后面叠一层窗口，
+                // 等用户关掉、点「已关闭，重启」后由 JuwApp 的 LaunchedEffect 打开
+                pendingSubpages.value = restore
+            } else {
+                restore.forEach { openSubpage(this, it) }
+            }
         }
     }
 }
@@ -488,10 +512,15 @@ internal fun JuwRoot(content: @Composable () -> Unit) {
         // 字体缩放锁定（「固定字体大小」，默认开）：全 App 唯一的字形缩放覆盖点。
         // 立即生效：开关一动，displayPrefs 发射，这里跟着重组
         ProvideFixedFontScale(locked = fontScaleLocked) {
-            // 预报名仪表板（DESIGN §4.45，2026-10-21）：JuwRoot 是全 App 共用根，
-            // 主窗口与设置等独立窗口都会弹；与内容同级，弹层压在页面之上。
-            edu.jxslu.schedule.ui.wenqu.WenquPreregDashboardHost()
-            content()
+            // VPN / 代理拦截（2026-12-12）：blocked 时不组合业务树，WebView / 高德地图 /
+            // ViewModel 的初始化请求都不会发生；中途切 blocked 时已有的 WebView 随
+            // AndroidView 的 onRelease 销毁。正常（无 VPN）时零额外节点。
+            VpnBlockHost {
+                // 预报名仪表板（DESIGN §4.45，2026-10-21）：JuwRoot 是全 App 共用根，
+                // 主窗口与设置等独立窗口都会弹；与内容同级，弹层压在页面之上。
+                edu.jxslu.schedule.ui.wenqu.WenquPreregDashboardHost()
+                content()
+            }
         }
     }
 }

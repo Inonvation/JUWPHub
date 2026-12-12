@@ -9,6 +9,7 @@ import androidx.work.Configuration
 import edu.jxslu.schedule.data.repo.CrashReporter
 import edu.jxslu.schedule.data.repo.UpdateCheckClient
 import edu.jxslu.schedule.data.repo.UpdateCheckResult
+import edu.jxslu.schedule.data.net.NetworkGuard
 import edu.jxslu.schedule.data.session.AutoSyncRules
 import edu.jxslu.schedule.domain.UpdateCheck
 import edu.jxslu.schedule.ui.ai.clearAiImageCache
@@ -75,6 +76,9 @@ class JuwApplication : Application(), Configuration.Provider {
         }
         // 进程级 context 注入（Graph.appContext）：后台协程落盘等场景免持 Activity 引用
         Graph.contextProvider = { this }
+        // VPN / 代理前置闸门（2026-12-12）：必须在任何网络请求之前装好。
+        // 同步检测一次，`JuwRoot` 首帧就能拿到结果；之后的网络变化由 NetworkCallback 跟进。
+        NetworkGuard.install(this, Graph.appScope)
         // 预报名仪表板的前台判定（DESIGN §4.45，2026-10-21）：started 计数，进程内只装一次
         edu.jxslu.schedule.ui.wenqu.WenquAppForeground.install(this)
         // 崩溃留痕（2026-10-02，体检第三批）：JVM 级未捕获异常 + appScope 协程异常都落
@@ -193,6 +197,8 @@ class JuwApplication : Application(), Configuration.Provider {
         appScope.launch {
             // 首帧后再碰网络：CAS 校验与五条同步链都不参与首帧渲染，先让 UI 抢到 CPU/IO。
             delay(STARTUP_CAS_DEFER_MILLIS)
+            // VPN / 代理开着时停在这里，关掉后自动继续——不占线程，也不丢这一轮同步。
+            NetworkGuard.awaitClear()
             runCatching {
                 Graph.casSession(this@JuwApplication).ensureValid()
                 // 会话可用就补抓学业数据（DESIGN §4.29）：首次（库里没数据）立即抓，
@@ -233,6 +239,8 @@ class JuwApplication : Application(), Configuration.Provider {
         //   跨开学日 / 上一轮归档补齐后都要重算。
         appScope.launch {
             delay(STARTUP_ARCHIVE_DEFER_MILLIS)
+            // 归档要串行抓 10+ 个页面，VPN 开着时整条停住，关掉后继续
+            NetworkGuard.awaitClear()
             runCatching {
                 val prefs = Graph.displayPrefs(this@JuwApplication)
                 val now = System.currentTimeMillis()
@@ -265,6 +273,7 @@ class JuwApplication : Application(), Configuration.Provider {
         // 与教务自动导入互不相干，独立一条不进 CAS 会话那组
         appScope.launch {
             delay(STARTUP_CALENDAR_DEFER_MILLIS)
+            NetworkGuard.awaitClear()
             runCatching { Graph.campusCalendar(this@JuwApplication).refresh() }
         }
         // 启动自动检查更新（DESIGN §3.3，2026-10-08）：进程冷启动静默查一次
@@ -278,6 +287,7 @@ class JuwApplication : Application(), Configuration.Provider {
         // 成功即清掉退避标记，手动「检查更新」始终不受影响。
         appScope.launch {
             delay(STARTUP_UPDATE_DEFER_MILLIS)
+            NetworkGuard.awaitClear()
             runCatching {
                 if (!repo.autoUpdateCheckEnabled.first()) return@runCatching
                 val gate = getSharedPreferences(UPDATE_CHECK_PREFS, Context.MODE_PRIVATE)

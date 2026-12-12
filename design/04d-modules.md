@@ -1572,3 +1572,67 @@ Manifest 每条都要 `exported="true"` + `android.permission.BIND_QUICK_SETTING
 **重置**：`setGuessYouWantEnabled(true)` 时若原值为 false，同一次事务删除习惯 JSON；
 今日页的稳定器在开关关闭时清空。**隐私**：零网络，只存时间 / 星期 / 槽 / 功能 id，
 不含账号、地点、课程或订单内容；不进备份。
+
+### 4.52 VPN / 代理前置拦截（2026-12-12）
+
+**动机**：学校对代理出口超时或返回 500（§7.6），快趣出行这类第三方接口开着代理直接不可用；
+更重要的是「开着 VPN 访问教务」本身会被校方识别。此前只在失败路径点名（`JwVpnDetector`），
+用户仍要等一次失败。改成**前置闸门**：检测到 VPN / 代理时不发任何业务请求。
+
+**检测口径**（只看本应用的默认网络）：
+
+| 信号 | 判定 | 说明 |
+|---|---|---|
+| `activeNetwork` 带 `TRANSPORT_VPN` | 拦 | 分应用代理不含本应用时为 false，不误伤 |
+| 默认网络 `LinkProperties` 有代理 | 拦 | 手动 / PAC；API 30+ 读 `getHttpProxy()`，26–29 反射 `getProxyInfo()` |
+| `Settings.Global.HTTP_PROXY` 非空 | 拦 | `adb shell settings put global http_proxy` 这类不一定落到 LinkProperties |
+
+**没有默认网络时一律放行**：此时没有请求能发出去，拦下来只会让「飞行模式 + 残留的全局代理
+设置」变成关不掉的弹窗（`Settings.Global` 里的代理项还在，点「已关闭，重启」也恢复不了）。
+
+不检测：本地端口监听、网卡名（误报高）。**已知漏报**：root + iptables 透明转发。
+
+**三层拦截**：
+
+1. `NetworkGuard`：状态源 + `NetworkCallback`（默认网络变化即复检）+ `awaitClear()`；
+2. `AppHttp` 的 `VpnGuardInterceptor`：所有 OkHttp 派生 client 自动继承；请求前 500ms 节流复检，
+   把回调晚到的窗口压住；`VpnBlockedException` 继承 `InterruptedIOException`，避免 OkHttp 把
+   拦截当成可恢复错误重试；
+3. `JuwRoot` 的 `VpnBlockHost`：blocked 时**不组合业务树**——WebView、高德地图、ViewModel
+   初始化请求都不会发生；中途切 blocked 时已存在的 WebView 随 `AndroidView` 的 `onRelease` 销毁。
+
+**时序**：
+
+| 场景 | 触发点 |
+|---|---|
+| 冷启动已开 VPN | `Application.onCreate` 同步检测，首帧只有弹窗 |
+| 进程活着、后台开 VPN 再回来 | 每个窗口的 `VpnBlockHost` 在 `ON_RESUME` 补检（`LifecycleEventEffect`） |
+| 前台中途开 VPN | `registerDefaultNetworkCallback`，立即切 blocked |
+| 弹窗期间关 VPN | 状态回 clear，但弹窗**不自动关**，等用户点「已关闭，重启」 |
+| 启动链上的同步任务 | `awaitClear()` 挂起，VPN 关掉后自动继续 |
+
+**弹窗**：不可取消（返回键、点外部无效），只有「已关闭，重启」与「退出软件」两个出口。
+「重启」只重建界面、不杀进程；「退出软件」`finishAffinity()` + `exitProcess(0)`。
+显示判据是 `blocked || !dismissed`——不能只判 `dismissed`，否则后台开 VPN 回前台时
+业务树会先组合一帧（WebView 已开始加载），等 `LaunchedEffect` 第二拍才被移除。
+
+**并发与异常**：
+
+- `refreshSync()` 串行化：VPN 快速断开 / 重连时 `onLost`（Clear）与拦截器复检（Blocked）
+  交错，不串行会让旧结果最后落盘、把状态写回 Clear。
+- 请求前复检的节流时刻在**检测完成后**才记：先记会让并发的第二个请求看到「刚查过」直接放行，
+  正好漏在 VPN 刚建立的那一下。
+- 检测异常、`NetworkCallback` 注册失败都按 clear 处理并打 `Log.w`：异常说明「读不到」，
+  不是「有 VPN」；返回 blocked 会让应用在个别 ROM 上直接不可用。
+
+**取舍**：blocked 时业务树被移除，编辑中的笔记 / 表单会丢，等于强制重启。这是零泄露的代价；
+保留状态的替代方案要维护 WebView 注册表逐个 `stopLoading()`，容易漏。
+blocked 时也不武装开水胶囊的一次性令牌（`WaterAutoStart`），避免落点被后续通知覆盖后
+残留令牌在用户手动进开水页时误开阀。
+
+**与失败提示的关系**：`JwVpnDetector` 保留为薄封装，回答「是否被闸门拦截（VPN 或代理）」——
+`NetworkHint` 的文案本来就是「VPN/代理」，只答 VPN 会把「代理开着、VPN 没开」的用户
+往「换一条网络」方向带。检测口径统一到 `NetworkGuard`，不再自己读 `ConnectivityManager`。
+
+**测试**：`NetworkSnapshotTest` 钉住判定组合（含无网络、空值、`"null"`、`0.0.0.0:0`）；
+真机按 `.agents/rules/vpn-guard.md` 的清单点验。

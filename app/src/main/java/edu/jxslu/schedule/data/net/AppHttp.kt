@@ -56,6 +56,9 @@ object AppHttp {
      */
     val base: OkHttpClient = OkHttpClient.Builder()
         .dns(Ipv4FirstDns)
+        // VPN / 代理前置闸门（2026-12-12）：放第一个，派生 client 全部继承。
+        // blocked 时抛 VpnBlockedException，调用方按普通 IO 异常处理；界面已被弹窗盖住。
+        .addInterceptor(VpnGuardInterceptor())
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .writeTimeout(20, TimeUnit.SECONDS)
