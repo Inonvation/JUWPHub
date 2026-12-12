@@ -60,6 +60,8 @@ import edu.jxslu.schedule.domain.TweakMode
 import edu.jxslu.schedule.domain.TweakPlan
 import androidx.room.withTransaction
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -785,14 +787,34 @@ class ScheduleRepository(
     // 启动初始化与迁移
     // ------------------------------------------------------------------
 
+    /**
+     * 进程内「默认值已就位」标记（2026-12-12，性能 R2）。
+     *
+     * 此前 `JuwApplication.onCreate` 与 `TodayViewModel.init` **各调一次**，两处都没有互斥：
+     * 冷启动时同一份活干两遍（每张课表一次全表扫 + 一次撞色重排），首启还可能并发走到
+     * `count() == 0 → createTimetable`，各建一张默认课表。
+     *
+     * 现在第一次调用干活，第二次（以及并发进来的）等锁后直接返回——语义不变，
+     * 两个调用点仍然「返回即代表默认值已就位」（今日页的 `ready` 门闸依赖这一点，
+     * 所以不能改成「后台跑、不等」）。
+     */
+    @Volatile
+    private var defaultsEnsured = false
+    private val ensureDefaultsMutex = Mutex()
+
     suspend fun ensureDefaults() {
-        // 课表兜底：全新安装建第一张；升级安装已由 MIGRATION_2_3 插入 id=1
-        if (db.timetableDao().count() == 0) {
-            createTimetableInternal(name = DEFAULT_TIMETABLE_NAME, source = null, sortOrder = 0)
+        if (defaultsEnsured) return
+        ensureDefaultsMutex.withLock {
+            if (defaultsEnsured) return
+            // 课表兜底：全新安装建第一张；升级安装已由 MIGRATION_2_3 插入 id=1
+            if (db.timetableDao().count() == 0) {
+                createTimetableInternal(name = DEFAULT_TIMETABLE_NAME, source = null, sortOrder = 0)
+            }
+            globalizeViewPrefs()
+            migrateTimeSlotSchema()
+            rebalanceCourseColorsIfColliding()
+            defaultsEnsured = true
         }
-        globalizeViewPrefs()
-        migrateTimeSlotSchema()
-        rebalanceCourseColorsIfColliding()
     }
 
     /**

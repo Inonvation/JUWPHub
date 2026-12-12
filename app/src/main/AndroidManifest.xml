@@ -125,6 +125,22 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.JuwSchedule"
         android:usesCleartextTraffic="true">
+        <!-- WorkManager 按需初始化（2026-12-12，性能 R2）：自动初始化发生在
+             Application.onCreate **之前**，会顺带打开 `androidx.work.workdb` 并起自己的
+             线程池，这些全部计进冷启动。这里摘掉那条 initializer，改由 JuwApplication
+             实现 `Configuration.Provider`：第一次 `WorkManager.getInstance()` 才建。
+             本进程里那次调用在 `onCreate` 的后台批次里（已让出首帧）。
+             **别删这块**：删了会退回自动初始化；也别把 Application 的接口实现去掉，
+             那样 `getInstance()` 会抛 "WorkManager is not initialized properly"。 -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data
+                android:name="androidx.work.WorkManagerInitializer"
+                tools:node="remove" />
+        </provider>
         <!-- 高德地图 SDK 的 key（2026-11-17）：SDK 只从这个 meta-data 读，不认代码里传的。
              `${amapKey}` 由 build.gradle.kts 按 buildType 注入（debug / release 两个独立
              key，各自绑自己的包名与签名 SHA1）；源码与仓库里都不出现 key 字面量。

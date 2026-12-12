@@ -57,6 +57,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -113,6 +114,7 @@ import androidx.navigation.compose.rememberNavController
 import edu.jxslu.schedule.ui.common.rememberAppHaptics
 import edu.jxslu.schedule.ui.common.LocalBottomBarClearance
 import edu.jxslu.schedule.ui.common.LocalBottomBarVisibleRequest
+import edu.jxslu.schedule.ui.common.ManualRefresh
 import edu.jxslu.schedule.ui.common.StackedDrawerState
 import edu.jxslu.schedule.ui.life.RechargeHost
 import edu.jxslu.schedule.ui.life.RechargeKind
@@ -1240,15 +1242,23 @@ internal fun JuwApp(
     val wenquHoursText = wenquSession?.takeIf { it.hours > 0.0 }
         ?.let { "${WenquRules.formatHours(it.hours)} 工时" }
     var sideBalanceRefreshedAt by remember { mutableStateOf(0L) }
-    LaunchedEffect(drawer.isVisible) {
+    // 今日页下拉刷新的时刻（2026-12-12，R3）：比侧栏这一轮取数新就强制重拉，
+    // 绕过下面的 60 秒节流。下拉发生在今日页（此时侧栏是收起的），所以这里只记
+    // 「用户要过新数据」这件事，等侧栏真的展开时再发请求——不在收起状态下白打接口。
+    val manualRefreshAt by ManualRefresh.at.collectAsStateWithLifecycle()
+    LaunchedEffect(drawer.isVisible, manualRefreshAt) {
         if (!drawer.isVisible) return@LaunchedEffect
         val now = System.currentTimeMillis()
-        if (now - sideBalanceRefreshedAt < SIDE_BALANCE_REFRESH_TTL_MILLIS) return@LaunchedEffect
+        val manual = manualRefreshAt > sideBalanceRefreshedAt
+        if (!manual && now - sideBalanceRefreshedAt < SIDE_BALANCE_REFRESH_TTL_MILLIS) {
+            return@LaunchedEffect
+        }
         sideBalanceRefreshedAt = now
         // 两个 refresh 内部都自判登录态；未登录时是空跑。
         waterViewModel.refreshBalance()
         qzxyViewModel.refreshAccount()
-        wenquRepo.refreshHoursIfStale()
+        // 问渠工时：下拉过的那次强制重取，平时仍走仓库自己的 30 分钟闸门
+        wenquRepo.refreshHoursIfStale(force = manual)
     }
 
     // ── 侧栏四行服务的「进行中」高亮（2026-10-21）──
@@ -1385,6 +1395,23 @@ internal fun JuwApp(
                 ),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
         ) {
+            // 侧栏内容延迟到第一次展开才组合（2026-12-12，性能 R2）：抽屉关着的时候
+            // 这棵 300dp 子树照样参与首帧组合——它带 2 个 ViewModel（其中一个构造期
+            // `runBlocking` 读偏好）与约 12 条流订阅，而用户可能整场都不用侧栏。
+            //
+            // 两个判据缺一不可：
+            // - `derivedStateOf` 把「progress 每帧都在变」压成一次布尔翻转。直接写
+            //   `drawer.progress > 0f` 会让拖动过程每帧重组整棵侧栏。
+            // - `drawerEverOpened` 一旦为真就不再拆：拆了会丢侧栏的滚动位置与内部状态，
+            //   第二次展开从顶上重新开始。首帧省下的只是「一次都没展开过」的那部分。
+            var drawerEverOpened by remember { mutableStateOf(false) }
+            val drawerContentVisible by remember(drawer) {
+                derivedStateOf { drawer.progress > 0f || drawer.isVisible }
+            }
+            LaunchedEffect(drawerContentVisible) {
+                if (drawerContentVisible) drawerEverOpened = true
+            }
+            if (drawerEverOpened) {
             SideDrawerContent(
                 onOpenAccounts = { openFromDrawer(SubpageScreen.ACCOUNTS, null) },
                 onOpenStudentInfo = { openFromDrawer(SubpageScreen.STUDENT_INFO, null) },
@@ -1433,6 +1460,7 @@ internal fun JuwApp(
                 // 侧栏的提示走壳层这一份（宿主挂在根层，不会被 300dp 的侧栏裁掉）
                 snackbar = shellSnackbar,
             )
+            } // if (drawerEverOpened)：块内整体缩进未调整，避免 48 行纯缩进 diff
         }
         Surface(
             modifier = Modifier

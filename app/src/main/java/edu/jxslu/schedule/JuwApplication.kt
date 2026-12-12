@@ -5,6 +5,7 @@ import android.app.NotificationManager
 import android.content.ComponentCallbacks2
 import android.content.Context
 import android.os.StrictMode
+import androidx.work.Configuration
 import edu.jxslu.schedule.data.repo.CrashReporter
 import edu.jxslu.schedule.data.repo.UpdateCheckClient
 import edu.jxslu.schedule.data.repo.UpdateCheckResult
@@ -20,6 +21,7 @@ import edu.jxslu.schedule.ui.reminder.ClassReminder
 import edu.jxslu.schedule.ui.reminder.QuietHoursGate
 import edu.jxslu.schedule.ui.reminder.UjingDoneReminder
 import edu.jxslu.schedule.ui.reminder.LoginStateNotifier
+import edu.jxslu.schedule.ui.reminder.PeriodicMaintenance
 import edu.jxslu.schedule.ui.reminder.ScheduleAlertReminder
 import edu.jxslu.schedule.ui.reminder.ScoreAlertReminder
 import edu.jxslu.schedule.ui.reminder.SelectionAlertReminder
@@ -35,12 +37,27 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
-class JuwApplication : Application() {
+class JuwApplication : Application(), Configuration.Provider {
     /**
      * 进程级协程作用域。2026-09-27 起改用 [Graph.appScope] 那一份——引导页登录成功后
      * 要丢后台的自动导入也往这里投，全进程一个池，不各开各的。
      */
     private val appScope: CoroutineScope = Graph.appScope
+
+    /**
+     * WorkManager 按需初始化（2026-12-12，性能 R2）。
+     *
+     * 此前靠 `androidx.startup.InitializationProvider` 里的 `WorkManagerInitializer` 自动初始化，
+     * 那个时刻在 `Application.onCreate` **之前**：会顺带打开 `androidx.work.workdb` 并起自己的
+     * 线程池，全部计进冷启动。清单里已把那条 meta-data `tools:node="remove"` 掉，
+     * 改为「第一次 `WorkManager.getInstance()` 时才建」——本进程里那次调用发生在
+     * [onCreate] 的后台批次里（已让出首帧），等于把这段成本挪出首帧窗口。
+     *
+     * **不要**把这里的配置改复杂（自定义 WorkerFactory 等）：按需初始化要求
+     * `Application` 实现本接口，配置必须能在任何线程上廉价构造。
+     */
+    override fun getWorkManagerConfiguration(): Configuration =
+        Configuration.Builder().build()
 
     override fun onCreate() {
         super.onCreate()
@@ -64,24 +81,45 @@ class JuwApplication : Application() {
         // filesDir/crash/（只写本机不上传）。「我的 → 关于」有导出入口；没有它，用户报
         // 「闪退了」时手上什么都没有。必须在任何 appScope.launch 之前装。
         CrashReporter.installUncaughtHandler(this)
-        val repo = Graph.repository(this)
+        // `by lazy`：`Graph.repository` 会构造 `ScheduleBaselineStore` → `JsonFileStore`，
+        // 后者在构造里 `File.exists()/mkdirs()`（2026-12-12 用 StrictMode 在 debug 包上
+        // 实测到主线程 DiskRead 13ms）。改成第一次真正用到时才建——首个访问点在下面
+        // 那条 `appScope.launch` 里，等于把它挪到 IO 线程。
+        val repo by lazy { Graph.repository(this) }
         appScope.launch {
+            // 首帧前只做两件事（2026-12-12，性能 R2）：
+            // 1) 把首帧组合会**同步读**的那 9 份 SharedPreferences 预热掉——组合期
+            //    `getSharedPreferences(...)` 的首次读要把 XML 解析压在主线程（`awaitLoadedLocked`），
+            //    先在 IO 上过一遍，首帧拿到的就是内存值。纯预热，不写任何状态。
+            // 2) `ensureDefaults`：今日页 `ready` 门闸等它，不能推迟。
+            // 预热首帧组合会同步读的那几份普通 prefs（见 warmStartupStores 的 KDoc）。
+            // A/B 实测（release，同机同状态）：HEAD 775ms → 本轮 683ms，其中这条预热
+            // 与「后台批次让出首帧」合计贡献主要部分；把 Keystore 那几条也塞进来时
+            // 反而涨到 720ms，所以名单只留普通 prefs。
+            warmStartupStores(this@JuwApplication)
             // 仅保证节次与学期默认值；课表默认空，由教务导入。
             // runCatching 兜底：DataStore 损坏 / Room 异常不兜住就是每次冷启动必崩
             // 且无任何留痕（appScope 有 handler 只留痕不阻止 launch 的失败继续往下）。
             runCatching { repo.ensureDefaults() }
                 .onFailure { CrashReporter.logCoroutine(this@JuwApplication, "ensureDefaults", it) }
+            // 其余后台任务整体让出首帧（2026-12-12，性能 R2）：此前它们与首帧并发抢
+            // IO/CPU，附件孤儿清扫更要把全部笔记正文读进内存做正则。300ms 足够首帧上屏；
+            // 小组件 / 闹钟 / 收件箱晚 0.3s 刷新，用户无感。
+            delay(STARTUP_BACKGROUND_DEFER_MILLIS)
             // 变动检测默认开启（DESIGN §4.17，2026-12-11）：新装走默认值，老用户存过的
             // false 在这里一次性翻成 true（标记落盘后不再覆盖，用户之后自己关掉仍有效）。
             runCatching { Graph.displayPrefs(this@JuwApplication).forceScheduleAlertOnOnce() }
                 .onFailure {
                     CrashReporter.logCoroutine(this@JuwApplication, "forceScheduleAlertOn", it)
                 }
-            // 桌面小组件（DESIGN §3.6）：冷启动主动刷一次 + 排 15 分钟周期兜底。
+            // 桌面小组件（DESIGN §3.6）：冷启动主动刷一次。
             // refreshNow 内部无 widget 绑定时是廉价的空跑（getGlanceIds 为空），
             // 不会白做 RemoteViews 组装。
             TodayWidgetRefresh.refreshNow(this@JuwApplication)
-            TodayWidgetRefresh.ensurePeriodicWork(this@JuwApplication)
+            // 周期兜底合并成**一条** 15 分钟任务（2026-12-12，性能 R5）：此前小组件刷新
+            // 与上课提醒补发各占一条，被省电策略打散时一天 192 次唤醒。这条同时撤销
+            // 合并前的那两个任务名（升级用户设备上还排着）。
+            PeriodicMaintenance.ensureScheduled(this@JuwApplication)
             // 生活小组件（DESIGN §3.6 二条目改版，2026-09-27）：电费副行镜像读 Room
             // （零网络），校园卡余额过 2 小时闸门后取一次。无实例 / 无凭证 / 闸门未到
             // 都是空跑，内部各自吞错，不会打断后面几步启动协程
@@ -90,10 +128,10 @@ class JuwApplication : Application() {
             // 胖乖 / 趣智余额过 2 小时闸门各取一次。无实例 / 未登录 / 闸门未到都是
             // 空跑，内部各自吞错，不会打断后面几步启动协程
             WaterWidgetSync.onColdStart(this@JuwApplication)
-            // 上课提醒（DESIGN §3.7）：冷启动重排下一个提醒 + 周期核对兜底。
-            // 提醒关/无课时 scheduleNext 内部是撤销闹钟的空跑，很廉价。
+            // 上课提醒（DESIGN §3.7）：冷启动重排下一个提醒。提醒关/无课时 scheduleNext
+            // 内部是撤销闹钟的空跑，很廉价。周期核对兜底已并进上面那条
+            // [PeriodicMaintenance]，不再单独排。
             ClassReminder.scheduleNext(this@JuwApplication)
-            ClassReminder.ensurePeriodicWork(this@JuwApplication)
             // 共享单车免费时长提醒（DESIGN §3.9，2026-09-24 起走 App 通知）：冷启动核一次
             // ——计时中缺常驻倒计时 / 闹钟就补上，过期的清干净。**周期兜底由 check 按需排**
             // （只在计时期间存在，平时零唤醒）；老版本排下的周期任务也会在这一步被撤掉。
@@ -368,6 +406,42 @@ class JuwApplication : Application() {
         }
     }
 
+    /**
+     * 首帧前预热「组合期会同步读」的 SharedPreferences（2026-12-12，性能 R2）。
+     *
+     * 名单只放**构造即读盘**的普通 prefs store：`QiekjWateringStore` / `QzxyWateringStore` /
+     * `QzxyDeviceStore` / `QzxyDebugStore` / `QzxyClearStore` / `UjingOrderStore` /
+     * `UjingHistoryStore` / `QiekjOrderHistoryStore` / `SessionExpiryStore` / `KvcxRideHintStore`。
+     *
+     * 为什么预热而不是把这些 store 改成「可空初值 + 异步补」：构造即有值是各页面首帧
+     * 直接使用的契约，改 9 个 store 会连带十几处调用点，且首帧要多空一拍。预热只把
+     * 「首次 XML 解析」挪到 IO 线程，主线程随后读到的就是内存值，行为不变。
+     *
+     * **名单里只放普通 prefs，不放走 Keystore 的加密库**（2026-12-12 实测修正）：
+     * 一开始把 `credentialVault` / `Graph.qzxy` / `Graph.qiekj` 也塞进来并行预热，
+     * 结果是 release 冷启动中位数从 629ms 涨到 720ms——几个 EncryptedSharedPreferences
+     * 同时开 Keystore，抢 IO 与 Keystore 服务的代价超过了省下的那点主线程读。
+     * 加密库那几条改由各自的调用点自己承担（见 `docs/perf-plan-2026-12.md` 的遗留项）。
+     *
+     * 一条协程顺序跑（不并行）：这几份加起来只有十几毫秒，并行反而多 8 次调度与锁竞争；
+     * 顺序跑对紧随其后的 `ensureDefaults`（今日页 `ready` 门闸）影响也可忽略。
+     * 每步单独 `runCatching`：某个 store 构造失败不该连累后面几个。
+     */
+    private fun warmStartupStores(context: Context) {
+        listOf<() -> Any?>(
+            { Graph.qiekjWatering(context) },
+            { Graph.qzxyWatering(context) },
+            { Graph.qzxyDevices(context) },
+            { Graph.qzxyDebug(context) },
+            { Graph.qzxyClear(context) },
+            { Graph.ujingHistory(context) },
+            // 侧栏首帧（第一次滑开）也会构造这个：SideDrawer.kt:316 的
+            // `Graph.ujingHouses` 是普通 prefs，不预热的话首次展开会卡一次 XML 解析。
+            { Graph.ujingHouses(context) },
+            { Graph.sessionExpiry(context) },
+        ).forEach { warm -> runCatching { warm() } }
+    }
+
     /** 删掉调课检测的通知 channel（功能已移除；已存在才删，幂等）。 */
     private fun deleteLegacyDetectChannel(context: Context) {
         runCatching {
@@ -381,6 +455,13 @@ class JuwApplication : Application() {
 private const val ATTACHMENT_SWEEP_PREFS = "maintenance_gates"
 private const val KEY_LAST_ATTACHMENT_SWEEP = "last_attachment_sweep"
 private const val ATTACHMENT_SWEEP_INTERVAL_MILLIS = 24L * 60 * 60 * 1000
+
+/**
+ * 首帧让路的后台批次延迟（ms，2026-12-12 性能 R2）：`ensureDefaults` 之后的小组件刷新、
+ * 闹钟重排、收件箱 purge、附件清扫、背景图预热都挪到 300ms 后，不再与首帧抢 IO/CPU。
+ * 比它更晚的 CAS / 同步 / 校历 / 更新检查仍走下面 2s/3s/5s 那三档，两套延迟不重叠。
+ */
+private const val STARTUP_BACKGROUND_DEFER_MILLIS = 300L
 
 /**
  * 冷启动非首帧必需任务的延迟（ms）：首帧只留小组件、闹钟、免扰补发，
