@@ -82,6 +82,7 @@ import edu.jxslu.schedule.domain.ShortcutSettings
 import edu.jxslu.schedule.ui.campus.CampusCardViewModel
 import edu.jxslu.schedule.ui.campus.CampusWatchCancelBus
 import edu.jxslu.schedule.ui.common.AppConfirmDialog
+import edu.jxslu.schedule.ui.common.ManualRefresh
 import edu.jxslu.schedule.ui.common.NoticeTone
 import edu.jxslu.schedule.ui.common.ShortcutLauncher
 import edu.jxslu.schedule.ui.common.ShortcutPinner
@@ -110,8 +111,9 @@ import me.rerere.hugeicons.stroke.Settings01
 import me.rerere.hugeicons.stroke.Task01
 import me.rerere.hugeicons.stroke.Toolbox
 import me.rerere.hugeicons.stroke.Wallet01
-import java.text.SimpleDateFormat
-import java.util.Date
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -320,7 +322,11 @@ fun SideDrawerContent(
     // 在途请求的序号：侧栏收起会取消这个 effect，`finally` 里只有「仍是最新一次请求」
     // 才能把 loading 抹掉——否则收起瞬间取消，转圈会一直挂到下一次节流窗口结束。
     val ujingFreeRequest = remember { AtomicInteger() }
-    LaunchedEffect(ujingLoggedIn, resumeTick, drawerVisible) {
+    // 今日页下拉刷新的时刻（2026-12-12，R3）：比本行上次取数新就强制重拉，绕过下面
+    // 各自的节流。下拉发生在今日页（侧栏此时收起），所以这里只比对时刻、不立刻发请求；
+    // 等侧栏真的展开时再看一眼——避免在没人看的时候白打第三方接口。
+    val manualRefreshAt by ManualRefresh.at.collectAsStateWithLifecycle()
+    LaunchedEffect(ujingLoggedIn, resumeTick, drawerVisible, manualRefreshAt) {
         if (!drawerVisible) return@LaunchedEffect
         if (!ujingLoggedIn) {
             ujingFreeText = null
@@ -329,8 +335,10 @@ fun SideDrawerContent(
             return@LaunchedEffect
         }
         val now = System.currentTimeMillis()
-        // 节流窗口内不重拉（resumeTick 驱动的回来刷新也走同一道闸）
-        if (now - ujingFreeRefreshedAt < UJING_FREE_REFRESH_TTL_MILLIS) return@LaunchedEffect
+        // 节流窗口内不重拉（resumeTick 驱动的回来刷新也走同一道闸）；
+        // 用户下拉过的那次例外
+        val manual = manualRefreshAt > ujingFreeRefreshedAt
+        if (!manual && now - ujingFreeRefreshedAt < UJING_FREE_REFRESH_TTL_MILLIS) return@LaunchedEffect
         val token = ujingFreeRequest.incrementAndGet()
         ujingFreeLoading = true
         try {
@@ -347,23 +355,27 @@ fun SideDrawerContent(
     // 寝室电费读数：旧生活页删除后，侧栏是它唯一的常驻展示位——展开侧栏时静默刷一轮
     // （60 秒节流；仓库还有 120 秒缓存，切来切去不会真的重复打平台）。
     var powerRefreshedAt by remember { mutableStateOf(0L) }
-    LaunchedEffect(drawerVisible, resumeTick) {
+    LaunchedEffect(drawerVisible, resumeTick, manualRefreshAt) {
         if (!drawerVisible) return@LaunchedEffect
         val now = System.currentTimeMillis()
-        if (now - powerRefreshedAt < DRAWER_POWER_REFRESH_TTL_MILLIS) return@LaunchedEffect
+        val manual = manualRefreshAt > powerRefreshedAt
+        if (!manual && now - powerRefreshedAt < DRAWER_POWER_REFRESH_TTL_MILLIS) return@LaunchedEffect
         powerRefreshedAt = now
-        lifeVm.refreshPower(force = false)
+        // 下拉过的那次绕过仓库的 120 秒缓存，平时仍走缓存
+        lifeVm.refreshPower(force = manual)
     }
 
     // 校园卡余额：侧栏展开时静默补一轮（60 秒节流，仓库自身还有 60 秒缓存）。
     // 侧栏 VM 的 autoFetch=false，冷启动不再为没人看的卡片打两条请求。
     var campusRefreshedAt by remember { mutableStateOf(0L) }
-    LaunchedEffect(drawerVisible, resumeTick, campusEnabled) {
+    LaunchedEffect(drawerVisible, resumeTick, campusEnabled, manualRefreshAt) {
         if (!drawerVisible || !campusEnabled) return@LaunchedEffect
         val now = System.currentTimeMillis()
-        if (now - campusRefreshedAt < DRAWER_CAMPUS_REFRESH_TTL_MILLIS) return@LaunchedEffect
+        val manual = manualRefreshAt > campusRefreshedAt
+        if (!manual && now - campusRefreshedAt < DRAWER_CAMPUS_REFRESH_TTL_MILLIS) return@LaunchedEffect
         campusRefreshedAt = now
-        campusVm.refreshBalance(force = false)
+        // 一卡通余额：下拉过的那次 force 穿透仓库的 60 秒缓存（2026-12-12，R3）
+        campusVm.refreshBalance(force = manual)
     }
 
     var showShortcutSheet by remember { mutableStateOf(false) }
@@ -1131,8 +1143,14 @@ private fun RechargeTile(
     }
 }
 
-private fun formatTime(at: Long?): String =
-    at?.let { SimpleDateFormat("MM-dd HH:mm", Locale.CHINA).format(Date(it)) } ?: "—"
+// 提到文件级（2026-12-12，R4）：这行在侧栏每次重组时都会调一次，原来每次 new 一个
+// SimpleDateFormat（它还不是线程安全的）。DateTimeFormatter 不可变，可放心共用。
+private val DRAWER_TIME_FORMAT: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("MM-dd HH:mm", Locale.CHINA)
+
+private fun formatTime(at: Long?): String = at
+    ?.let { Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).format(DRAWER_TIME_FORMAT) }
+    ?: "—"
 
 @Composable
 private fun DrawerSection(title: String, content: @Composable ColumnScope.() -> Unit) {

@@ -51,6 +51,36 @@ class WeatherRepository(
     private var cached: Cached? = null
 
     /**
+     * 失败退避（2026-12-12，刷新统一 R3）。
+     *
+     * 根因：今日页每 30 秒 tick 一次，每拍都调 [snapshot]；失败时缓存仍是旧那份，
+     * `isFresh` 判旧 → 下一拍照样再打一次 Open-Meteo。断网 + 今日页停留 = 每 30 秒
+     * 一个注定失败的请求，既费电又让 logcat 刷满超时。
+     *
+     * 现在失败记时刻、按 30s → 2min → 10min 三档退避；退避期内 `!force` 直接返回旧快照。
+     * **`force`（下拉刷新）永远绕过退避**——那是用户的显式请求，退避不该挡它。
+     */
+    @Volatile
+    private var lastFailureAt = 0L
+
+    @Volatile
+    private var failureStreak = 0
+
+    private fun backoffMillis(): Long = when (failureStreak) {
+        0 -> 0L
+        1 -> 30_000L
+        2 -> 2 * 60_000L
+        else -> 10 * 60_000L
+    }
+
+    private fun isBackingOff(): Boolean {
+        val wait = backoffMillis()
+        return wait > 0L && clock() - lastFailureAt < wait
+    }
+
+    private fun staleLoad(): Load = Load(cached?.snapshot, fresh = false, atMs = cached?.atMs ?: 0L)
+
+    /**
      * 手里这一份缓存（可能已过期，**不判 TTL、不发网络**）。
      * 页面进页先用它铺内容：重新进页时缓存通常还在，不该再闪一次骨架。
      */
@@ -65,11 +95,13 @@ class WeatherRepository(
      * 取数（带「是否网络新取」标记）。无任何可用数据时 snapshot 为 null。
      */
     suspend fun load(force: Boolean = false): Load {
+        if (!force && isBackingOff()) return staleLoad()
         cached?.let { entry ->
             if (!force && isFresh(entry)) return Load(entry.snapshot, fresh = false, atMs = entry.atMs)
         }
         mutex.withLock {
-            // 双检：等锁期间别人可能已经刷过一轮
+            // 双检：等锁期间别人可能已经刷过一轮（或刚失败、进了退避窗口）
+            if (!force && isBackingOff()) return staleLoad()
             cached?.let { entry ->
                 if (!force && isFresh(entry)) return Load(entry.snapshot, fresh = false, atMs = entry.atMs)
             }
@@ -78,10 +110,14 @@ class WeatherRepository(
                 val fresh = api.fetch(lat, lng)
                 val at = clock()
                 cached = Cached(fresh, at)
+                failureStreak = 0
+                lastFailureAt = 0L
                 Load(fresh, fresh = true, atMs = at)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                failureStreak += 1
+                lastFailureAt = clock()
                 Load(previous?.snapshot, fresh = false, atMs = previous?.atMs ?: 0L)
             }
         }

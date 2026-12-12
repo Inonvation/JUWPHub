@@ -33,12 +33,32 @@ class PowerRepository(
     private val loginMutex = Mutex()
 
     /** 读数缓存（项目详情 + 电表读数）。 */
+    @Volatile
     private var cachedSnapshot: PowerSnapshot? = null
+
+    @Volatile
     private var cachedSnapshotAtMs = 0L
 
     /** 流水缓存。 */
+    @Volatile
     private var cachedHistory: List<PowerTurnover>? = null
+
+    @Volatile
     private var cachedHistoryAtMs = 0L
+
+    /**
+     * 取数互斥（2026-12-12，R3 刷新统一）。
+     *
+     * 根因：侧栏「寝室电费」与缴费账单页会**同时**进刷新，两处都传 `force = true`
+     * （用户主动 / 页面显式刷新），此前各打一轮平台——一次 `snapshot` 是「项目详情 +
+     * 电表读数」两条请求，等于四条。平台按房间限流，重复打没有收益。
+     *
+     * 做法不是「串行化请求」，而是「同一拍只让一个请求出门」：进锁前记下缓存时刻，
+     * 拿到锁时若发现缓存已被别人刷新过，直接吃它的结果。**失败不共享**——失败的那次
+     * 不更新缓存，等锁的那位仍会自己试一次（与原有「无自动重试」纪律一致）。
+     */
+    private val snapshotMutex = Mutex()
+    private val historyMutex = Mutex()
 
     /** 登录并换回 access_token（供深链复用）。强制真登录，不吃缓存。 */
     suspend fun login(username: String, password: String): String = loginMutex.withLock {
@@ -93,26 +113,36 @@ class PowerRepository(
         if (!force) {
             cachedSnapshot?.takeIf { isFresh(cachedSnapshotAtMs) }?.let { return it }
         }
-        val fresh = withToken(username, password) { token ->
-            val detail = client.get(
-                path = "/charge/feeitem/singleFeeitem",
-                token = token,
-                params = mapOf("feeitemid" to PowerModels.RECHARGE_FEE_ITEM_ID.toString()),
-            )
-            // debug 留痕：`sceneinfo 为空 = 未设置寝室` 这条判据没有真实未绑定账号的
-            // 样本（2026-10-08），原文留住，首个真实案例一到就能逐字段核对
-            debugDump?.dump("singleFeeitem", detail.text)
-            val feeItem = PowerModels.parseFeeItem(expectOk(detail, "取电费项目详情"))
-            // 未确认寝室是「待用户设置」的状态而不是故障（官方页同款判据，DESIGN §4.24）：
-            // 分类抛出让 UI 给「去设置」的出口
-            if (feeItem.room == null) throw PowerException.RoomNotBound()
-            PowerSnapshot(feeItem, readMeter(token, feeItem.id, feeItem.scene))
+        // 并发去重：进锁前记下缓存时刻，拿到锁时若别人已经刷过就直接吃他的结果。
+        val seenAt = cachedSnapshotAtMs
+        return snapshotMutex.withLock {
+            if (cachedSnapshotAtMs != seenAt) {
+                cachedSnapshot?.let { return@withLock it }
+            }
+            if (!force) {
+                cachedSnapshot?.takeIf { isFresh(cachedSnapshotAtMs) }?.let { return@withLock it }
+            }
+            val fresh = withToken(username, password) { token ->
+                val detail = client.get(
+                    path = "/charge/feeitem/singleFeeitem",
+                    token = token,
+                    params = mapOf("feeitemid" to PowerModels.RECHARGE_FEE_ITEM_ID.toString()),
+                )
+                // debug 留痕：`sceneinfo 为空 = 未设置寝室` 这条判据没有真实未绑定账号的
+                // 样本（2026-10-08），原文留住，首个真实案例一到就能逐字段核对
+                debugDump?.dump("singleFeeitem", detail.text)
+                val feeItem = PowerModels.parseFeeItem(expectOk(detail, "取电费项目详情"))
+                // 未确认寝室是「待用户设置」的状态而不是故障（官方页同款判据，DESIGN §4.24）：
+                // 分类抛出让 UI 给「去设置」的出口
+                if (feeItem.room == null) throw PowerException.RoomNotBound()
+                PowerSnapshot(feeItem, readMeter(token, feeItem.id, feeItem.scene))
+            }
+            // 读数落库失败不该影响页面（统计少一条而已，下一次读数会补上）
+            runCatching { readingStore.record(fresh.meter, fresh.feeItem.priceYuan, source) }
+            cachedSnapshot = fresh
+            cachedSnapshotAtMs = System.currentTimeMillis()
+            fresh
         }
-        // 读数落库失败不该影响页面（统计少一条而已，下一次读数会补上）
-        runCatching { readingStore.record(fresh.meter, fresh.feeItem.priceYuan, source) }
-        cachedSnapshot = fresh
-        cachedSnapshotAtMs = System.currentTimeMillis()
-        return fresh
     }
 
     /**
@@ -129,20 +159,30 @@ class PowerRepository(
         if (!force) {
             cachedHistory?.takeIf { isFresh(cachedHistoryAtMs) }?.let { return it }
         }
-        val fresh = withToken(username, password) { token ->
-            val raw = client.get(
-                path = "/charge/turnover/personal_data",
-                token = token,
-                params = mapOf(
-                    "feeitemid" to PowerModels.RECHARGE_FEE_ITEM_ID.toString(),
-                    "flag" to "3",
-                ),
-            )
-            PowerModels.parseTurnovers(expectOk(raw, "取电费流水"))
+        // 并发去重口径同 [snapshot]：生活页与账单页同时刷新只让一条请求出门。
+        val seenAt = cachedHistoryAtMs
+        return historyMutex.withLock {
+            if (cachedHistoryAtMs != seenAt) {
+                cachedHistory?.let { return@withLock it }
+            }
+            if (!force) {
+                cachedHistory?.takeIf { isFresh(cachedHistoryAtMs) }?.let { return@withLock it }
+            }
+            val fresh = withToken(username, password) { token ->
+                val raw = client.get(
+                    path = "/charge/turnover/personal_data",
+                    token = token,
+                    params = mapOf(
+                        "feeitemid" to PowerModels.RECHARGE_FEE_ITEM_ID.toString(),
+                        "flag" to "3",
+                    ),
+                )
+                PowerModels.parseTurnovers(expectOk(raw, "取电费流水"))
+            }
+            cachedHistory = fresh
+            cachedHistoryAtMs = System.currentTimeMillis()
+            fresh
         }
-        cachedHistory = fresh
-        cachedHistoryAtMs = System.currentTimeMillis()
-        return fresh
     }
 
     // ------------------------------------------------------------------

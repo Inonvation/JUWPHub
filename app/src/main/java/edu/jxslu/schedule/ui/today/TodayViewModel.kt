@@ -370,6 +370,48 @@ class TodayViewModel(
         tick.value = System.currentTimeMillis()
     }
 
+    /**
+     * 「最近一次快趣在案订单查询」的时刻（2026-12-12，R3）。
+     *
+     * 为什么放 VM 不放页面里的 `remember`：NavHost 切 Tab 时今日页的组合被销毁重建
+     * （`popUpTo(saveState = true)`），`remember` 跟着归零——于是「切走再回来」每次都
+     * 绕过 60 秒节流打一次快趣接口，注释里承诺的节流跨 Tab 其实不成立。
+     * VM 随 NavBackStackEntry 保留，跨 Tab 存活，才是这道闸该在的地方。
+     */
+    @Volatile
+    var kvcxQueriedAt: Long = 0L
+        private set
+
+    fun markKvcxQueried(atMillis: Long) {
+        kvcxQueriedAt = atMillis
+    }
+
+    /** 「最近一次 U净订单对表」的时刻。放 VM 的理由同 [kvcxQueriedAt]。 */
+    @Volatile
+    var ujingOrderRefreshedAt: Long = 0L
+        private set
+
+    fun markUjingOrderRefreshed(atMillis: Long) {
+        ujingOrderRefreshedAt = atMillis
+    }
+
+    /**
+     * 下拉刷新时强制重取天气（2026-12-12，R3）。
+     *
+     * 顶栏那句天气走 [WeatherRepository.snapshot] 的 30 分钟 TTL：不 force 的话，
+     * 用户下拉之后那句提示不会变，读起来就是「拉了没反应」。这里显式 force 一次，
+     * 再顶一次 [tick] 让 [weatherLine] 用新快照重算。
+     *
+     * 失败静默：仓库内部已回退旧快照（宁旧勿空），这里不该额外弹任何东西。
+     */
+    fun refreshWeather() {
+        val weather = weatherRepo ?: return
+        viewModelScope.launch {
+            runCatching { weather.snapshot(force = true) }
+            refreshTick()
+        }
+    }
+
     fun upsert(course: Course) {
         viewModelScope.launch { repo.upsertCourse(course) }
     }

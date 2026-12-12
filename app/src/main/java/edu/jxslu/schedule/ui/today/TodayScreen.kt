@@ -125,6 +125,7 @@ import edu.jxslu.schedule.ui.common.CourseDetailSheet
 import edu.jxslu.schedule.ui.common.CourseEditSheet
 import edu.jxslu.schedule.ui.common.EmptyHint
 import edu.jxslu.schedule.ui.common.LoadingHint
+import edu.jxslu.schedule.ui.common.ManualRefresh
 import edu.jxslu.schedule.ui.common.NoticeTone
 import edu.jxslu.schedule.ui.common.pinnedStatusBars
 import edu.jxslu.schedule.ui.common.SectionHeader
@@ -284,7 +285,9 @@ fun TodayScreen(
     LaunchedEffect(waterViewModel) {
         val vm = waterViewModel ?: return@LaunchedEffect
         if (!vm.uiState.value.balanceLoaded) vm.refreshBalance()
-        if (vm.uiState.value.devices.isEmpty()) vm.refreshDevices()
+        // 判据用 devicesLoaded 而不是 devices.isEmpty()（2026-12-12，R3）：
+        // 没绑定过设备的用户，空列表会被当成「还没拉过」，每切一次 Tab 回今日页就重打一次。
+        if (!vm.uiState.value.devicesLoaded) vm.refreshDevices()
     }
     LaunchedEffect(qzxyViewModel) {
         val vm = qzxyViewModel ?: return@LaunchedEffect
@@ -384,14 +387,15 @@ fun TodayScreen(
             GuessTarget.WENQU -> onOpenWenqu()
         }
     }
-    var ujingOrderRefreshedAt by remember { mutableStateOf(0L) }
+    // 节流时刻放 ViewModel 不放 remember（2026-12-12，R3）：切 Tab 会重建组合，
+    // `remember` 归零 → 每次切回来都绕过节流打一次接口。
     val refreshUjingOrderIfStale: () -> Unit = {
         val id = ujingRepo.currentOrder()?.orderId
         val now = System.currentTimeMillis()
         if (id != null && ujingRepo.loggedIn.value &&
-            now - ujingOrderRefreshedAt > UJING_ORDER_REFRESH_TTL_MILLIS
+            now - viewModel.ujingOrderRefreshedAt > UJING_ORDER_REFRESH_TTL_MILLIS
         ) {
-            ujingOrderRefreshedAt = now
+            viewModel.markUjingOrderRefreshed(now)
             scope.launch { runCatching { ujingRepo.refreshOrder(id) } }
         }
     }
@@ -409,13 +413,13 @@ fun TodayScreen(
     // 触感实例：还车确认弹窗的「确认」是还车链路在今日页的动作点（按钮点击处已有 tap，
     // 分发器不重复发，见 dispatchKvcxAction 注释）。
     val serviceHaptics = rememberAppHaptics()
-    var kvcxQueriedAt by remember { mutableStateOf(0L) }
+    // 节流时刻同样放 ViewModel（理由见 refreshUjingOrderIfStale 上方的注释）
     val queryKvcxQuietly: (Boolean) -> Unit = { force ->
         val now = System.currentTimeMillis()
         if (kvcxInAppRide && kvcxLoggedIn &&
-            (force || now - kvcxQueriedAt > KVCX_RIDE_QUERY_TTL_MILLIS)
+            (force || now - viewModel.kvcxQueriedAt > KVCX_RIDE_QUERY_TTL_MILLIS)
         ) {
-            kvcxQueriedAt = now
+            viewModel.markKvcxQueried(now)
             kvcxRide?.query(quiet = true)
         }
     }
@@ -718,6 +722,14 @@ fun TodayScreen(
                         refreshHold.begin()
                         haptics.tap()
                         viewModel.refreshTick()
+                        // 天气强制重取（2026-12-12，R3）：不 force 的话顶栏那句被 30 分钟
+                        // TTL 挡住，下拉之后不会变。
+                        viewModel.refreshWeather()
+                        // 用户主动下拉 = 全 App 的「现在就要新数据」（2026-12-12，R3）：
+                        // 侧栏那几张卡（一卡通余额 / 寝室电费 / U净空闲 / 胖乖 / 趣智 /
+                        // 问渠工时）各自订阅这条时刻，比自己上次取数新就强制重拉，
+                        // 不再被各自的 60 秒节流挡住。
+                        ManualRefresh.request()
                         waterViewModel?.refreshBalance()
                         waterViewModel?.refreshDevices()
                         // 进行中服务（2026-10-21）：快趣在案订单静默一拍（下拉强制刷新，

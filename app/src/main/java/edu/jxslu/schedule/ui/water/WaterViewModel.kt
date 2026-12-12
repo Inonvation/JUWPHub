@@ -63,6 +63,14 @@ data class WaterUiState(
     val loadingBalance: Boolean = false,
     /** 余额是否至少拉过一次（成功失败都算）：卡片副行区分「读取中」与「拉过但没有」用。 */
     val balanceLoaded: Boolean = false,
+    /**
+     * 设备列表是否至少拉过一次（成功失败都算，2026-12-12 刷新统一 R3）。
+     *
+     * 加它是为了消掉「空结果不记负缓存」：此前今日页的进页 effect 用
+     * `devices.isEmpty()` 当判据，没绑定过设备的用户每切一次 Tab 回今日页就重打一次
+     * `latestDevices`。改成「拉过就不再自动拉」，下拉刷新仍会显式再拉。
+     */
+    val devicesLoaded: Boolean = false,
     /** 下拉刷新进行中（余额 + 设备两轮都算）；进页首载不算，别拿它当 loading 用。 */
     val refreshing: Boolean = false,
     /**
@@ -429,10 +437,15 @@ class WaterViewModel(
             _uiState.update { s ->
                 // 默认选第一台；原选中的设备若还在列表里则保持
                 val keep = s.selectedDevice?.let { cur -> devices.firstOrNull { it.effectiveGoodsId == cur.effectiveGoodsId } }
-                s.copy(devices = devices, loadingDevices = false, selectedDevice = keep ?: devices.firstOrNull())
+                s.copy(
+                    devices = devices,
+                    loadingDevices = false,
+                    devicesLoaded = true,
+                    selectedDevice = keep ?: devices.firstOrNull(),
+                )
             }
         }.onFailure {
-            _uiState.update { it.copy(loadingDevices = false) }
+            _uiState.update { it.copy(loadingDevices = false, devicesLoaded = true) }
             if (it is TokenExpiredException) {
                 handleTokenExpired()
             } else {

@@ -1061,12 +1061,15 @@ class WenquRepository(
     }
 
     /**
-     * 「我的」页专用：工时影子过期才刷一次（TTL 见 [WenquRules.hoursStale]）。
+     * 「我的」页 / 侧栏专用：工时影子过期才刷一次（TTL 见 [WenquRules.hoursStale]）。
      * 失败**静默**——账号卡那一行保留上次的值，不该因为一次网络抖动变成错误态。
+     *
+     * [force]（2026-12-12，R3）：今日页下拉刷新时传 true，绕过 30 分钟闸门——
+     * 用户显式要新数据，闸门不该挡它。默认 false 保持各处原有行为。
      */
-    suspend fun refreshHoursIfStale() {
+    suspend fun refreshHoursIfStale(force: Boolean = false) {
         val session = store.read()?.takeIf { it.isComplete } ?: return
-        if (!WenquRules.hoursStale(session.hoursFetchedAt, now())) return
+        if (!force && !WenquRules.hoursStale(session.hoursFetchedAt, now())) return
         try {
             // 闸门已经判过期，这里显式 force：别让缓存把「该刷了」又挡回去
             volunteer(force = true)
