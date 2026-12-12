@@ -5,7 +5,6 @@ import android.graphics.Color
 import android.graphics.Point
 import android.util.Log
 import android.view.MotionEvent
-import android.view.ScaleGestureDetector
 import android.view.animation.PathInterpolator
 import android.view.ViewConfiguration
 import androidx.compose.animation.core.animateFloatAsState
@@ -40,7 +39,6 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.amap.api.maps.AMap
 import com.amap.api.maps.CameraUpdateFactory
 import com.amap.api.maps.MapView
@@ -64,10 +62,12 @@ import edu.jxslu.schedule.domain.NearbyBike
 import edu.jxslu.schedule.ui.theme.Motion
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -183,9 +183,6 @@ internal fun AmapMapView(
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current.density
-    val userHeading by userHeadingFlow.collectAsStateWithLifecycle()
-    // 蓝点走独立流（2026-12-11）：罗盘 10Hz、定位 0.5Hz，两者都只重组这一层
-    val userDot by userDotFlow.collectAsStateWithLifecycle()
 
     val settleCallback by rememberUpdatedState(onCenterSettled)
     val moveCallback by rememberUpdatedState(onCenterMoved)
@@ -203,6 +200,14 @@ internal fun AmapMapView(
     // 可见区底边距：下面 `remember { MapView(...) }` 里挂的回调要读最新值，而那个块只在
     // 首次组合执行一次——用委托（每次访问都读 State 的当前值），别在块里捕获首帧的 Int。
     val bottomInset by rememberUpdatedState(bottomInsetPx)
+
+    // 动态渲染帧率（2026-12-12，用户要求「性能不变的前提下减少耗电」）：交互 / 动画时
+    // [AMAP_RENDER_FPS_ACTIVE]，静止 [IDLE_FPS_DELAY_MS] 后降到 [AMAP_RENDER_FPS_IDLE]。
+    // 静止时画面没有动画，30fps 与 120fps 观感一致，渲染频率省四倍；手指按下 / 镜头动画
+    // 一开始立刻升回 120，交互手感不变。`scope` 在 mapView 之前建，监听器里要用。
+    val scope = rememberCoroutineScope()
+    val idleFpsJob = remember { AtomicReference<Job?>(null) }
+    val renderFps = remember { AtomicInteger(AMAP_RENDER_FPS_IDLE) }
 
     var mapSize by remember { mutableStateOf(IntSize.Zero) }
     val drawn = remember { DrawnOverlayInputs() }
@@ -261,6 +266,8 @@ internal fun AmapMapView(
                 map.setMinZoomLevel(MIN_ZOOM)
                 // 底图上每帧都要重算、而这张图用不到的图层先关掉（见 trimBasemapLayers）
                 map.trimBasemapLayers()
+                // 建图先按静止帧率跑：首屏镜头动画一开始，`onCameraChange` 会升回高帧率
+                map.setRenderFps(AMAP_RENDER_FPS_IDLE)
                 map.moveCamera(
                     CameraUpdateFactory.newLatLngZoom(
                         LatLng(
@@ -272,6 +279,12 @@ internal fun AmapMapView(
                 )
                 map.setOnCameraChangeListener(object : AMap.OnCameraChangeListener {
                     override fun onCameraChange(position: CameraPosition?) {
+                        // 交互 / 镜头动画一开始就升回高帧率（见 AMAP_RENDER_FPS_ACTIVE）：
+                        // 每帧都会来，`renderFps` 短路后只剩一次 Atomic 读
+                        idleFpsJob.getAndSet(null)?.cancel()
+                        if (renderFps.getAndSet(AMAP_RENDER_FPS_ACTIVE) != AMAP_RENDER_FPS_ACTIVE) {
+                            runCatching { map.setRenderFps(AMAP_RENDER_FPS_ACTIVE) }
+                        }
                         // 只喂"下一次查哪儿"，不安排查询（见 [onCenterMoved]）
                         val target = position?.target ?: return
                         moveCallback(target.latitude, target.longitude, position.zoom.toDouble())
@@ -279,16 +292,23 @@ internal fun AmapMapView(
 
                     override fun onCameraChangeFinish(position: CameraPosition?) {
                         val target = position?.target ?: return
-                        // 视口尺寸先回报（2026-11-21）：几何量，与"这次回调吃不吃"无关
+                        // 程序性动画 / 惯性缩放期间**每帧都会回调**（逐帧 `moveCamera`）：
+                        // 视口投影与 P 避让都不必逐帧算，动画结束后由 camera effect /
+                        // 惯性协程的 finally 各补一次（2026-12-12）
+                        if (suppressor.isMoving) return
                         val halfDiagonal = viewportHalfDiagonalMeters(this@apply, bottomInset())
                         viewportCallback(halfDiagonal)
-                        // 程序性动画期间**不重算** P 图标避让（2026-12-12）：逐帧 `moveCamera`
-                        // 时这个回调每帧都会来，旧版每帧 `settleTick += 1` → 每帧把几十个标记的
-                        // 屏幕距离全算一遍，正好压在相机动画那几帧上。动画结束后由 camera
-                        // effect 补一次（见 `settleTick += 1` 那行）。
                         if (suppressor.shouldSwallow(target.latitude, target.longitude)) return
                         settleTick += 1
                         settleCallback(target.latitude, target.longitude, position.zoom.toDouble())
+                        // 停稳：静止 [IDLE_FPS_DELAY_MS] 后降回低帧率省电；
+                        // 用户再动手时 `onCameraChange` 会立刻升回来
+                        idleFpsJob.getAndSet(scope.launch {
+                            delay(IDLE_FPS_DELAY_MS)
+                            if (renderFps.getAndSet(AMAP_RENDER_FPS_IDLE) != AMAP_RENDER_FPS_IDLE) {
+                                runCatching { map.setRenderFps(AMAP_RENDER_FPS_IDLE) }
+                            }
+                        })?.cancel()
                     }
                 })
                 // 只读不拦：返回 false，地图自己的手势照常处理（监听器在下面挂）
@@ -340,101 +360,74 @@ internal fun AmapMapView(
     // 动画结束后用户松手的惯性滑行（fling）也是 SDK 的内部动画，不能再停
     val cameraAnimating = remember { AtomicBoolean(false) }
 
-    // 惯性缩放（2026-12-12，用户要求「高德地图官方那种体验感」）：SDK 的双指缩放松手即停，
-    // 这里用 [ScaleGestureDetector] **只观察**手势、不接管 SDK 的缩放本身，在 `onScaleEnd`
-    // 按最后一段的缩放速度补一段衰减动画。思路取自高德官方 `android-gesture-zoom` demo
-    // （ScaleGestureDetector + `CameraUpdateFactory.zoomBy(delta, focus)`）与 Mapbox 的
-    // `MapGestureDetector`（onScaleEnd 按速度算 zoomAddition，再跑一段 scaleAnimator）。
-    val scope = rememberCoroutineScope()
-    val inertiaJob = remember { AtomicReference<Job?>(null) }
-    val scaleDetector = remember(context, aMap) {
-        ScaleGestureDetector(
-            context,
-            object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
-                private var windowStartSpan = 0f
-                private var windowStartAt = 0L
-                private var lastSpan = 0f
-                private var lastAt = 0L
-                private var lastFocusX = 0f
-                private var lastFocusY = 0f
-
-                override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
-                    // 新手势开始先收掉上一段惯性：留到 onScaleEnd 再 cancel 的话，旧协程的
-                    // finally 会把 `suppressor.moving` 清掉，正好踩在新惯性的 beginMove 后面
-                    inertiaJob.getAndSet(null)?.cancel()
-                    windowStartSpan = detector.currentSpan
-                    windowStartAt = detector.eventTime
-                    lastSpan = windowStartSpan
-                    lastAt = windowStartAt
-                    lastFocusX = detector.focusX
-                    lastFocusY = detector.focusY
-                    return true
-                }
-
-                override fun onScale(detector: ScaleGestureDetector): Boolean {
-                    // 速度只看**最后一段**（[ZOOM_INERTIA_WINDOW_MS]）的跨度变化：整段手势可能
-                    // 先张后合、平均速度接近零，而松手前那一下才是用户想让它继续的方向
-                    if (detector.eventTime - windowStartAt > ZOOM_INERTIA_WINDOW_MS) {
-                        windowStartSpan = lastSpan
-                        windowStartAt = lastAt
-                    }
-                    lastSpan = detector.currentSpan
-                    lastAt = detector.eventTime
-                    lastFocusX = detector.focusX
-                    lastFocusY = detector.focusY
-                    return true
-                }
-
-                override fun onScaleEnd(detector: ScaleGestureDetector) {
-                    val durationMs = (lastAt - windowStartAt).coerceAtLeast(1L)
-                    if (windowStartSpan <= 0f || lastSpan <= 0f) return
-                    // 跨度翻倍 = 放大一级（`ZOOM_PER_LOG_SPAN` 把 ln(跨度比) 折成级别差）
-                    val zoomPerMs = ln((lastSpan / windowStartSpan).toDouble()) *
-                        ZOOM_PER_LOG_SPAN / durationMs
-                    val total = (zoomPerMs * ZOOM_INERTIA_TAU_MS)
-                        .coerceIn(-MAX_INERTIA_ZOOM.toDouble(), MAX_INERTIA_ZOOM.toDouble())
-                        .toFloat()
-                    if (BuildConfig.DEBUG) {
-                        Log.d(
-                            TAG_MAP,
-                            "惯性缩放: ${"%.4f".format(zoomPerMs)} 级/ms × " +
-                                "${durationMs}ms → ${"%.2f".format(total)} 级",
-                        )
-                    }
-                    if (abs(total) < MIN_INERTIA_ZOOM) return
-                    val focus = Point(lastFocusX.roundToInt(), lastFocusY.roundToInt())
-                    // 上一段惯性已在 onScaleBegin 收掉，这里直接换成新的
-                    inertiaJob.set(
-                        scope.launch {
-                            suppressor.beginMove()
-                            try {
-                                animateZoomBy(aMap, total, focus, ZOOM_INERTIA_MS)
-                            } finally {
-                                suppressor.endMove()
-                                settleTick += 1
-                                aMap.cameraPosition?.let {
-                                    settleCallback(
-                                        it.target.latitude,
-                                        it.target.longitude,
-                                        it.zoom.toDouble(),
-                                    )
-                                }
-                            }
-                        },
-                    )
-                }
-            },
-        ).apply {
-            // 双击拖动缩放（quick scale）与手写笔缩放都不做：本页的双击是 SDK 的放大一级
-            isQuickScaleEnabled = false
-            isStylusScaleEnabled = false
-        }
+    // 渲染帧率两档切换（见 AMAP_RENDER_FPS_ACTIVE / AMAP_RENDER_FPS_IDLE）：
+    // 只在真的变化时调一次 SDK，别每帧都设
+    fun applyFps(fps: Int) {
+        if (renderFps.getAndSet(fps) == fps) return
+        if (BuildConfig.DEBUG) Log.d(TAG_MAP, "渲染帧率 → $fps")
+        runCatching { aMap.setRenderFps(fps) }
+    }
+    fun enterActiveFps() {
+        idleFpsJob.getAndSet(null)?.cancel()
+        applyFps(AMAP_RENDER_FPS_ACTIVE)
+    }
+    fun scheduleIdleFps() {
+        idleFpsJob.getAndSet(scope.launch {
+            delay(IDLE_FPS_DELAY_MS)
+            applyFps(AMAP_RENDER_FPS_IDLE)
+        })?.cancel()
     }
 
+    // 惯性缩放（2026-12-12，用户要求「高德地图官方那种体验感」）：SDK 的双指缩放松手即停，
+    // 这里用 [BikeZoomInertia] **只观察**手势、不接管 SDK 的缩放本身，在松手后按速度补一段
+    // 衰减动画。速度口径与 osmdroid 栅格路径共用一份（见 `BikeZoomInertia`）。
+    val inertiaJob = remember { AtomicReference<Job?>(null) }
+    val inertia = remember(context) {
+        BikeZoomInertia(
+            context = context,
+            onBegin = { inertiaJob.getAndSet(null)?.cancel() },
+            onInertia = { delta, focusX, focusY ->
+                inertiaJob.set(
+                    scope.launch {
+                        suppressor.beginMove()
+                        try {
+                            animateZoomBy(
+                                aMap,
+                                delta,
+                                Point(focusX.roundToInt(), focusY.roundToInt()),
+                                BikeZoomInertia.DURATION_MS,
+                            )
+                        } finally {
+                            suppressor.endMove()
+                            // 程序性缩放期间 `onCameraChangeFinish` 被吞，视口与 P 避让在这里补
+                            viewportCallback(viewportHalfDiagonalMeters(mapView, bottomInset()))
+                            settleTick += 1
+                            aMap.cameraPosition?.let {
+                                settleCallback(
+                                    it.target.latitude,
+                                    it.target.longitude,
+                                    it.zoom.toDouble(),
+                                )
+                            }
+                            // 惯性结束：静止一会儿后降回低帧率
+                            scheduleIdleFps()
+                        }
+                    },
+                )
+            },
+        )
+    }
+
+    // 单指拖动只报一次「用户接管」（2026-12-12）：`onScroll` 每帧都会回调，而
+    // `onUserPanned` 要写一次页面状态。每帧写一次纯属浪费，`ACTION_DOWN` 时重置。
+    val panReported = remember { AtomicBoolean(false) }
     val onGestureStart: () -> Unit = remember {
         {
             // 手指落下立刻收掉惯性，别和手指抢
             inertiaJob.getAndSet(null)?.cancel()
+            panReported.set(false)
+            // 交互期间保持高帧率（静止 800ms 后由 scheduleIdleFps 降回）
+            enterActiveFps()
             stopCameraAnimation()
         }
     }
@@ -444,7 +437,9 @@ internal fun AmapMapView(
             // 按下就停：程序性动画在跑时，手指一落地图就不该再被它拽着走
             onGestureStart = onGestureStart,
             // 单指真的拖出 slop：退出自动跟随（缩放不退出，同 2026-10-19 口径）
-            onPan = panCallback,
+            onPan = {
+                if (panReported.compareAndSet(false, true)) panCallback()
+            },
         )
     }
     // 最近一次触摸的屏幕坐标。高德的 `OnMarkerClickListener` 只给 Marker、不给手指位置，
@@ -461,8 +456,8 @@ internal fun AmapMapView(
     // 那条也一起失效过（`lastTouch` 恒为 0,0）。
     DisposableEffect(aMap) {
         aMap.setOnMapTouchListener { event ->
-            // 只观察双指跨度，不消费事件：SDK 自己的缩放手势照常处理（见 scaleDetector）
-            scaleDetector.onTouchEvent(event)
+            // 只观察双指跨度，不消费事件：SDK 自己的缩放手势照常处理（见 inertia）
+            inertia.onTouch(event)
             touchTracker.onTouch(event)
             if (event.actionMasked == MotionEvent.ACTION_DOWN ||
                 event.actionMasked == MotionEvent.ACTION_UP
@@ -481,7 +476,10 @@ internal fun AmapMapView(
                 // 动画结束后（`cameraAnimating == false`）绝不在这里停——那会掐掉松手后的
                 // 惯性滑行（见 [stopCameraAnimation]）
                 if (cameraAnimating.get()) stopCameraAnimation()
-                panCallback()
+                // 拖动期间保持高帧率（按下事件被 SDK 吞掉时这里是唯一入口）
+                enterActiveFps()
+                // 每帧都会来，只报一次（见 panReported）
+                if (panReported.compareAndSet(false, true)) panCallback()
             }
 
             override fun onDoubleTap(x: Float, y: Float) = Unit
@@ -498,6 +496,21 @@ internal fun AmapMapView(
         }
     }
     val layers = remember(aMap, bitmaps, density) { AmapLayers(aMap, bitmaps, density) }
+    // 蓝点 / 朝向直接喂图层，不经过 Compose 状态（2026-12-12）：罗盘 10Hz、定位 0.5Hz，
+    // 走 collectAsState 会让 `AndroidView.update` 每 100ms 跑一遍（还带 O(n) 的图层比对），
+    // 拖动时正好叠加在地图渲染上。这里只在地图加载完之后收集。
+    LaunchedEffect(layers, mapLoaded, colors) {
+        if (!mapLoaded) return@LaunchedEffect
+        combine(userDotFlow, userHeadingFlow) { dot, heading -> dot to heading }
+            .collect { (dot, heading) ->
+                layers.updateUser(
+                    dot?.let { GcjPoint(it.lat, it.lng) },
+                    dot?.accuracyMeters ?: 0f,
+                    heading,
+                    colors,
+                )
+            }
+    }
     // 相机停稳后重算 P 图标的避让（见 AmapLayers.refreshSpotBadges）
     LaunchedEffect(layers, settleTick) {
         if (settleTick > 0) layers.refreshSpotBadges()
@@ -573,13 +586,17 @@ internal fun AmapMapView(
                 .fillMaxSize()
                 .onSizeChanged { mapSize = it },
             update = {
+            // 蓝点 / 精度 / 朝向**不进这份输入**（2026-12-12）：它们由下面的
+            // `LaunchedEffect` 直接喂 `layers.updateUser`，不经过 Compose 状态。
+            // 罗盘 10Hz 走 collectAsState 会让这里每 100ms 重组一次（还带 O(n) 的图层比对），
+            // 正好叠加在地图渲染上。
             val inputs = MapOverlayInputs(
                 colors = colors,
                 clusters = clusters,
                 selectedKey = selectedKey,
-                userPoint = userDot?.let { GcjPoint(it.lat, it.lng) },
-                userAccuracyMeters = userDot?.accuracyMeters ?: 0f,
-                userHeading = userHeading,
+                userPoint = null,
+                userAccuracyMeters = 0f,
+                userHeading = null,
                 ridePoint = if (rideLat != null && rideLng != null) {
                     GcjPoint(rideLat, rideLng)
                 } else {
@@ -597,31 +614,14 @@ internal fun AmapMapView(
                 selectedBikeCarNum = selectedBikeCarNum,
                 showCampusFence = showCampusFence,
             )
-            // 只比「静态图层」那一份：蓝点 / 精度 / 朝向不进这份比对（2026-11-17）。
-            // 罗盘 10Hz 更新，把它们算进来会每 100ms 全量重建一次标记（几十个 remove + add），
-            // 拖动与相机动画都会卡——蓝点由下面的 updateUser 单独增量更新。
-            val static = inputs.copy(
-                userPoint = null,
-                userHeading = null,
-                userAccuracyMeters = 0f,
-            )
             if (mapLoaded) {
-                if (drawn.value != static) {
+                if (drawn.value != inputs) {
                     layers.rebuild(inputs)
-                    drawn.value = static
+                    drawn.value = inputs
                 }
-                // 蓝点单独更新：罗盘 10Hz 跳动不该触发整层重建
-                layers.updateUser(
-                    inputs.userPoint,
-                    inputs.userAccuracyMeters,
-                    userHeading,
-                    colors,
-                )
             } else {
                 // 底图还没画出第一帧：先不落标记（此刻 add 上去的标记也看不见），
                 // 也不记「已画」——`mapLoaded` 翻转会让这一轮重组再跑一遍，那时一次画齐。
-                // 蓝点同理：这段窗口里别把 `lastUserKey` 记成"已画"，否则底图出来后
-                // 站定不动的用户要等下一条定位读数才有蓝点。
                 drawn.value = null
             }
             },
@@ -690,6 +690,8 @@ internal fun AmapMapView(
             ?.coerceIn(MIN_ZOOM.toDouble(), MAX_ZOOM.toDouble())
             ?.toFloat()
         suppressor.aim(request.lat, request.lng)
+        // 镜头动画期间保持高帧率（见 AMAP_RENDER_FPS_ACTIVE）
+        enterActiveFps()
         // 逐帧 `moveCamera` 期间每一帧都可能补一次 `onCameraChangeFinish`：整段动画算"程序性
         // 在跑"，一律吞掉（精确到帧，见 CameraSuppressor.beginMove）。用 finally 兜住取消 /
         // 异常：标志位挂住会让之后所有停手都上报不了
@@ -721,9 +723,12 @@ internal fun AmapMapView(
             suppressor.endMove()
         }
         appliedCallback(request.nonce)
-        // 程序性移动结束后补一次 P 图标避让重算：动画期间 `onCameraChangeFinish` 每帧都会来，
-        // 但那段被静默区吞掉了（见 onCameraChangeFinish），缩放变化没人处理
+        // 程序性移动结束后补一次视口与 P 图标避让：动画期间 `onCameraChangeFinish` 每帧都会来，
+        // 但那段直接 return 了（见 onCameraChangeFinish 的 `suppressor.isMoving` 短路）
+        viewportCallback(viewportHalfDiagonalMeters(mapView, bottomInset()))
         settleTick += 1
+        // 镜头动画结束：静止一会儿后降回低帧率省电
+        scheduleIdleFps()
     }
 }
 
@@ -862,8 +867,7 @@ private fun AMap.trimBasemapLayers() {
         .onFailure { Log.w(TAG_MAP, "关闭导航标注失败", it) }
     runCatching { setTouchPoiEnable(false) }
         .onFailure { Log.w(TAG_MAP, "关闭 POI 触摸命中失败", it) }
-    runCatching { setRenderFps(AMAP_RENDER_FPS) }
-        .onFailure { Log.w(TAG_MAP, "设置渲染帧率失败", it) }
+    // 渲染帧率不在这里设：它是动态的（静止 / 交互两档，见 AMAP_RENDER_FPS_IDLE 那段注释）
 }
 
 /** 地图加载占位的底色：高德底图在校区尺度的主色（实机截图采样）。 */
@@ -873,33 +877,28 @@ private const val AMAP_PLACEHOLDER_COLOR = 0xFFA4D5A9
 private const val TAG_MAP = "BikeMapAmap"
 
 /**
- * 底图渲染循环的目标帧率。
+ * 交互 / 镜头动画期间的底图渲染帧率。
  *
- * **60 就是 SDK 默认值，写在这里只是把 A/B 开关摆到明面上**：设备拖动时如果稳定在
- * 40 帧上下、帧时间忽长忽短，把这里改成 45 或 30 往往观感更稳（稳定的 30 比抖动的 45
- * 看着顺），代价是整体更"慢"。没有真机对比之前不要凭感觉改。
+ * **60 是 SDK 默认值**。2026-12-12 用户要求「跑满 120 帧」，这里用 120：矢量底图每帧
+ * 要重算几何 + 文字排版，校园尺度未必跑得满；真机若帧时间反而抖动，降回 60 或 45。
  */
-private const val AMAP_RENDER_FPS = 60
+private const val AMAP_RENDER_FPS_ACTIVE = 120
+
+/**
+ * 静止时的底图渲染帧率（2026-12-12，用户要求「性能不变的前提下减少耗电」）。
+ *
+ * 画面没有动画时 30fps 与 120fps 观感一致（蓝点 2 秒一跳、罗盘只在转手机时更新，
+ * 30fps 都接得住），渲染频率却省四倍。**别把两档合成一档**：合并回 60 就没有
+ * 「静止省电、交互满帧」这个取舍了；也别把 IDLE 降到 30 以下，高德 SDK 的下限未知。
+ */
+private const val AMAP_RENDER_FPS_IDLE = 30
+
+/** 相机停稳多久后降回 [AMAP_RENDER_FPS_IDLE]：太短会在惯性滑行 / 跟随补查时来回切。 */
+private const val IDLE_FPS_DELAY_MS = 800L
 
 /** 高德相机允许的级别：官方矢量底图到 20 级，超过没有更多细节。 */
 private const val MAX_ZOOM = 20f
 private const val MIN_ZOOM = 3f
-
-/**
- * 惯性缩放的参数（2026-12-12）。
- *
- * 速度 = 最后 [ZOOM_INERTIA_WINDOW_MS] 的「跨度对数 / 时长」；[ZOOM_INERTIA_TAU_MS]
- * 相当于手指离开后继续缩放的等效时长，[MAX_INERTIA_ZOOM] 是单次惯性最多再走多少级。
- * 上限取 Mapbox `MapGestureDetector` 的 `MAX_ABSOLUTE_SCALE_VELOCITY_CHANGE`（2.5 级）的一半。
- * 2026-12-12 调参记录：首版 120ms / 1.2 级 / 280ms → 用户「太弱」；260ms / 2.5 级 / 400ms
- * → 用户「太强」；现在取中间档 180ms / 1.8 级 / 340ms。
- */
-private const val ZOOM_PER_LOG_SPAN = 1.4427 // 1 / ln(2)：两指跨度翻倍 = 1 级
-private const val ZOOM_INERTIA_WINDOW_MS = 100L
-private const val ZOOM_INERTIA_TAU_MS = 180.0
-private const val MAX_INERTIA_ZOOM = 1.8f
-private const val MIN_INERTIA_ZOOM = 0.05f
-private const val ZOOM_INERTIA_MS = 340L
 
 /**
  * 等底图首帧的上限：超过就认定 key / 服务不可用，整层回退栅格。

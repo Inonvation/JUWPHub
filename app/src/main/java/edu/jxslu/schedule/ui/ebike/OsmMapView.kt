@@ -2,6 +2,7 @@ package edu.jxslu.schedule.ui.ebike
 
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Point
 import android.view.MotionEvent
 import android.view.ViewConfiguration
 import android.util.Log
@@ -14,6 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -22,7 +24,6 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import edu.jxslu.schedule.BuildConfig
 import edu.jxslu.schedule.domain.BikeCluster
 import edu.jxslu.schedule.domain.BikeNearby
@@ -33,6 +34,7 @@ import edu.jxslu.schedule.domain.NearbyBike
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import org.osmdroid.config.Configuration
@@ -46,13 +48,19 @@ import org.osmdroid.views.CustomZoomButtonsController
 import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.Overlay
 import java.io.File
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
+import kotlin.math.pow
+import kotlin.math.roundToInt
 
 /** 高德栅格真实瓦片最高级别：z19 起回空瓦片。 */
 private const val AMAP_NATIVE_MAX_ZOOM = 18
 
 /** 相机允许的最高级别：z19/z20 由 MapTileApproximater 用 z18 瓦片放大。 */
 private const val AMAP_MAX_ZOOM = 20
+
+/** 相机允许的最低级别（osmdroid 默认下限）。 */
+private const val AMAP_MIN_ZOOM = 3.0
 
 /**
  * 高德栅格瓦片（DESIGN §4.23）：512 像素档声明，详细路网底图（带注记）。
@@ -313,10 +321,6 @@ internal fun OsmMapView(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    // 蓝点朝向在本层收集（见参数注释）：罗盘的跳动只重组地图这一层，不波及整页
-    val userHeading by userHeadingFlow.collectAsStateWithLifecycle()
-    // 蓝点位置同理（2026-12-11）：连续定位每 2 秒一条，不该让整页跟着重组
-    val userDot by userDotFlow.collectAsStateWithLifecycle()
     // 回调每次重组刷新：地图监听器只建一次，闭包捕获旧 lambda 会读到过期状态
     val settleCallback by rememberUpdatedState(onCenterSettled)
     val moveCallback by rememberUpdatedState(onCenterMoved)
@@ -431,13 +435,16 @@ internal fun OsmMapView(
         update = { view ->
             // 只重画"画的东西真变了"的那一次（见 MapOverlayInputs 的注释）：页面上任何与地图
             // 无关的重组都会跑到这里，无脑 invalidate 就会把地图整幅重绘一遍
+            // 蓝点 / 精度 / 朝向**不进这份输入**（2026-12-12）：它们由下面的
+            // `LaunchedEffect` 直接写 `BikeMarkerOverlay`，不经过 Compose 状态。
+            // 罗盘 10Hz 走 collectAsState 会让这里每 100ms 跑一遍（含 O(n) 的图层比对）。
             val inputs = MapOverlayInputs(
                 colors = colors,
                 clusters = clusters,
                 selectedKey = selectedKey,
-                userPoint = userDot?.let { GcjPoint(it.lat, it.lng) },
-                userAccuracyMeters = userDot?.accuracyMeters ?: 0f,
-                userHeading = userHeading,
+                userPoint = null,
+                userAccuracyMeters = 0f,
+                userHeading = null,
                 ridePoint = if (rideLat != null && rideLng != null) {
                     GcjPoint(rideLat, rideLng)
                 } else {
@@ -463,9 +470,6 @@ internal fun OsmMapView(
                 overlay.bikes = inputs.bikes
                 overlay.byBike = inputs.byBike
                 overlay.selectedBikeCarNum = inputs.selectedBikeCarNum
-                overlay.userPoint = inputs.userPoint
-                overlay.userAccuracyMeters = inputs.userAccuracyMeters
-                overlay.userHeading = inputs.userHeading
                 overlay.ridePoint = inputs.ridePoint
                 overlay.highlightPoint = inputs.highlightPoint
                 overlay.highlightLabel = inputs.highlightLabel
@@ -485,6 +489,58 @@ internal fun OsmMapView(
             overlay.onRideTap = rideTapCallback
         },
     )
+
+    // 蓝点 / 朝向直接写 overlay，不经过 Compose 状态（2026-12-12）：罗盘 10Hz、定位 0.5Hz，
+    // 走 collectAsState 会让 `AndroidView.update` 每 100ms 跑一遍（含 O(n) 的图层比对）。
+    LaunchedEffect(overlay, mapView, colors) {
+        combine(userDotFlow, userHeadingFlow) { dot, heading -> dot to heading }
+            .collect { (dot, heading) ->
+                overlay.userPoint = dot?.let { GcjPoint(it.lat, it.lng) }
+                overlay.userAccuracyMeters = dot?.accuracyMeters ?: 0f
+                overlay.userHeading = heading
+                overlay.colors = colors
+                mapView.invalidate()
+            }
+    }
+
+    // 惯性缩放（2026-12-12）：与高德路径共用 [BikeZoomInertia] 的速度口径，这里把增量
+    // 落到 osmdroid 的「围绕屏幕焦点缩放」上（它没有 `zoomBy(delta, focus)` 这种 API）。
+    val inertiaScope = rememberCoroutineScope()
+    val inertiaJob = remember { AtomicReference<Job?>(null) }
+    val inertia = remember(context) {
+        BikeZoomInertia(
+            context = context,
+            onBegin = { inertiaJob.getAndSet(null)?.cancel() },
+            onInertia = { delta, focusX, focusY ->
+                inertiaJob.set(
+                    inertiaScope.launch {
+                        suppressor.beginMove()
+                        try {
+                            animateZoomByOsm(
+                                mapView,
+                                delta,
+                                Point(focusX.roundToInt(), focusY.roundToInt()),
+                                BikeZoomInertia.DURATION_MS,
+                            )
+                        } finally {
+                            suppressor.endMove()
+                            mapView.mapCenter?.let {
+                                settleCallback(it.latitude, it.longitude, mapView.zoomLevelDouble)
+                            }
+                        }
+                    },
+                )
+            },
+        )
+    }
+    // 只读不拦：返回 false，osmdroid 自己的手势照常处理
+    DisposableEffect(mapView, inertia) {
+        mapView.setOnTouchListener { _, event ->
+            inertia.onTouch(event)
+            false
+        }
+        onDispose { mapView.setOnTouchListener(null) }
+    }
 
     // 与 [AmapMapView] 同口径（2026-11-18）：地图生命周期跟**宿主窗口**走，不只跟组合走。
     // 否则 App 切后台时 osmdroid 的瓦片下载与重绘照旧跑（这条是回退路径，平时不可达，
@@ -566,6 +622,53 @@ internal fun OsmMapView(
 }
 
 /**
+ * 惯性缩放的栅格版（2026-12-12）：逐帧把缩放推进 `totalDelta` 级，围绕屏幕焦点。
+ *
+ * osmdroid 没有 `zoomBy(delta, focus)`：只能先 `setZoom`，再把中心挪到「焦点下的经纬度
+ * 缩放后仍停在原屏幕位置」的地方。经纬度线性插值在校园尺度（z16~z20）足够准，
+ * 纬度带来的经度比例差在几百米内可以忽略。
+ */
+private suspend fun animateZoomByOsm(
+    mapView: MapView,
+    totalDelta: Float,
+    focus: Point,
+    durationMs: Long,
+) {
+    var applied = 0f
+    val begin = withFrameMillis { it }
+    while (true) {
+        val now = withFrameMillis { it }
+        val t = ((now - begin).toFloat() / durationMs).coerceIn(0f, 1f)
+        // 与高德路径同一条曲线：1 - (1-t)^2，起步最快、收尾渐缓
+        val target = totalDelta * (1f - (1f - t) * (1f - t))
+        val step = target - applied
+        if (abs(step) > 1e-4f) {
+            zoomAround(mapView, step, focus)
+            applied = target
+        }
+        if (t >= 1f) break
+    }
+}
+
+/** 围绕屏幕焦点缩放 `delta` 级（osmdroid 版）。 */
+private fun zoomAround(mapView: MapView, delta: Float, focus: Point) {
+    val oldZoom = mapView.zoomLevelDouble
+    val newZoom = (oldZoom + delta).coerceIn(AMAP_MIN_ZOOM, AMAP_MAX_ZOOM.toDouble())
+    if (newZoom == oldZoom) return
+    val center = mapView.mapCenter ?: return
+    // 焦点可能落在视图边缘外（多指时），夹回视图内再取经纬度
+    val x = focus.x.coerceIn(0, (mapView.width - 1).coerceAtLeast(0))
+    val y = focus.y.coerceIn(0, (mapView.height - 1).coerceAtLeast(0))
+    val focusGeo = mapView.projection.fromPixels(x, y)
+    // 焦点下的地物要在缩放后仍落在同一屏幕点：新中心 = 焦点 + (旧中心 − 焦点) / 比例
+    val scale = 2.0.pow(newZoom - oldZoom)
+    val newLat = focusGeo.latitude + (center.latitude - focusGeo.latitude) / scale
+    val newLng = focusGeo.longitude + (center.longitude - focusGeo.longitude) / scale
+    mapView.controller.setZoom(newZoom)
+    mapView.controller.setCenter(GeoPoint(newLat, newLng))
+}
+
+/**
  * 程序性移动的「静默区」。
  *
  * 为什么需要：定位、回到校区、点分组联动都会让地图动，动了就一定触发滚动回调，
@@ -595,6 +698,14 @@ internal class CameraSuppressor {
      * 边界精确到帧；时间窗要么盖不住（动画比窗长）、要么盖过头（把用户的手势一起吞了）。
      */
     private var moving = false
+
+    /**
+     * 程序性动画 / 惯性缩放是否正在逐帧推进（2026-12-12）。
+     *
+     * 高德路径据此在 `onCameraChangeFinish` 里直接返回：那段回调每帧都会来，
+     * 视口投影与 P 避让不必逐帧算，动画结束后补一次就够。
+     */
+    val isMoving: Boolean get() = moving
 
     fun beginMove() {
         moving = true

@@ -721,19 +721,20 @@ min(档位上限, max(视口 × 1.2, 采样半径 × 1.5))`——放大到 z20 �
 - **闪屏**：`MapView` 是 SurfaceView，首帧之前那块是它自己的底色（偏白）。`TextureMapView`
   + alpha 淡入试过——动画掉帧，**已改回 `MapView`**；闪屏用「与页面同色的不透明占位 +
   `onMapLoaded` 后 180ms 淡出」盖住。
-- **惯性缩放**（2026-12-12，用户要求「高德地图官方那种体验感」）：SDK 的双指缩放松手即停，
-  没有惯性。现在用 `ScaleGestureDetector` **只观察**（不接管 SDK 缩放、不关缩放手势），
-  `onScaleEnd` 取最后 `ZOOM_INERTIA_WINDOW_MS`（100ms）的跨度变化算速度，按
-  `ZOOM_PER_LOG_SPAN`（1/ln2，两指跨度翻倍 = 1 级）折成级别差，乘 `ZOOM_INERTIA_TAU_MS`
-  （180ms）得到总增量、封顶 `MAX_INERTIA_ZOOM`（1.8 级），再用 `animateZoomBy` 围绕最后焦点
-  `zoomBy(step, Point)` 逐帧推进 340ms。手指落下（`onGestureStart`）立刻 cancel。
+- **惯性缩放两条路径共用一份口径**（2026-12-12，用户要求「高德地图官方那种体验感」）：
+  `ui/ebike/BikeZoomInertia.kt` 用 `ScaleGestureDetector` **只观察**（不接管 SDK 缩放、
+  不关缩放手势），`onScaleEnd` 取最后 100ms 的跨度变化，`zoomInertiaDelta` 折成级别差
+  （跨度翻倍 = 1 级，等效时长 180ms，封顶 1.8 级）。高德路径用 `animateZoomBy` +
+  `CameraUpdateFactory.zoomBy(step, focus)`；栅格路径用 `animateZoomByOsm` + `zoomAround`
+  （osmdroid 没有 `zoomBy(focus)`，按「焦点下的经纬度缩放后仍停在同一屏幕位置」反推新中心）。
+  两条都 340ms、同一条缓动曲线。手指落下（`onGestureStart`）立刻 cancel。
   **2026-12-12 调参记录：首版 120ms / 1.2 级 / 280ms 用户「太弱」→ 260ms / 2.5 级 / 400ms
   用户「太强」→ 现在 180ms / 1.8 级 / 340ms**。别再往两头调。
-  思路取自高德官方 `amap-demo/android-gesture-zoom`（ScaleGestureDetector +
-  `CameraUpdateFactory.zoomBy(delta, focus)`）与 Mapbox `MapGestureDetector` 的
-  `onScaleEnd` 速度动画（`zoomAddition = velocity * 2.5e-4`、时长按增量取）。
+  思路取自高德官方 `amap-demo/android-gesture-zoom`（ScaleGestureDetector + 焦点缩放）
+  与 Mapbox `MapGestureDetector` 的 `onScaleEnd` 速度动画。
   **别改成 `zoomTo`**：那会以视图中心缩放，捏合时画面往中心拽。惯性期间
   `suppressor.beginMove()` 吞掉逐帧回调，结束后补一次 `settleCallback`。
+  **栅格路径的 `setOnTouchListener` 必须返回 false**：只观察，osmdroid 自己的手势照常处理。
 - **相机**（2026-12-12 改口径，取代 2026-11-18 的「照抄 osmdroid」）：
   **时长按距离 + 缩放变化分档**（`cameraAnimDurationMs`，两条渲染路径共用）：
   ≤150m 260ms、≤600m 420ms、更远 600ms；缩放每级再兜 140ms、封顶 600ms。
@@ -766,15 +767,22 @@ min(档位上限, max(视口 × 1.2, 采样半径 × 1.5))`——放大到 z20 �
   `rebuild()` 之后、以及**相机停稳**（`settleTick`）——缩放变了但数据没变时也要重算。
   **`settleTick` 只在用户手势停稳 / 程序性动画结束后各 +1 一次**（2026-12-12）：逐帧
   `moveCamera` 期间 `onCameraChangeFinish` 每帧都会来，旧版在它开头无条件 +1，等于整段
-  相机动画里每帧都把几十个标记的屏幕距离全算一遍，正好压在动画那几帧上。现在被静默区
-  吞掉的回调不 +1，`camera` effect 收尾补一次。
+  相机动画里每帧都把几十个标记的屏幕距离全算一遍，正好压在动画那几帧上。现在
+  `suppressor.isMoving` 为 true 时**直接 return**（连视口投影都不算），动画结束后由
+  `camera` effect / 惯性协程的 finally 各补一次。别把这段删回"每帧都算"。
   被收起的 P 同时从命中测试里消失，与上面那条「P 不接点击」互补。
-- **别把蓝点/朝向放进图层比对**：罗盘 10Hz 会每 100ms 全量重建标记，必卡。
-  `MapOverlayInputs` 比对前先 `copy(userPoint = null, userHeading = null, userAccuracyMeters = 0f)`。
+- **蓝点 / 朝向不进 Compose 状态**（2026-12-12）：`AmapMapView` / `OsmMapView` 都不再
+  `collectAsState`，改用 `LaunchedEffect` + `combine(userDotFlow, userHeadingFlow)` 直接写
+  图层（高德 `layers.updateUser`、栅格 `overlay.userPoint` + `invalidate`）。罗盘 10Hz
+  走状态会让 `AndroidView.update` 每 100ms 跑一遍（含 O(n) 的图层比对），拖动时正好
+  叠加在渲染上。`MapOverlayInputs` 里蓝点/朝向恒为 null / 0，**别加回去**。
 - **停手判定**：高德的 `onCameraChangeFinish` 就是「相机真的停住」，比 osmdroid 那个 120ms
   轮询准，所以高德路径不用 `SettleWatcher`；程序性移动仍由 `CameraSuppressor` 吃掉，
   `aim` 存的就是 GCJ-02（两条路径同基准，没有显示基准转换了）。单指拖动仍自己看 touch
   （`MapTouchTracker`）用来退出自动跟随。
+  **`onUserPan` 一次手势只报一次**（2026-12-12）：`onScroll` 每帧都会来，旧版每帧都调
+  `onUserPanned`（写一次页面状态）。现在 `panReported` 在 `ACTION_DOWN` 重置、
+  `onScroll` / `onPan` 里 CAS 只报一次。
 - **停动画只在按下与程序性动画期间**（2026-12-12）：`onScroll` 每帧都会回调，旧版在它里面
   无条件调 `aMap.stopAnimation()`，把 SDK 的惯性滑动（fling）也逐帧掐掉，松手就定住。
   现在 `ACTION_DOWN` / `POINTER_DOWN` 停一次（`MapTouchTracker.onGestureStart`），`onScroll`
@@ -811,10 +819,14 @@ min(档位上限, max(视口 × 1.2, 采样半径 × 1.5))`——放大到 z20 �
      重组一次画齐——否则 `drawn` 会把"已画"记在一个还没出图的图层上。
   **剩下的卡顿是矢量底图本身的每帧开销**（几何装配 + 文字排版 + 标注避让），不是我们的图层。
   还能往下压的三条，都有代价：自定义地图样式砍 POI 标注（最大头，要在高德后台生成样式
-  并与 key 绑定）、`setRenderFps` 降到 30（稳但 30fps）、把地图视图高度缩到可见区
-  （省约 25% 像素，但要动面板与地图的布局契约，风险中等）。
-  **`setRenderFps` 保持 60**（= SDK 默认）：设备帧时间忽长忽短时降到 45/30 可能更稳，但那要
-  真机 A/B，没有实测数据不要凭感觉改（`AMAP_RENDER_FPS` 常量）。
+  并与 key 绑定）、把地图视图高度缩到可见区（省约 25% 像素，但要动面板与地图的布局契约，
+  风险中等）、视口过滤车标（见下）。
+  **渲染帧率是动态两档**（2026-12-12，用户要求「跑满 120 帧」+「性能不变的前提下省电」）：
+  交互 / 镜头动画 / 惯性期间 `AMAP_RENDER_FPS_ACTIVE`（120），停稳 `IDLE_FPS_DELAY_MS`
+  （800ms）后降到 `AMAP_RENDER_FPS_IDLE`（30）。静止时画面没有动画，30fps 与 120fps
+  观感一致，渲染频率省四倍；手指按下（`onGestureStart`）、`onScroll`、`onCameraChange`、
+  `camera` effect 都会立刻升回 120。**别把两档合成一档**，也别把 IDLE 降到 30 以下
+  （SDK 下限未知）。`applyFps` 只在值真变时调 SDK，别每帧设。
   **视口过滤车标没做**：高德 GL 渲染器自己按视口裁剪覆盖物，做了只会多一轮"拖回去要补回来"
   的增删抖动。
 - **缓存**：高德 SDK 的瓦片在 `getExternalFilesDir(null)/amap`，与 osmdroid 的 `cache.db`、
