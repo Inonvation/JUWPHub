@@ -823,8 +823,20 @@ private class AmapLayers(
             zIndex: Float,
             payload: MarkerPayload? = null,
             anchorY: Float = 0.5f,
+            /**
+             * 删掉重建（2026-12-12）。
+             *
+             * 高德的绘制顺序跟"标记加入那一刻"绑：复用已有标记只改 `zIndex` 不会重排，
+             * 于是"选中那辆"在刷新后会被这一轮新建的邻居盖回去（用户报「刷新后又顶到下层」）。
+             * 每轮重建它一个，代价是一删一加，换来"永远最后加入"。
+             */
+            recreate: Boolean = false,
         ) {
             live += key
+            if (recreate) {
+                markers.remove(key)?.remove()
+                icons.remove(key)
+            }
             val position = LatLng(lat, lng)
             val existing = markers[key]
             if (existing == null) {
@@ -866,7 +878,12 @@ private class AmapLayers(
         }
         // 车辆：聚合圈 / 逐辆图标
         if (inputs.byBike) {
+            val selected = inputs.selectedBikeCarNum
             inputs.bikes.forEach { bike ->
+                // 选中那辆**不在这里画**：它要单独一层（见下），而 `marker()` 复用已有标记时
+                // 只改 `zIndex` 属性——高德不会为已添加的标记重排绘制顺序，抬不上去。
+                // 必须换一个 key 新建，层级在创建那一刻定死。
+                if (bike.carNum == selected) return@forEach
                 marker(
                     key = "bike:" + bike.carNum,
                     lat = bike.lat,
@@ -875,15 +892,25 @@ private class AmapLayers(
                     zIndex = Z_BIKE,
                     payload = MarkerPayload.Bike(bike.carNum),
                 )
-                if (bike.carNum == inputs.selectedBikeCarNum) {
-                    marker(
-                        key = "sel:" + bike.carNum,
-                        lat = bike.lat,
-                        lng = bike.lng,
-                        icon = bitmaps.bikeSelection(colors),
-                        zIndex = Z_BIKE + 1,
-                    )
-                }
+            }
+            // 选中那辆：图标 + 描边**在同一张位图里**、走 `Z_BIKE_SELECTED`（2026-12-12）。
+            //
+            // 为什么必须是**独立的位图**（[AmapMarkerBitmaps.bikeSelected] 而不是普通车标 +
+            // 外圈）：高德按 `BitmapDescriptor` 分批绘制，而 `descriptorFor` 按位图缓存
+            // ——所有可用车共用同一个描述符，同一批里的 zIndex 排不开（真机两轮验证：
+            // 外圈能置顶、车标本体永远被邻居盖住）。换一张位图 = 换一个描述符 = 单独一批，
+            // 层级才真的生效。
+            inputs.bikes.firstOrNull { it.carNum == selected }?.let { bike ->
+                marker(
+                    key = "bikeSel:" + bike.carNum,
+                    lat = bike.lat,
+                    lng = bike.lng,
+                    icon = bitmaps.bikeSelected(bike, colors),
+                    zIndex = Z_BIKE_SELECTED,
+                    payload = MarkerPayload.Bike(bike.carNum),
+                    // 每轮重建：刷新后新建的邻居会把复用的旧标记压回去（见 recreate 的注释）
+                    recreate = true,
+                )
             }
         } else {
             inputs.clusters.forEach { cluster ->
@@ -1139,6 +1166,15 @@ private class AmapLayers(
         const val Z_SPOT = 3f
         const val Z_SPOT_BADGE = 4f
         const val Z_BIKE = 5f
+
+        /**
+         * 选中那辆车（2026-12-12）：比普通车高一点、比「找车高亮」低。
+         *
+         * 同一处桩上十几辆车的坐标只差几米，全部同级时谁后画谁在上面——选中那辆会被
+         * 邻居盖住（用户报「突出显示没在最顶层」）。它单独一层，**不需要**压过
+         * [Z_HIGHLIGHT]（那是"找这辆车"的指示圈）与 [Z_RIDE]（我的车）。
+         */
+        const val Z_BIKE_SELECTED = 5.5f
         const val Z_HIGHLIGHT = 6f
         const val Z_RIDE = 7f
         const val Z_ACCURACY = 8f

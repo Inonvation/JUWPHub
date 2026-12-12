@@ -471,12 +471,23 @@ internal class BikeMarkerOverlay(private val density: Float) : Overlay() {
             if (canvas.offscreen(x, y, margin)) continue
             val icon = bikeIcon(bikeColor(bike))
             canvas.drawBitmap(icon, x - icon.width / 2f, y - icon.height / 2f, null)
-            if (bike.carNum == selectedBikeCarNum) {
-                ring.strokeWidth = 2.5f * density
-                ring.color = colors.selectedRing
-                canvas.drawCircle(x, y, bikeIconRadiusPx + 2f * density, ring)
-            }
         }
+        // 选中那辆**最后单独画**（2026-12-12 用户报「突出显示没在最顶层」）：同一处桩上
+        // 十几辆车坐标只差几米，画在循环里的话后面任何一辆都会把它的描边盖掉。
+        val selected = bikes.firstOrNull { it.carNum == selectedBikeCarNum } ?: return
+        mapView.project(selected.lat, selected.lng, out)
+        val sx = out.x.toFloat()
+        val sy = out.y.toFloat()
+        if (canvas.offscreen(sx, sy, margin)) return
+        val icon = bikeIcon(bikeColor(selected))
+        // 白晕 + 选中色描边：把选中那辆从一堆同级车标里"抠"出来（与高德路径同一套观感，
+        // 见 `AmapMarkerBitmaps.bikeSelected`）。晕要画在图标**之前**，否则会把车标盖掉。
+        fill.color = Color.WHITE
+        canvas.drawCircle(sx, sy, bikeIconRadiusPx + 3.5f * density, fill)
+        canvas.drawBitmap(icon, sx - icon.width / 2f, sy - icon.height / 2f, null)
+        ring.strokeWidth = 2.5f * density
+        ring.color = colors.selectedRing
+        canvas.drawCircle(sx, sy, bikeIconRadiusPx + 3f * density, ring)
     }
 
     /** 单车图标的颜色：与聚合圈同一套语义，只是按这一辆自己的状态判。 */

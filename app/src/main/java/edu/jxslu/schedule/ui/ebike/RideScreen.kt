@@ -1021,6 +1021,8 @@ fun RideScreen(
                             haptics.tap()
                             ebikeViewModel.onCarInput(carNum)
                             pickedCar = carNum
+                            // 与聚合模式点数字一致：把镜头对到它身上（离得近时不动）
+                            viewModel.selectBike(carNum)
                         },
                         // 蓝点与朝向都走独立流（2026-12-11）：连续定位每 2 秒一条、罗盘 10Hz，
                         // 当参数传会让整页（含列表里每张卡）跟着重组，只重组地图这一层
@@ -1054,7 +1056,12 @@ fun RideScreen(
                         // 点地图空白处 = 收起已展开的停车点卡（2026-12-11 用户要求）：
                         // 展开态原来只有两个出口（再点同一个数字 / 面板里再点一次卡片头），
                         // 手落在空白处时那两处都不顺路。
-                        onBlankTap = { viewModel.dismissExpanded() },
+                        onBlankTap = {
+                            viewModel.dismissExpanded()
+                            // 点空白处同样取消选中的车（2026-12-12 用户要求）：地图高亮、
+                            // 行高亮、下方车辆卡一起收起
+                            pickedCar = null
+                        },
                         onRideTap = {
                             haptics.tap()
                             rideMarkerLat?.let { lat ->
@@ -1199,9 +1206,18 @@ fun RideScreen(
                             viewModel.onClusterTap(key)
                         },
                         onPick = { carNum ->
-                            // 点列表里的车 = 动作条换成车辆卡；触感由 RideBikeRow 自己发
-                            ebikeViewModel.onCarInput(carNum)
-                            pickedCar = carNum
+                            // 再点一次同一辆 = 取消选中（2026-12-12 用户要求）：地图高亮、
+                            // 行高亮、下方车辆卡一起收起，动作条回到主动作
+                            if (pickedCar == carNum) {
+                                pickedCar = null
+                            } else {
+                                // 点列表里的车 = 动作条换成车辆卡；触感由 RideBikeRow 自己发
+                                ebikeViewModel.onCarInput(carNum)
+                                pickedCar = carNum
+                                // 镜头跟过去（2026-12-12 用户报「点了车地图不动」）：
+                                // 车已经在眼前时它自己会不动，见 selectBike 的注释
+                                viewModel.selectBike(carNum)
+                            }
                         },
                         onUnlock = { carNum -> requestKvcxAction(KvcxAction.UNLOCK, carNum) },
                         onResetToCampus = {

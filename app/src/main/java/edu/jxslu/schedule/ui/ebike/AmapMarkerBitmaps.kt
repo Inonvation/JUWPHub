@@ -108,18 +108,32 @@ internal class AmapMarkerBitmaps(private val density: Float) {
         }
     }
 
-    /** 选中车标外面那圈加粗描边：单独一张透明位图，叠在车标之上。 */
-    fun bikeSelection(colors: BikeMarkerColors): Bitmap =
-        cached("bikeSel|${colors.selectedRing}") {
-            val radiusDp = BIKE_ICON_DP / 2f + 2f
-            val size = pxInt((radiusDp + 2f) * 2f)
+    /** 选中那辆车的车标：白晕 + 选中色描边 + 与普通车同尺寸的车标本体（2026-12-12）。 */
+    fun bikeSelected(bike: NearbyBike, colors: BikeMarkerColors): Bitmap {
+        val color = bikeColor(bike, colors)
+        return cached("bikeSel|$color|${colors.selectedRing}") {
+            val radiusDp = BIKE_ICON_DP / 2f
+            val size = pxInt((radiusDp + 5f) * 2f)
             val bmp = newBitmap(size)
             val canvas = Canvas(bmp)
-            ring.strokeWidth = px(2.5f)
+            val center = size / 2f
+            // 白晕：把选中那辆从一堆同级车标里"抠"出来，不靠叠色
+            fill.color = Color.WHITE
+            canvas.drawCircle(center, center, px(radiusDp + 3.5f), fill)
+            // 选中色外圈
             ring.color = colors.selectedRing
-            canvas.drawCircle(size / 2f, size / 2f, px(radiusDp), ring)
+            ring.strokeWidth = px(2.5f)
+            canvas.drawCircle(center, center, px(radiusDp + 3f), ring)
+            // 车标本体：尺寸与普通图标一致，免得选中时突然"变大"
+            fill.color = color
+            canvas.drawCircle(center, center, px(radiusDp) - px(1.5f), fill)
+            ring.color = Color.WHITE
+            ring.strokeWidth = px(1.5f)
+            canvas.drawCircle(center, center, px(radiusDp) - px(1.5f), ring)
+            drawScooter(canvas, center, center - px(0.6f), Color.WHITE)
             bmp
         }
+    }
 
     /** 当前用车：外晕 + 实心圆 + 白描边 + 白色小车。 */
     fun ride(colors: BikeMarkerColors): Bitmap =

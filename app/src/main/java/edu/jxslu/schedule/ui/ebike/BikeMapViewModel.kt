@@ -1049,6 +1049,30 @@ class BikeMapViewModel(
     }
 
     /**
+     * 选中一辆车（面板里点车辆行）：车在画面外就把镜头移过去（2026-12-12 用户报
+     * 「点面板的车辆后地图不会移动到对应车辆的位置」）。
+     *
+     * 与聚合模式对齐：那边点卡片走 [onClusterTap]，本来就会移镜头；「按车辆」这条
+     * 之前只设了选中态，镜头一动不动。
+     *
+     * **离得近就不动**（[SELECT_RECENTER_METERS]）：用户点的就是眼前这辆，镜头再滑一下
+     * 反而晃眼；而且点地图上的图标走的也是这条（`onBikeTap` → 页面选中），
+     * 那一下车一定在画面里，不该跳。
+     */
+    fun selectBike(carNum: String) {
+        if (carNum.isBlank()) return
+        val bike = _uiState.value.bikes.firstOrNull { it.carNum == carNum } ?: return
+        if (BikeNearby.distanceMeters(pendingLat, pendingLng, bike.lat, bike.lng) <
+            SELECT_RECENTER_METERS
+        ) {
+            return
+        }
+        // 用户点名看这辆车：跟随让位（点「定位」或开始骑行会重新打开）
+        stopFollowing()
+        pushCamera(bike.lat, bike.lng, zoom = null, animated = true)
+    }
+
+    /**
      * 把镜头移到某个点（点「当前用车」标记 / 卡片上的「定位到车」）。
      * 程序性移动，静默窗口会吃掉随之而来的滚动回调，因此**不触发重查**——
      * 那批车已经取回来了，重查只会让列表当场换一批内容。
@@ -2312,6 +2336,14 @@ class BikeMapViewModel(
          * 「刷新」按钮 `force` 不受它限制（用户明确要最新）。
          */
         private const val ZONE_RETRY_MS = 2 * 60 * 1000L
+
+        /**
+         * 面板里点车时"车已经在眼前"的判据（米，2026-12-12）：离镜头中心比这还近就不移镜头。
+         *
+         * 40 米 ≈ 放大档下一屏的十分之一，肉眼看不出位移；比它远才动，用户才觉得
+         * "点了它就跳到它那儿"。点地图上的车标也走同一条判定，那时车一定在画面里，不该跳。
+         */
+        private const val SELECT_RECENTER_METERS = 40.0
 
         /**
          * 列表与地图最多画多少处停车点（2026-10-01）。
