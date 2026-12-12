@@ -26,6 +26,34 @@ import kotlinx.coroutines.flow.StateFlow
 internal const val VIEWPORT_SANITY_METERS = 100.0
 
 /**
+ * 程序性相机动画的时长（毫秒）：按**这次要走多远**分档，不再固定 400 / 1000。
+ *
+ * 2026-12-12 用户报「缩放或移动地图体验生硬」：旧版照抄 osmdroid 的两档（带缩放 400ms、
+ * 只平移 1000ms），点一辆 40 米外的车也要滑满 1 秒，像慢动作；2 公里外点「回到校区」
+ * 又显得赶。现在按距离分三档，缩放变化再兜一个下限（每级 140ms，最多到远距档）。
+ *
+ * 两条渲染路径共用这一份口径（[AmapMapView] / [OsmMapView]）。
+ * 曲线只有高德那条能自定义（`PathInterpolator`），osmdroid 的 `animateTo` 固定
+ * `AccelerateDecelerateInterpolator`——它是回退路径，接受这点差异。
+ */
+internal fun cameraAnimDurationMs(distanceMeters: Double, zoomDelta: Float): Long {
+    val byDistance = when {
+        distanceMeters <= CAMERA_NEAR_METERS -> CAMERA_NEAR_MS
+        distanceMeters <= CAMERA_FAR_METERS -> CAMERA_MID_MS
+        else -> CAMERA_FAR_MS
+    }
+    val byZoom = (zoomDelta * CAMERA_ZOOM_STEP_MS).toLong().coerceAtMost(CAMERA_FAR_MS)
+    return maxOf(byDistance, byZoom)
+}
+
+private const val CAMERA_NEAR_METERS = 150.0
+private const val CAMERA_FAR_METERS = 600.0
+private const val CAMERA_NEAR_MS = 260L
+private const val CAMERA_MID_MS = 420L
+private const val CAMERA_FAR_MS = 600L
+private const val CAMERA_ZOOM_STEP_MS = 140f
+
+/**
  * 地图底图的选择器（DESIGN §3.9 / §4.23，2026-11-17）。
  *
  * 两条渲染路径**同一份参数契约**，页面只跟这里打交道：

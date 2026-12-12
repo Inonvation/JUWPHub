@@ -5,7 +5,8 @@ import android.graphics.Color
 import android.graphics.Point
 import android.util.Log
 import android.view.MotionEvent
-import android.view.animation.AccelerateDecelerateInterpolator
+import android.view.ScaleGestureDetector
+import android.view.animation.PathInterpolator
 import android.view.ViewConfiguration
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
@@ -18,6 +19,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -60,11 +62,16 @@ import edu.jxslu.schedule.domain.GcjPoint
 import edu.jxslu.schedule.domain.KvcxZones
 import edu.jxslu.schedule.domain.NearbyBike
 import edu.jxslu.schedule.ui.theme.Motion
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.math.abs
 import kotlin.math.hypot
+import kotlin.math.ln
 import kotlin.math.roundToInt
 
 /**
@@ -271,14 +278,16 @@ internal fun AmapMapView(
                     }
 
                     override fun onCameraChangeFinish(position: CameraPosition?) {
-                        // 停手就重算一次 P 图标的避让（缩放变了，重叠关系也变了）。
-                        // 放在吞掉回调的判断**之前**：程序性移动同样会让缩放变化。
-                        settleTick += 1
                         val target = position?.target ?: return
-                        // 视口尺寸同理先回报（2026-11-21）：几何量，与"这次回调吃不吃"无关
+                        // 视口尺寸先回报（2026-11-21）：几何量，与"这次回调吃不吃"无关
                         val halfDiagonal = viewportHalfDiagonalMeters(this@apply, bottomInset())
                         viewportCallback(halfDiagonal)
+                        // 程序性动画期间**不重算** P 图标避让（2026-12-12）：逐帧 `moveCamera`
+                        // 时这个回调每帧都会来，旧版每帧 `settleTick += 1` → 每帧把几十个标记的
+                        // 屏幕距离全算一遍，正好压在相机动画那几帧上。动画结束后由 camera
+                        // effect 补一次（见 `settleTick += 1` 那行）。
                         if (suppressor.shouldSwallow(target.latitude, target.longitude)) return
+                        settleTick += 1
                         settleCallback(target.latitude, target.longitude, position.zoom.toDouble())
                     }
                 })
@@ -306,35 +315,136 @@ internal fun AmapMapView(
             }
     }
     /**
-     * 用户接管地图（拖动 / 双指缩放）：先停掉程序性相机动画，再清掉 [CameraSuppressor]
-     * 的静默区（2026-11-19）。
+     * 用户接管地图：停掉程序性相机动画 + 清掉 [CameraSuppressor] 的静默区（2026-11-19）。
+     *
+     * **只在手指按下和程序性动画期间调**（2026-12-12，用户报「缩放或移动地图生硬」）：
+     * `onScroll` 每帧都会回调，旧版在它里面无条件调 `stopAnimation()`——高德的惯性滑动
+     * （fling）也是内部动画，拖动中被逐帧停掉，松手就立刻定住，看着像"拖不动"。现在：
+     * 手指按下（ACTION_DOWN / POINTER_DOWN）停一次；`onScroll` 只在 [cameraAnimating] 为
+     * true（程序性动画还没退出）时补停一次，动画结束后绝不再停。
      *
      * **缩放也要走这一步**（2026-12-11，修用户报「视角停到某块区域老是刷新不出来，
-     * 放大缩小都没有」）：旧版只有单指拖动才清，而双指缩放不触发 `onScroll`——刚点过
-     * 「定位」（程序性移动开 1.2 秒静默窗）之后立刻缩放，缩放的 `onCameraChangeFinish`
-     * 会被静默区吃掉，之后没有回调，这一片就再也不查。
+     * 放大缩小都没有」）：双指缩放不触发 `onScroll`，而缩放的 `onCameraChangeFinish`
+     * 可能被静默区吃掉，之后没有回调，这一片就再也不查。
      *
      * 与退出跟随分开：[onUserPan] 才是"用户要看别处"的意思，缩放不退出跟随。
      */
-    val clearSuppressor: () -> Unit = remember {
+    val stopCameraAnimation: () -> Unit = remember {
         {
             interrupted.set(true)
             aMap.stopAnimation()
             suppressor.clear()
         }
     }
-    val onUserTakeOver: () -> Unit = remember {
+    // true = 程序性相机动画正在跑。`onScroll` 只在这段时间里补停一次（见 [stopCameraAnimation]）：
+    // 动画结束后用户松手的惯性滑行（fling）也是 SDK 的内部动画，不能再停
+    val cameraAnimating = remember { AtomicBoolean(false) }
+
+    // 惯性缩放（2026-12-12，用户要求「高德地图官方那种体验感」）：SDK 的双指缩放松手即停，
+    // 这里用 [ScaleGestureDetector] **只观察**手势、不接管 SDK 的缩放本身，在 `onScaleEnd`
+    // 按最后一段的缩放速度补一段衰减动画。思路取自高德官方 `android-gesture-zoom` demo
+    // （ScaleGestureDetector + `CameraUpdateFactory.zoomBy(delta, focus)`）与 Mapbox 的
+    // `MapGestureDetector`（onScaleEnd 按速度算 zoomAddition，再跑一段 scaleAnimator）。
+    val scope = rememberCoroutineScope()
+    val inertiaJob = remember { AtomicReference<Job?>(null) }
+    val scaleDetector = remember(context, aMap) {
+        ScaleGestureDetector(
+            context,
+            object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                private var windowStartSpan = 0f
+                private var windowStartAt = 0L
+                private var lastSpan = 0f
+                private var lastAt = 0L
+                private var lastFocusX = 0f
+                private var lastFocusY = 0f
+
+                override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
+                    // 新手势开始先收掉上一段惯性：留到 onScaleEnd 再 cancel 的话，旧协程的
+                    // finally 会把 `suppressor.moving` 清掉，正好踩在新惯性的 beginMove 后面
+                    inertiaJob.getAndSet(null)?.cancel()
+                    windowStartSpan = detector.currentSpan
+                    windowStartAt = detector.eventTime
+                    lastSpan = windowStartSpan
+                    lastAt = windowStartAt
+                    lastFocusX = detector.focusX
+                    lastFocusY = detector.focusY
+                    return true
+                }
+
+                override fun onScale(detector: ScaleGestureDetector): Boolean {
+                    // 速度只看**最后一段**（[ZOOM_INERTIA_WINDOW_MS]）的跨度变化：整段手势可能
+                    // 先张后合、平均速度接近零，而松手前那一下才是用户想让它继续的方向
+                    if (detector.eventTime - windowStartAt > ZOOM_INERTIA_WINDOW_MS) {
+                        windowStartSpan = lastSpan
+                        windowStartAt = lastAt
+                    }
+                    lastSpan = detector.currentSpan
+                    lastAt = detector.eventTime
+                    lastFocusX = detector.focusX
+                    lastFocusY = detector.focusY
+                    return true
+                }
+
+                override fun onScaleEnd(detector: ScaleGestureDetector) {
+                    val durationMs = (lastAt - windowStartAt).coerceAtLeast(1L)
+                    if (windowStartSpan <= 0f || lastSpan <= 0f) return
+                    // 跨度翻倍 = 放大一级（`ZOOM_PER_LOG_SPAN` 把 ln(跨度比) 折成级别差）
+                    val zoomPerMs = ln((lastSpan / windowStartSpan).toDouble()) *
+                        ZOOM_PER_LOG_SPAN / durationMs
+                    val total = (zoomPerMs * ZOOM_INERTIA_TAU_MS)
+                        .coerceIn(-MAX_INERTIA_ZOOM.toDouble(), MAX_INERTIA_ZOOM.toDouble())
+                        .toFloat()
+                    if (BuildConfig.DEBUG) {
+                        Log.d(
+                            TAG_MAP,
+                            "惯性缩放: ${"%.4f".format(zoomPerMs)} 级/ms × " +
+                                "${durationMs}ms → ${"%.2f".format(total)} 级",
+                        )
+                    }
+                    if (abs(total) < MIN_INERTIA_ZOOM) return
+                    val focus = Point(lastFocusX.roundToInt(), lastFocusY.roundToInt())
+                    // 上一段惯性已在 onScaleBegin 收掉，这里直接换成新的
+                    inertiaJob.set(
+                        scope.launch {
+                            suppressor.beginMove()
+                            try {
+                                animateZoomBy(aMap, total, focus, ZOOM_INERTIA_MS)
+                            } finally {
+                                suppressor.endMove()
+                                settleTick += 1
+                                aMap.cameraPosition?.let {
+                                    settleCallback(
+                                        it.target.latitude,
+                                        it.target.longitude,
+                                        it.zoom.toDouble(),
+                                    )
+                                }
+                            }
+                        },
+                    )
+                }
+            },
+        ).apply {
+            // 双击拖动缩放（quick scale）与手写笔缩放都不做：本页的双击是 SDK 的放大一级
+            isQuickScaleEnabled = false
+            isStylusScaleEnabled = false
+        }
+    }
+
+    val onGestureStart: () -> Unit = remember {
         {
-            clearSuppressor()
-            panCallback()
+            // 手指落下立刻收掉惯性，别和手指抢
+            inertiaJob.getAndSet(null)?.cancel()
+            stopCameraAnimation()
         }
     }
     val touchTracker = remember {
         MapTouchTracker(
             touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat(),
-            onPan = onUserTakeOver,
-            // 双指缩放：清静默区，但**不退出跟随**（缩放时用户仍看着自己，同 2026-10-19 口径）
-            onPinch = clearSuppressor,
+            // 按下就停：程序性动画在跑时，手指一落地图就不该再被它拽着走
+            onGestureStart = onGestureStart,
+            // 单指真的拖出 slop：退出自动跟随（缩放不退出，同 2026-10-19 口径）
+            onPan = panCallback,
         )
     }
     // 最近一次触摸的屏幕坐标。高德的 `OnMarkerClickListener` 只给 Marker、不给手指位置，
@@ -351,6 +461,8 @@ internal fun AmapMapView(
     // 那条也一起失效过（`lastTouch` 恒为 0,0）。
     DisposableEffect(aMap) {
         aMap.setOnMapTouchListener { event ->
+            // 只观察双指跨度，不消费事件：SDK 自己的缩放手势照常处理（见 scaleDetector）
+            scaleDetector.onTouchEvent(event)
             touchTracker.onTouch(event)
             if (event.actionMasked == MotionEvent.ACTION_DOWN ||
                 event.actionMasked == MotionEvent.ACTION_UP
@@ -364,7 +476,13 @@ internal fun AmapMapView(
         // 事件挤掉，`MapTouchTracker` 那种"从 DOWN 攒 slop"的判据就可能整段手势都判不出来。
         // `onScroll` 由 SDK 的手势引擎在**真的把地图拖动**之后回调，与触摸流的疏密无关。
         aMap.setAMapGestureListener(object : AMapGestureListener {
-            override fun onScroll(dx: Float, dy: Float) = onUserTakeOver()
+            override fun onScroll(dx: Float, dy: Float) {
+                // 兜底：SDK 吞掉 ACTION_DOWN 时，程序性动画期间也要让手指接管；
+                // 动画结束后（`cameraAnimating == false`）绝不在这里停——那会掐掉松手后的
+                // 惯性滑行（见 [stopCameraAnimation]）
+                if (cameraAnimating.get()) stopCameraAnimation()
+                panCallback()
+            }
 
             override fun onDoubleTap(x: Float, y: Float) = Unit
             override fun onSingleTap(x: Float, y: Float) = Unit
@@ -586,35 +704,28 @@ internal fun AmapMapView(
                     },
                 )
             } else {
-                // 逐帧缓动（2026-11-17 起；2026-11-18 对齐栅格路径的观感）。
+                // 逐帧缓动（2026-11-17 起；2026-12-12 改时长与曲线）。
                 // 高德自带的 animateCamera 只有线性插值，这里自己按帧推进。
-                // 时长与曲线**照抄 osmdroid**（见 [cameraAnimMs] 的注释）：用户要求"视角移动
-                // 和栅格地图体验一致"，两边参数一样才不会一快一慢、一个匀速一个缓。
+                // 时长按距离分档、曲线起步快收尾缓（见 [animateCameraEased]）。
                 val targetZoom = zoom ?: aMap.cameraPosition?.zoom ?: BikeNearby.DEFAULT_ZOOM.toFloat()
                 interrupted.set(false)
-                animateCameraEased(aMap, target, targetZoom, cameraAnimMs(zoom != null), interrupted)
+                cameraAnimating.set(true)
+                try {
+                    animateCameraEased(aMap, target, targetZoom, interrupted)
+                } finally {
+                    // 动画结束 / 被手指打断：之后 `onScroll` 不再停动画，惯性滑行才能走完
+                    cameraAnimating.set(false)
+                }
             }
         } finally {
             suppressor.endMove()
         }
         appliedCallback(request.nonce)
+        // 程序性移动结束后补一次 P 图标避让重算：动画期间 `onCameraChangeFinish` 每帧都会来，
+        // 但那段被静默区吞掉了（见 onCameraChangeFinish），缩放变化没人处理
+        settleTick += 1
     }
 }
-
-/**
- * 相机动画时长：与 osmdroid 那条路径逐项对齐。
- *
- * osmdroid 6.1.18 的 `MapController.animateTo` 走 `ValueAnimator`，时长只有两档
- * （反编译 `MapController` / `DefaultConfigurationProvider` 确认）：
- * - 带缩放（`animateTo(target, zoom, 400L)`）→ **400 ms**；
- * - 只平移（`animateTo(target)`，时长为 null）→ `animationSpeedDefault` = **1000 ms**。
- *
- * 曲线也是 `ValueAnimator` 的默认值 `AccelerateDecelerateInterpolator`（两端慢、中间快），
- * 见 [animateCameraEased]。**别改成按距离插值**：那会让"定位"与"回校区"两条路各走各的手感，
- * 正是这次要消掉的不一致。
- */
-private fun cameraAnimMs(withZoom: Boolean): Long =
-    if (withZoom) CAMERA_ANIM_ZOOM_MS else CAMERA_ANIM_PAN_MS
 
 /**
  * 带缓动的相机动画：逐帧 `moveCamera`，位移与缩放共用同一个缓动进度。
@@ -622,8 +733,12 @@ private fun cameraAnimMs(withZoom: Boolean): Long =
  * 为什么不用 SDK 自带的：`animateCamera(update, duration, cb)` 只有线性插值这一个档，
  * 长距离移动看着像「匀速平移」，用户直接反馈「死板」。
  *
- * 曲线用 [AccelerateDecelerateInterpolator]（= osmdroid 那边 `ValueAnimator` 的默认值），
- * 起步与收尾都慢，与栅格路径的观感一致。
+ * 时长按**实际要走多远 + 缩放变化**分档（[cameraAnimDurationMs]），不再固定 1000 / 400
+ * （2026-12-12）：点一辆 40 米外的车不该滑满一秒，2 公里外点「回到校区」也不该显得赶。
+ *
+ * 曲线用 `PathInterpolator(0.4, 0, 0.2, 1)`（= FastOutSlowIn）：起步快、收尾稳。
+ * osmdroid 那条回退路径的 `animateTo` 只吃时长、插值固定 `AccelerateDecelerate`，
+ * 两边曲线略有差异，主路径优先。
  *
  * 三个细节：
  * - 用 `withFrameMillis` 对齐屏幕帧，不自己 sleep，掉帧时不会追帧；
@@ -634,7 +749,6 @@ private suspend fun animateCameraEased(
     aMap: AMap,
     target: LatLng,
     targetZoom: Float,
-    durationMs: Long,
     interrupted: AtomicBoolean,
 ) {
     val start = aMap.cameraPosition
@@ -645,7 +759,11 @@ private suspend fun animateCameraEased(
     val startLat = start.target.latitude
     val startLng = start.target.longitude
     val startZoom = start.zoom
-    val interpolator = AccelerateDecelerateInterpolator()
+    val durationMs = cameraAnimDurationMs(
+        distanceMeters = BikeNearby.distanceMeters(startLat, startLng, target.latitude, target.longitude),
+        zoomDelta = abs(targetZoom - startZoom),
+    )
+    val interpolator = PathInterpolator(0.4f, 0f, 0.2f, 1f)
     val begin = withFrameMillis { it }
     while (!interrupted.get()) {
         val now = withFrameMillis { it }
@@ -665,6 +783,36 @@ private suspend fun animateCameraEased(
     // 收尾落到精确目标：浮点累加会留几厘米误差，最后一帧直接给定值
     if (!interrupted.get()) {
         aMap.moveCamera(CameraUpdateFactory.newLatLngZoom(target, targetZoom))
+    }
+}
+
+/**
+ * 逐帧缩放：围绕屏幕焦点把缩放级别推进 `totalDelta` 级，收尾渐缓。
+ *
+ * 惯性缩放用（2026-12-12）。必须用 `CameraUpdateFactory.zoomBy(step, focus)` 而不是
+ * `zoomTo`：前者以焦点为锚点，手指下面那块地图不会漂；后者以视图中心缩放，捏合时
+ * 画面会往中心"拽"。
+ */
+private suspend fun animateZoomBy(
+    aMap: AMap,
+    totalDelta: Float,
+    focus: Point,
+    durationMs: Long,
+) {
+    var applied = 0f
+    val begin = withFrameMillis { it }
+    while (true) {
+        val now = withFrameMillis { it }
+        val t = ((now - begin).toFloat() / durationMs).coerceIn(0f, 1f)
+        // 1 - (1-t)^2：起步最快、收尾渐缓，与松手后继续滑行的惯性一致
+        val eased = 1f - (1f - t) * (1f - t)
+        val target = totalDelta * eased
+        val step = target - applied
+        if (abs(step) > 1e-4f) {
+            aMap.moveCamera(CameraUpdateFactory.zoomBy(step, focus))
+            applied = target
+        }
+        if (t >= 1f) break
     }
 }
 
@@ -737,11 +885,21 @@ private const val AMAP_RENDER_FPS = 60
 private const val MAX_ZOOM = 20f
 private const val MIN_ZOOM = 3f
 
-/** 带缩放的相机动画时长（毫秒）：osmdroid 那边传的就是 `400L`，照抄。 */
-private const val CAMERA_ANIM_ZOOM_MS = 400L
-
-/** 只平移的相机动画时长（毫秒）：osmdroid 的 `animationSpeedDefault`，照抄。 */
-private const val CAMERA_ANIM_PAN_MS = 1_000L
+/**
+ * 惯性缩放的参数（2026-12-12）。
+ *
+ * 速度 = 最后 [ZOOM_INERTIA_WINDOW_MS] 的「跨度对数 / 时长」；[ZOOM_INERTIA_TAU_MS]
+ * 相当于手指离开后继续缩放的等效时长，[MAX_INERTIA_ZOOM] 是单次惯性最多再走多少级。
+ * 上限取 Mapbox `MapGestureDetector` 的 `MAX_ABSOLUTE_SCALE_VELOCITY_CHANGE`（2.5 级）的一半。
+ * 2026-12-12 调参记录：首版 120ms / 1.2 级 / 280ms → 用户「太弱」；260ms / 2.5 级 / 400ms
+ * → 用户「太强」；现在取中间档 180ms / 1.8 级 / 340ms。
+ */
+private const val ZOOM_PER_LOG_SPAN = 1.4427 // 1 / ln(2)：两指跨度翻倍 = 1 级
+private const val ZOOM_INERTIA_WINDOW_MS = 100L
+private const val ZOOM_INERTIA_TAU_MS = 180.0
+private const val MAX_INERTIA_ZOOM = 1.8f
+private const val MIN_INERTIA_ZOOM = 0.05f
+private const val ZOOM_INERTIA_MS = 340L
 
 /**
  * 等底图首帧的上限：超过就认定 key / 服务不可用，整层回退栅格。
@@ -1247,9 +1405,14 @@ private fun viewportHalfDiagonalMeters(mapView: MapView, bottomInsetPx: Int): Do
  */
 private class MapTouchTracker(
     private val touchSlop: Float,
+    /**
+     * 手指按下（含第二根手指）：停掉程序性相机动画、清静默区。
+     *
+     * 单独一条回调（2026-12-12）：`onScroll` 每帧都会来，停动画只能做一次，
+     * 否则会把松手后的惯性滑行一起掐掉（见 `AmapMapView.stopCameraAnimation`）。
+     */
+    private val onGestureStart: () -> Unit = {},
     private val onPan: () -> Unit,
-    /** 双指按下（缩放开始）：清静默区，但**不**退出跟随（见 `AmapMapView.clearSuppressor`）。 */
-    private val onPinch: () -> Unit = {},
 ) {
     private var downX = 0f
     private var downY = 0f
@@ -1261,11 +1424,12 @@ private class MapTouchTracker(
                 panned = false
                 downX = event.x
                 downY = event.y
+                onGestureStart()
             }
 
             MotionEvent.ACTION_POINTER_DOWN -> {
                 panned = true
-                onPinch()
+                onGestureStart()
             }
 
             MotionEvent.ACTION_MOVE -> {

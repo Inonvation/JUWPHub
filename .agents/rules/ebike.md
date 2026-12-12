@@ -721,12 +721,26 @@ min(档位上限, max(视口 × 1.2, 采样半径 × 1.5))`——放大到 z20 �
 - **闪屏**：`MapView` 是 SurfaceView，首帧之前那块是它自己的底色（偏白）。`TextureMapView`
   + alpha 淡入试过——动画掉帧，**已改回 `MapView`**；闪屏用「与页面同色的不透明占位 +
   `onMapLoaded` 后 180ms 淡出」盖住。
-- **相机**（2026-11-18 用户要求「视角移动和栅格地图体验一致」）：**时长与曲线照抄 osmdroid**，
-  别再按距离插值。osmdroid 6.1.18 的 `MapController.animateTo` 走 `ValueAnimator`，只有两档：
-  带缩放 400ms、只平移 `animationSpeedDefault` = 1000ms（反编译 `MapController` /
-  `DefaultConfigurationProvider` 确认），曲线是 `ValueAnimator` 默认的
-  `AccelerateDecelerateInterpolator`。高德这边对应 `CAMERA_ANIM_ZOOM_MS` /
-  `CAMERA_ANIM_PAN_MS` + `animateCameraEased` 里的同一个插值器。
+- **惯性缩放**（2026-12-12，用户要求「高德地图官方那种体验感」）：SDK 的双指缩放松手即停，
+  没有惯性。现在用 `ScaleGestureDetector` **只观察**（不接管 SDK 缩放、不关缩放手势），
+  `onScaleEnd` 取最后 `ZOOM_INERTIA_WINDOW_MS`（100ms）的跨度变化算速度，按
+  `ZOOM_PER_LOG_SPAN`（1/ln2，两指跨度翻倍 = 1 级）折成级别差，乘 `ZOOM_INERTIA_TAU_MS`
+  （180ms）得到总增量、封顶 `MAX_INERTIA_ZOOM`（1.8 级），再用 `animateZoomBy` 围绕最后焦点
+  `zoomBy(step, Point)` 逐帧推进 340ms。手指落下（`onGestureStart`）立刻 cancel。
+  **2026-12-12 调参记录：首版 120ms / 1.2 级 / 280ms 用户「太弱」→ 260ms / 2.5 级 / 400ms
+  用户「太强」→ 现在 180ms / 1.8 级 / 340ms**。别再往两头调。
+  思路取自高德官方 `amap-demo/android-gesture-zoom`（ScaleGestureDetector +
+  `CameraUpdateFactory.zoomBy(delta, focus)`）与 Mapbox `MapGestureDetector` 的
+  `onScaleEnd` 速度动画（`zoomAddition = velocity * 2.5e-4`、时长按增量取）。
+  **别改成 `zoomTo`**：那会以视图中心缩放，捏合时画面往中心拽。惯性期间
+  `suppressor.beginMove()` 吞掉逐帧回调，结束后补一次 `settleCallback`。
+- **相机**（2026-12-12 改口径，取代 2026-11-18 的「照抄 osmdroid」）：
+  **时长按距离 + 缩放变化分档**（`cameraAnimDurationMs`，两条渲染路径共用）：
+  ≤150m 260ms、≤600m 420ms、更远 600ms；缩放每级再兜 140ms、封顶 600ms。
+  曲线在高德路径是 `PathInterpolator(0.4, 0, 0.2, 1)`（FastOutSlowIn，起步快、收尾稳）；
+  osmdroid 的 `animateTo` 只吃时长、插值固定 `AccelerateDecelerate`，回退路径接受这点差异。
+  旧版固定「只平移 1000ms / 带缩放 400ms」，点一辆 40 米外的车也要滑满一秒，用户 2026-12-12
+  报「缩放或移动地图体验生硬」。**别再退回固定两档**。
   **相机请求必须等 `onMapLoaded` 之后再执行**——高德首帧会重置相机，早发的会被吞掉
   （症状：进页面不跟到我的位置）。
 - **进页的镜头与数据同源**（2026-11-19，修「刚进快趣出行有时看不到停车点和车」）：
@@ -750,6 +764,10 @@ min(档位上限, max(视口 × 1.2, 采样半径 × 1.5))`——放大到 z20 �
   在**屏幕距离** 24dp 内发现可点标记（聚合圈 / 车标 / 我的车）就把 P 收起来（`isVisible=false`）。
   判据必须是屏幕距离，不是经纬度——同一对标记在 z16 与 z19 下的间距差十倍。重算时机两处：
   `rebuild()` 之后、以及**相机停稳**（`settleTick`）——缩放变了但数据没变时也要重算。
+  **`settleTick` 只在用户手势停稳 / 程序性动画结束后各 +1 一次**（2026-12-12）：逐帧
+  `moveCamera` 期间 `onCameraChangeFinish` 每帧都会来，旧版在它开头无条件 +1，等于整段
+  相机动画里每帧都把几十个标记的屏幕距离全算一遍，正好压在动画那几帧上。现在被静默区
+  吞掉的回调不 +1，`camera` effect 收尾补一次。
   被收起的 P 同时从命中测试里消失，与上面那条「P 不接点击」互补。
 - **别把蓝点/朝向放进图层比对**：罗盘 10Hz 会每 100ms 全量重建标记，必卡。
   `MapOverlayInputs` 比对前先 `copy(userPoint = null, userHeading = null, userAccuracyMeters = 0f)`。
@@ -757,6 +775,12 @@ min(档位上限, max(视口 × 1.2, 采样半径 × 1.5))`——放大到 z20 �
   轮询准，所以高德路径不用 `SettleWatcher`；程序性移动仍由 `CameraSuppressor` 吃掉，
   `aim` 存的就是 GCJ-02（两条路径同基准，没有显示基准转换了）。单指拖动仍自己看 touch
   （`MapTouchTracker`）用来退出自动跟随。
+- **停动画只在按下与程序性动画期间**（2026-12-12）：`onScroll` 每帧都会回调，旧版在它里面
+  无条件调 `aMap.stopAnimation()`，把 SDK 的惯性滑动（fling）也逐帧掐掉，松手就定住。
+  现在 `ACTION_DOWN` / `POINTER_DOWN` 停一次（`MapTouchTracker.onGestureStart`），`onScroll`
+  只在 `cameraAnimating` 为 true（程序性动画还没退出）时补停一次，动画结束后绝不再停。
+  **别把 `stopAnimation` 加回 `onScroll`**，也别退回"每次手势只停一次"的写法——那样
+  SDK 吞掉 `ACTION_DOWN` 时手指按不住正在跑的动画。
 - **高德的手势必须挂 `aMap.setOnMapTouchListener` / `setAMapGestureListener`，别挂
   `mapView.setOnTouchListener`**（2026-11-19 修用户报「走两步镜头就被拽回当前位置、拖图也
   甩不掉」）：高德 `MapView` 是 FrameLayout，图面是它构造函数里 `addView` 进来的子 View，

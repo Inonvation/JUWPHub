@@ -46,6 +46,7 @@ import org.osmdroid.views.CustomZoomButtonsController
 import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.Overlay
 import java.io.File
+import kotlin.math.abs
 
 /** 高德栅格真实瓦片最高级别：z19 起回空瓦片。 */
 private const val AMAP_NATIVE_MAX_ZOOM = 18
@@ -523,6 +524,21 @@ internal fun OsmMapView(
         val maxZoom = AMAP_MAX_ZOOM.toDouble()
         val zoom = request.zoom?.coerceAtMost(maxZoom)
         suppressor.aim(targetPoint.lat, targetPoint.lng)
+        // 时长按距离 + 缩放变化分档（2026-12-12，与高德路径同一份口径，见 cameraAnimDurationMs）：
+        // 旧的固定 1000ms 只平移 / 400ms 带缩放，点近处的车像慢动作、远处又赶
+        // `mapCenter` 是平台类型、可能在首帧为 null（onScroll 里同样判过），拿不到就按 0 米算
+        val currentCenter = mapView.mapCenter
+        val distanceMeters = if (currentCenter != null) {
+            BikeNearby.distanceMeters(
+                currentCenter.latitude,
+                currentCenter.longitude,
+                targetPoint.lat,
+                targetPoint.lng,
+            )
+        } else {
+            0.0
+        }
+        val currentZoom = mapView.zoomLevelDouble
         when {
             // 恢复上次视野：直接落位，不该从校园中心慢慢滑过去
             !request.animated -> {
@@ -530,10 +546,18 @@ internal fun OsmMapView(
                 mapView.controller.setCenter(target)
             }
             // 定位 / 点分组联动：保持用户当前缩放，别把他调好的视野拉回默认级别
-            zoom == null -> mapView.controller.animateTo(target)
-            // 400ms 是 osmdroid 相机动画自己的时长，不套 Compose 的 Motion 四档——
-            // 它跑在 View 层的动画线程上
-            else -> mapView.controller.animateTo(target, zoom, 400L)
+            zoom == null -> mapView.controller.animateTo(
+                target,
+                currentZoom,
+                cameraAnimDurationMs(distanceMeters, 0f),
+            )
+            // 时长按距离分档；osmdroid 的 `animateTo` 插值固定 AccelerateDecelerate，
+            // 高德那条自己按帧走 FastOutSlowIn，曲线差异只存在于回退路径
+            else -> mapView.controller.animateTo(
+                target,
+                zoom,
+                cameraAnimDurationMs(distanceMeters, abs(zoom - currentZoom).toFloat()),
+            )
         }
         // 瞄准点**不清**：移动结束不等于事件结束，osmdroid 之后还会补一次滚动回调，
         // 由瞄准点的 30 米半径兜住。清早了照样会多触发一次重查
