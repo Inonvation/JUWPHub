@@ -158,7 +158,10 @@ dependencies {
 
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.material3:material3")
-    implementation("androidx.compose.material:material-icons-extended")
+    // material-icons-extended 已移除（2026-12-12）：全仓只用到 History 与 FileDownload
+    // 两个扩展图标，已换成 HugeIcons 的同名图标。其余用到的（Close / Refresh / Settings /
+    // Search / Share / Home / Add / Check / Delete / KeyboardArrowDown / ArrowBack）都在
+    // material3 传递带进来的 material-icons-core 里，不额外声明。
 
     implementation("com.squareup.retrofit2:retrofit:2.11.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")

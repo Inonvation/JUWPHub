@@ -20,7 +20,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -73,6 +72,7 @@ import edu.jxslu.schedule.ui.jwvw.JwImportMode
 import kotlinx.coroutines.launch
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.BellRing
+import me.rerere.hugeicons.stroke.FileDownload
 
 /** 「全部」档的选中哨兵值：学期号/学年号不可能出现的字符串，避免与真实数据撞值。 */
 private const val SCOPE_ALL = "\u0000all"
@@ -596,7 +596,7 @@ private fun ExportTranscriptCard(
             )
         }
         Icon(
-            Icons.Filled.FileDownload,
+            HugeIcons.FileDownload,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.primary,
         )

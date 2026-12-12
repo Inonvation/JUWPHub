@@ -35,7 +35,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.History
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -92,6 +91,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import me.rerere.hugeicons.HugeIcons
+import me.rerere.hugeicons.stroke.History
 import java.io.File
 import java.io.IOException
 
@@ -251,7 +252,7 @@ fun TranscriptScreen(onBack: () -> Unit) {
                     IconButton(
                         onClick = { SubpageActivity.start(context, SubpageScreen.TRANSCRIPTS) },
                     ) {
-                        Icon(Icons.Filled.History, contentDescription = "最近导出")
+                        Icon(HugeIcons.History, contentDescription = "最近导出")
                     }
                 },
             )
