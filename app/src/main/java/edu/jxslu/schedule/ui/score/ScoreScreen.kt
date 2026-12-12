@@ -1,6 +1,14 @@
 package edu.jxslu.schedule.ui.score
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,11 +23,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -35,6 +45,7 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -42,9 +53,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -68,7 +81,9 @@ import edu.jxslu.schedule.ui.common.AppCard
 import edu.jxslu.schedule.ui.common.AppCardRow
 import edu.jxslu.schedule.ui.common.LoadingHint
 import edu.jxslu.schedule.ui.common.SectionHeader
+import edu.jxslu.schedule.ui.common.rememberAppHaptics
 import edu.jxslu.schedule.ui.jwvw.JwImportMode
+import edu.jxslu.schedule.ui.theme.Motion
 import kotlinx.coroutines.launch
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.BellRing
@@ -86,8 +101,9 @@ private const val SCOPE_ALL = "\u0000all"
  * 评教未完成（pendingReview）的课程不显示分数也不进统计，单独呈现「待评教」标记，
  * 避免用户误以为成绩丢失。
  *
- * 顶部「导出带章成绩单」（DESIGN §3.14）是另一个数据源：出的是教务处签章系统生成的正式单据，
- * 与本页的本地成绩库无关，所以放在学期/学年分组之外（不随 chip 变化）。
+ * 「导出带章成绩单」（DESIGN §3.14）是另一个数据源：出的是教务处签章系统生成的正式单据，
+ * 与本页的本地成绩库无关。2026-12-12 起入口挂在汇总卡右侧（[TranscriptAction]），
+ * 不占列表位置；空态没有汇总卡，另给一张说明卡。
  *
  * 列表排序（DESIGN §4.15）：设置页三档——默认/成绩/绩点，只作用于学期分组内部；
  * 加权平均分与平均绩点不计任选课（通识任选、专业任选等），汇总卡展示计算公式并标注「仅供参考」。
@@ -121,16 +137,23 @@ fun ScoreScreen(onBack: () -> Unit) {
     val includeFreeElectives by prefsStore.scoreIncludeFreeElectives.collectAsState(initial = false)
     val groupByYear by prefsStore.scoreGroupByYear.collectAsState(initial = false)
     val sortMode by prefsStore.scoreSortMode.collectAsState(initial = ScoreSortMode.Default)
-    var selectedTerm by remember { mutableStateOf<String?>(null) }
-    var selectedYear by remember { mutableStateOf<String?>(null) }
+    // 具体选中项只记在页内（rememberSaveable：转屏不丢，也不落 DataStore）；
+    // 分组模式 / 排序 / 任选课口径才进 DataStore
+    var selectedTerm by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedYear by rememberSaveable { mutableStateOf<String?>(null) }
 
-    // 列表到位后的默认选择：最新有数据的学期/学年；用户切换后以用户为准
+    // 列表到位后的默认选择：最新有数据的学期/学年；用户切换后以用户为准。
+    // **首帧数据未到（列表为空）时必须直接返回**：转屏后恢复出来的选中项要靠这两条
+    // 效果校验，拿空列表去比会把恢复值当成「已失效」清掉，再落到默认项上
+    // （2026-12-12 真机/模拟器实测：转屏后 大二 被重置回 大三）。
     LaunchedEffect(terms) {
+        if (terms.isEmpty()) return@LaunchedEffect
         if (selectedTerm == null || (selectedTerm != SCOPE_ALL && selectedTerm !in terms)) {
             selectedTerm = terms.firstOrNull()
         }
     }
     LaunchedEffect(yearGroups) {
+        if (yearGroups.isEmpty()) return@LaunchedEffect
         if (selectedYear != SCOPE_ALL && yearGroups.none { it.academicYear == selectedYear }) {
             selectedYear = yearGroups.firstOrNull()?.academicYear
         }
@@ -152,6 +175,20 @@ fun ScoreScreen(onBack: () -> Unit) {
         else -> allByTerm[selectedTerm]?.let {
             ScoreCalculator.summarize(selectedTerm.orEmpty(), it, includeFreeElectives)
         }
+    }
+
+    // 筛选卡收起态的摘要：一行说清「按哪种口径、正在看哪一段」，
+    // 让「收起」不等于「藏起来」——不展开也知道当前筛选。
+    val scopeSummary = if (groupByYear) {
+        val label = if (selectedYear == SCOPE_ALL) {
+            "全部"
+        } else {
+            yearGroups.firstOrNull { it.academicYear == selectedYear }?.displayLabel() ?: "全部"
+        }
+        "按学年 · $label"
+    } else {
+        val label = if (selectedTerm == SCOPE_ALL) "全部" else selectedTerm ?: "全部"
+        "按学期 · $label"
     }
 
     Scaffold(
@@ -258,108 +295,237 @@ fun ScoreScreen(onBack: () -> Unit) {
                     else -> ScoreCalculator.sort(allByTerm[selectedTerm].orEmpty(), sortMode)
                         .map { ScoreRow.Record(it) }
                 }
+                val recordCount = rows.count { it is ScoreRow.Record }
+                val listState = rememberLazyListState()
+                // 换学期 / 换学年 / 换分组后回到顶部：列表已经换成另一份数据，停在原滚动位置
+                // 会让人以为「切了没反应」，或者直接落在新学期列表的中段
+                val scopeKey = if (groupByYear) {
+                    "y:${selectedYear.orEmpty()}"
+                } else {
+                    "t:${selectedTerm.orEmpty()}"
+                }
+                // 只在**切换**时回顶：`remember` 在转屏后重新初始化为当前 scope，
+                // 否则每次重组（含转屏）都会把恢复出来的滚动位置顶回第一行
+                var lastScope by remember { mutableStateOf(scopeKey) }
+                LaunchedEffect(scopeKey) {
+                    if (scopeKey != lastScope) {
+                        lastScope = scopeKey
+                        if (listState.firstVisibleItemIndex > 0 ||
+                            listState.firstVisibleItemScrollOffset > 0
+                        ) {
+                            listState.animateScrollToItem(0)
+                        }
+                    }
+                }
 
-                LazyColumn(
+                Column(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(padding),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                        horizontal = 16.dp,
-                        vertical = 12.dp,
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    item {
-                        AppCard(contentPadding = PaddingValues(12.dp)) {
-                            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                                SegmentedButton(
-                                    selected = !groupByYear,
-                                    onClick = { scope.launch { prefsStore.setScoreGroupByYear(false) } },
-                                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                                ) { Text("按学期") }
-                                SegmentedButton(
-                                    selected = groupByYear,
-                                    onClick = { scope.launch { prefsStore.setScoreGroupByYear(true) } },
-                                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                                ) { Text("按学年") }
-                            }
-                            Spacer(Modifier.height(8.dp))
-                            if (groupByYear) {
-                                YearChips(
-                                    groups = yearGroups,
-                                    selected = selectedYear,
-                                    onSelect = { selectedYear = it },
-                                )
-                            } else {
-                                TermChips(
-                                    terms = terms,
-                                    selected = selectedTerm,
-                                    onSelect = { selectedTerm = it },
-                                )
-                            }
+                    // 筛选卡常驻在列表之外（不随列表滚走）：滚到中段也能换学期；
+                    // 它自己展开/收起的高度动画也就不会把下面每一行都拖进
+                    // `animateItem` 的位移动画（见 .agents/rules/ui-common.md「自身高度会动画的列表项」）
+                    ScoreFilterCard(
+                        groupByYear = groupByYear,
+                        onGroupByYearChange = { scope.launch { prefsStore.setScoreGroupByYear(it) } },
+                        scopeSummary = scopeSummary,
+                        terms = terms,
+                        selectedTerm = selectedTerm,
+                        onSelectTerm = { selectedTerm = it },
+                        yearGroups = yearGroups,
+                        selectedYear = selectedYear,
+                        onSelectYear = { selectedYear = it },
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp),
+                    )
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        item {
+                            SummaryCard(
+                                summary,
+                                total = recordCount,
+                                includeFreeElectives = includeFreeElectives,
+                                onExportTranscript = { TranscriptActivity.start(context) },
+                            )
                         }
-                    }
-                    item {
-                        SummaryCard(
-                            summary,
-                            total = rows.count { it is ScoreRow.Record },
-                            includeFreeElectives = includeFreeElectives,
-                        )
-                    }
-                    item {
-                        SectionHeader(
-                            title = "成绩明细",
-                            trailing = "${rows.count { it is ScoreRow.Record }} 门",
-                            horizontalPadding = 0.dp,
-                            topPadding = 6.dp,
-                            bottomPadding = 0.dp,
-                        )
-                    }
-                    // key 用库里主键（`ScoreRecord.id` 是 Room 自增 PK，全表唯一），
-                    // 所以不再有「同课号多行撞 key」的顾虑——那是当初不设 key 的原因，
-                    // 现在键从数据库来，撞不上。有了 key 才能上 animateItem：
-                    // 切学期 / 换排序时逐行滑走，而不是整屏硬跳（2026-11-06 批 4-5）。
-                    items(
-                        rows,
-                        key = { row ->
+                        item {
+                            SectionHeader(
+                                title = "成绩明细",
+                                trailing = "$recordCount 门",
+                                horizontalPadding = 0.dp,
+                                topPadding = 6.dp,
+                                bottomPadding = 0.dp,
+                            )
+                        }
+                        // key 用库里主键（`ScoreRecord.id` 是 Room 自增 PK，全表唯一），
+                        // 所以不再有「同课号多行撞 key」的顾虑——那是当初不设 key 的原因，
+                        // 现在键从数据库来，撞不上。有了 key 才能上 animateItem：
+                        // 切学期 / 换排序时逐行滑走，而不是整屏硬跳（2026-11-06 批 4-5）。
+                        items(
+                            rows,
+                            key = { row ->
+                                when (row) {
+                                    is ScoreRow.Header -> "t:${row.term}"
+                                    is ScoreRow.Record -> "s:${row.record.id}"
+                                }
+                            },
+                        ) { row ->
                             when (row) {
-                                is ScoreRow.Header -> "t:${row.term}"
-                                is ScoreRow.Record -> "s:${row.record.id}"
+                                is ScoreRow.Header ->
+                                    TermSectionHeader(row.term, row.count, Modifier.animateItem())
+                                is ScoreRow.Record ->
+                                    ScoreCard(row.record, Modifier.animateItem())
                             }
-                        },
-                    ) { row ->
-                        when (row) {
-                            is ScoreRow.Header ->
-                                TermSectionHeader(row.term, row.count, Modifier.animateItem())
-                            is ScoreRow.Record ->
-                                ScoreCard(row.record, Modifier.animateItem())
                         }
-                    }
-                    item {
-                        ExportTranscriptCard(
-                            onClick = { TranscriptActivity.start(context) },
-                        )
-                    }
-                    item {
-                        Text(
-                            "数据按学期整体替换存储；重新导入相同学期会覆盖。" +
-                                "清空学期在「成绩设置」里操作。",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-                            modifier = Modifier.padding(top = 4.dp),
-                        )
+                        item {
+                            Text(
+                                "数据按学期整体替换存储；重新导入相同学期会覆盖。" +
+                                    "清空学期在「成绩设置」里操作。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+                                modifier = Modifier.padding(top = 4.dp),
+                            )
+                        }
                     }
                 }
             }
         }
     }
-
 }
 
 /** 列表行：按学年视图里学期小节头与成绩卡混排。 */
 private sealed interface ScoreRow {
     data class Header(val term: String, val count: Int) : ScoreRow
     data class Record(val record: ScoreRecord) : ScoreRow
+}
+
+/**
+ * 筛选卡：**默认收起**，收起态只有一行「按学期 · 2025-2026-2」摘要 + 展开箭头；
+ * 点开才出现「按学期 / 按学年」分段按钮与学期 / 学年 chips，选完自动收起。
+ *
+ * 为什么收起（2026-12-12 用户口径）：展开态要占掉首屏一百来 dp，而筛选是一次性动作，
+ * 选完空间应该还给汇总与成绩明细。收起不等于藏起来——摘要那一行就写着当前口径与范围。
+ *
+ * 为什么常驻在列表之外：列表里放高度会动画的项，`animateItem()` 的位移动画会对下面每一项
+ * 都生效，展开过程中每行都被判成「位置变了」（见 `.agents/rules/ui-common.md`）。放在
+ * 列表上方还顺带解决了「滚到中段想换学期得先滚回顶部」。
+ */
+@Composable
+private fun ScoreFilterCard(
+    groupByYear: Boolean,
+    onGroupByYearChange: (Boolean) -> Unit,
+    scopeSummary: String,
+    terms: List<String>,
+    selectedTerm: String?,
+    onSelectTerm: (String) -> Unit,
+    yearGroups: List<YearGroup>,
+    selectedYear: String?,
+    onSelectYear: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    // 只记在页内（rememberSaveable）：进页一律收起，转屏不丢
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val haptics = rememberAppHaptics()
+    AppCard(modifier = modifier, contentPadding = PaddingValues(0.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClickLabel = if (expanded) "收起筛选" else "展开筛选") {
+                    haptics.tap()
+                    expanded = !expanded
+                }
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = scopeSummary,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            val arrowAngle by animateFloatAsState(
+                targetValue = if (expanded) 180f else 0f,
+                // 展开慢一档、收起快一档，与下面 AnimatedVisibility 的两段配对
+                animationSpec = if (expanded) Motion.reveal() else Motion.state(),
+                label = "filterArrow",
+            )
+            Icon(
+                imageVector = Icons.Filled.KeyboardArrowDown,
+                contentDescription = null,
+                modifier = Modifier.padding(start = 6.dp).rotate(arrowAngle),
+                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
+            )
+        }
+        AnimatedVisibility(
+            visible = expanded,
+            enter = expandVertically(Motion.reveal(), expandFrom = Alignment.Top) +
+                fadeIn(Motion.reveal()),
+            exit = shrinkVertically(Motion.state(), shrinkTowards = Alignment.Top) +
+                fadeOut(Motion.state()),
+        ) {
+            Column(modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    SegmentedButton(
+                        selected = !groupByYear,
+                        onClick = {
+                            if (groupByYear) {
+                                haptics.toggle()
+                                onGroupByYearChange(false)
+                            }
+                        },
+                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                    ) { Text("按学期") }
+                    SegmentedButton(
+                        selected = groupByYear,
+                        onClick = {
+                            if (!groupByYear) {
+                                haptics.toggle()
+                                onGroupByYearChange(true)
+                            }
+                        },
+                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                    ) { Text("按学年") }
+                }
+                Spacer(Modifier.height(8.dp))
+                // 两种分组的 chips 同高（单行 chip），所以只做淡入淡出，不引 SizeTransform
+                Crossfade(
+                    targetState = groupByYear,
+                    animationSpec = Motion.state(),
+                    label = "filterChips",
+                ) { byYear ->
+                    if (byYear) {
+                        YearChips(
+                            groups = yearGroups,
+                            selected = selectedYear,
+                            onSelect = {
+                                haptics.toggle()
+                                onSelectYear(it)
+                                expanded = false
+                            },
+                        )
+                    } else {
+                        TermChips(
+                            terms = terms,
+                            selected = selectedTerm,
+                            onSelect = {
+                                haptics.toggle()
+                                onSelectTerm(it)
+                                expanded = false
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -375,6 +541,10 @@ private fun TermChips(
     )
 }
 
+/** 学年 chip / 摘要里的显示名：「大三 2025-2026」；解析不出年级的只显示学年号。 */
+private fun YearGroup.displayLabel(): String =
+    gradeLabel?.let { "$it $academicYear" } ?: academicYear
+
 @Composable
 private fun YearChips(
     groups: List<YearGroup>,
@@ -382,10 +552,7 @@ private fun YearChips(
     onSelect: (String) -> Unit,
 ) {
     GroupChips(
-        items = listOf("全部" to SCOPE_ALL) + groups.map { g ->
-            val label = g.gradeLabel?.let { "$it ${g.academicYear}" } ?: g.academicYear
-            label to g.academicYear
-        },
+        items = listOf("全部" to SCOPE_ALL) + groups.map { it.displayLabel() to it.academicYear },
         selected = selected,
         onSelect = onSelect,
     )
@@ -413,16 +580,25 @@ private fun GroupChips(
     }
 }
 
+/**
+ * 汇总卡：左两个指标，右侧是「导出带章成绩单」入口（2026-12-12 用户口径：
+ * 下载电子成绩单放在加权平均 / 平均绩点卡片的右侧）。
+ *
+ * 为什么放这儿：导出是页面级的独立出口（签章系统出正式单据，与本地成绩库无关），
+ * 挂在汇总卡右侧既不与成绩卡混排，也不用翻到列表末尾；空态没有这张卡，另给一张说明卡。
+ */
 @Composable
 private fun SummaryCard(
     summary: TermSummary?,
     total: Int,
     includeFreeElectives: Boolean,
+    onExportTranscript: () -> Unit,
 ) {
     AppCard {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             SummaryMetric(
                 label = "加权平均",
@@ -434,6 +610,11 @@ private fun SummaryCard(
                 value = summary?.gpa?.let(::trimNum) ?: "—",
                 modifier = Modifier.weight(1f),
             )
+            VerticalDivider(
+                modifier = Modifier.height(36.dp),
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+            )
+            TranscriptAction(onClick = onExportTranscript)
         }
         HorizontalDivider(
             modifier = Modifier.padding(vertical = 10.dp),
@@ -480,12 +661,19 @@ private fun SummaryMetric(label: String, value: String, modifier: Modifier = Mod
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
         )
         Spacer(Modifier.height(2.dp))
-        Text(
-            text = value,
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary,
-        )
+        // 换学期 / 学年时数值淡入淡出，而不是硬跳——这是「筛选生效了」最直接的反馈
+        Crossfade(
+            targetState = value,
+            animationSpec = Motion.state(),
+            label = "summaryMetric",
+        ) { text ->
+            Text(
+                text = text,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
     }
 }
 
@@ -570,11 +758,45 @@ private fun ScoreCard(record: ScoreRecord, modifier: Modifier = Modifier) {
 }
 
 /**
- * 「导出带章成绩单」入口卡（DESIGN §3.14）。
+ * 汇总卡右侧的「电子成绩单」入口：下载图标 + 一行小字标签。
  *
- * 与「从教务导入」并列但不同源：导入读的是强智成绩接口（本地按学期存），
- * 导出拿的是签章系统生成的正式 PDF。文案里把「教务处电子签章」写出来，
- * 因为这个入口的实际用途就是评优评先要交的那张单据。
+ * 只放一个图标会被读成「下载这两个数字」，所以标签写明是成绩单；整块可点，
+ * 命中区约 60×50dp（图标 24 + 标签 + 上下内距）。
+ */
+@Composable
+private fun TranscriptAction(onClick: () -> Unit) {
+    val haptics = rememberAppHaptics()
+    Column(
+        modifier = Modifier
+            .clickable(onClickLabel = "导出带章成绩单") {
+                haptics.tap()
+                onClick()
+            }
+            .padding(horizontal = 6.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(
+            HugeIcons.FileDownload,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+        )
+        Spacer(Modifier.height(3.dp))
+        Text(
+            "电子成绩单",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.primary,
+            maxLines = 1,
+        )
+    }
+}
+
+/**
+ * 「导出带章成绩单」说明卡（DESIGN §3.14），**只在空态出现**：数据态走汇总卡右侧的
+ * [TranscriptAction]。
+ *
+ * 与「从教务导入」不同源：导入读的是强智成绩接口（本地按学期存），导出拿的是签章系统
+ * 生成的正式 PDF。文案里把「教务处电子签章」写出来，因为这个入口的实际用途就是评优评先
+ * 要交的那张单据；空态下本地一条成绩都没有，这张卡是唯一能解释该出口的地方。
  */
 @Composable
 private fun ExportTranscriptCard(
