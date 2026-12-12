@@ -360,13 +360,19 @@ private fun EmptyState() {
 }
 
 /** 时间标签：当天只给 HH:mm，当年给「M月d日 HH:mm」，更早带年份。 */
+// 三个格式器提到文件级（2026-12-12，R4）：原来在 when 里逐个 new，收件箱每行都要
+// 重新解析一遍 pattern。DateTimeFormatter 不可变、线程安全，可放心共用。
+private val INBOX_TIME_SAME_DAY: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+private val INBOX_TIME_SAME_YEAR: DateTimeFormatter = DateTimeFormatter.ofPattern("M月d日 HH:mm")
+private val INBOX_TIME_OTHER_YEAR: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy年M月d日")
+
 private fun timeLabel(createdAt: Long): String {
     val zone = ZoneId.systemDefault()
     val time = Instant.ofEpochMilli(createdAt).atZone(zone)
     val today = LocalDate.now(zone)
     return when {
-        time.toLocalDate() == today -> time.format(DateTimeFormatter.ofPattern("HH:mm"))
-        time.year == today.year -> time.format(DateTimeFormatter.ofPattern("M月d日 HH:mm"))
-        else -> time.format(DateTimeFormatter.ofPattern("yyyy年M月d日"))
+        time.toLocalDate() == today -> time.format(INBOX_TIME_SAME_DAY)
+        time.year == today.year -> time.format(INBOX_TIME_SAME_YEAR)
+        else -> time.format(INBOX_TIME_OTHER_YEAR)
     }
 }

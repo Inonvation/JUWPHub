@@ -8,10 +8,8 @@ import android.content.Intent
 import android.util.Log
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
-import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import edu.jxslu.schedule.Graph
@@ -20,7 +18,6 @@ import edu.jxslu.schedule.domain.nextTodayBoundaryMinutes
 import kotlinx.coroutines.flow.first
 import java.time.LocalDate
 import java.time.ZoneId
-import java.util.concurrent.TimeUnit
 
 /**
  * 小组件刷新调度（DESIGN §3.6「刷新策略」）。
@@ -47,7 +44,8 @@ import java.util.concurrent.TimeUnit
 internal object TodayWidgetRefresh {
 
     private const val TAG = "TodayWidgetRefresh"
-    private const val PERIODIC_WORK = "today_widget_periodic"
+    // 旧周期任务名 "today_widget_periodic" 已并入 PeriodicMaintenance（2026-12-12，R5），
+    // 撤销逻辑在那边；这里不再持有。
     private const val ONE_SHOT_WORK = "today_widget_refresh"
     private const val ALARM_REQUEST_CODE = 4001
 
@@ -62,21 +60,13 @@ internal object TodayWidgetRefresh {
         }.onFailure { Log.w(TAG, "widget refresh failed", it) }
     }
 
-    /** 把一次性的刷新排进 WorkManager 队列（供 BroadcastReceiver 调用，保证不阻塞主线程）。 */
+    /** 一次性刷新：15 分钟周期那条已并进 `PeriodicMaintenance`（2026-12-12，R5）。 */
     fun enqueueRefresh(context: Context) {
         val request = OneTimeWorkRequestBuilder<WidgetRefreshWorker>()
             .setConstraints(Constraints.NONE)
             .build()
         WorkManager.getInstance(context)
             .enqueueUniqueWork(ONE_SHOT_WORK, ExistingWorkPolicy.REPLACE, request)
-    }
-
-    /** 15 分钟周期兜底。重复调用是幂等的（KEEP 策略）。 */
-    fun ensurePeriodicWork(context: Context) {
-        val request = PeriodicWorkRequestBuilder<WidgetRefreshWorker>(15, TimeUnit.MINUTES)
-            .build()
-        WorkManager.getInstance(context)
-            .enqueueUniquePeriodicWork(PERIODIC_WORK, ExistingPeriodicWorkPolicy.KEEP, request)
     }
 
     /**

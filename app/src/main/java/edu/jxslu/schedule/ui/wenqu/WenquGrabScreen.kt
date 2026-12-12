@@ -68,8 +68,9 @@ import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Bookmark01
 import me.rerere.hugeicons.stroke.Cancel01
 import me.rerere.hugeicons.stroke.Target01
-import java.text.SimpleDateFormat
-import java.util.Date
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /**
@@ -509,8 +510,12 @@ private fun statusText(state: WenquGrabViewModel.UiState): String =
     }
 
 /** 时刻（HH:mm:ss，本地时区）。 */
+// 提到文件级（2026-12-12，R4）：蹲点页这个函数**每秒调一次**，原来每秒 new 一个
+// SimpleDateFormat。DateTimeFormatter 不可变、线程安全，可放心共用。
+private val CLOCK_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss", Locale.ROOT)
+
 private fun clockText(millis: Long): String =
-    SimpleDateFormat("HH:mm:ss", Locale.ROOT).format(Date(millis))
+    Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).format(CLOCK_FORMAT)
 
 /**
  * 命中弹窗：**直接弹「确认报名」**（用户口径），但不自动提交，提交由这一次点击触发。

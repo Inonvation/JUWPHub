@@ -26,6 +26,8 @@ import edu.jxslu.schedule.domain.scheduleApplySummary
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * 课表直取与变动检测（DESIGN §4.17，2026-10-04 重立）。
@@ -138,7 +140,11 @@ class ScheduleSync(
         }
         // 有下拉但没选中项 = 教务没开放这个学期（实测请求下拉外的学期返回完整网格但零选中），
         // 这是探测链的正常空态，不能报成「结构变了」（2026-11-19 实测）
-        val pageTerm = termFromHtml(theoryHtml) ?: return FetchResult.Failed(
+        // 解析一律挪到 Default（2026-12-12，R5）：`cas.fetchHtml` 自己在 IO 上跑，但它
+        // **返回之后**的整页正则扫描跑在调用方的 dispatcher 上——导入确认弹窗那条是
+        // `rememberCoroutineScope()`（Main），190KB 级 HTML 一次扫 50~200ms，直接掉帧。
+        // 纯 CPU、无挂起点，包 `withContext(Dispatchers.Default)` 不影响任何语义。
+        val pageTerm = withContext(Dispatchers.Default) { termFromHtml(theoryHtml) } ?: return FetchResult.Failed(
             reason = "课表页没有选中学期（教务尚未开放该学期）",
             kind = if (JwHtml.hasTermSelect(theoryHtml, TERM_SELECT)) FailureKind.TermNotOpen
             else FailureKind.PageUnreliable,
@@ -151,7 +157,7 @@ class ScheduleSync(
         }
 
         val theoryParsed = try {
-            QiangzhiScheduleParser.parseFromHtml(theoryHtml)
+            withContext(Dispatchers.Default) { QiangzhiScheduleParser.parseFromHtml(theoryHtml) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -178,7 +184,7 @@ class ScheduleSync(
             )
         }
         val labParsed = try {
-            SyjxScheduleParser.parseFromHtml(labHtml)
+            withContext(Dispatchers.Default) { SyjxScheduleParser.parseFromHtml(labHtml) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

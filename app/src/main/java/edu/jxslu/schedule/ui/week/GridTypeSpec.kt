@@ -1,6 +1,7 @@
 package edu.jxslu.schedule.ui.week
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalDensity
 import edu.jxslu.schedule.domain.GridFont
 
@@ -41,29 +42,43 @@ internal data class GridTypeSpec(
  * 但仍渲染在 `GridTypography` 提供的密度里，所以要把课名倍率除回去。
  * 这里不能写成 `state.gridRailDp?.let{...}`——用户没拖过滑块时结果是 null，
  * 时间轴便回落到硬编码 sp，而那仍会被 gridScale 乘一遍（「调课名字号，时间轴跟着变」的老问题）。
+ *
+ * **名字里带 remember 就必须真的 remember**（2026-12-12，R4）：此前函数体没包 `remember`，
+ * 六次字号换算 + 表头下限计算在课表页**每次重组**都重跑一遍。缓存键就是参与计算的七个数，
+ * 少一个都会让「拖字号滑块不生效」。
  */
 @Composable
 internal fun rememberGridTypeSpec(state: WeekUiState, days: Int): GridTypeSpec {
     val effectiveFontScale = LocalDensity.current.fontScale
-    val gridScale = GridFont.scaleFromDp(
-        GridFont.resolveDp(effectiveFontScale, state.gridFontDp, days),
+    return remember(
+        effectiveFontScale,
         days,
-    )
-    val roomFontSp = state.gridRoomDp?.let {
-        GridFont.resolveDetailDp(effectiveFontScale, it, days) / gridScale
+        state.gridFontDp,
+        state.gridRoomDp,
+        state.gridTeacherDp,
+        state.gridRailDp,
+        state.gridDateDp,
+    ) {
+        val gridScale = GridFont.scaleFromDp(
+            GridFont.resolveDp(effectiveFontScale, state.gridFontDp, days),
+            days,
+        )
+        val roomFontSp = state.gridRoomDp?.let {
+            GridFont.resolveDetailDp(effectiveFontScale, it, days) / gridScale
+        }
+        val teacherFontSp = state.gridTeacherDp?.let {
+            GridFont.resolveDetailDp(effectiveFontScale, it, days) / gridScale
+        }
+        val railFontSp = GridFont.resolveRailDp(effectiveFontScale, state.gridRailDp, days) / gridScale
+        val dateFontSp = GridFont.resolveDateDp(effectiveFontScale, state.gridDateDp, days) / gridScale
+        GridTypeSpec(
+            gridScale = gridScale,
+            roomFontSp = roomFontSp,
+            teacherFontSp = teacherFontSp,
+            railFontSp = railFontSp,
+            dateFontSp = dateFontSp,
+            // 表头高度有效下限：装得下两行日期文字的最小高度（已夹进滑块范围）
+            headerMinDp = minHeaderHeightForDateFont(dateFontSp),
+        )
     }
-    val teacherFontSp = state.gridTeacherDp?.let {
-        GridFont.resolveDetailDp(effectiveFontScale, it, days) / gridScale
-    }
-    val railFontSp = GridFont.resolveRailDp(effectiveFontScale, state.gridRailDp, days) / gridScale
-    val dateFontSp = GridFont.resolveDateDp(effectiveFontScale, state.gridDateDp, days) / gridScale
-    return GridTypeSpec(
-        gridScale = gridScale,
-        roomFontSp = roomFontSp,
-        teacherFontSp = teacherFontSp,
-        railFontSp = railFontSp,
-        dateFontSp = dateFontSp,
-        // 表头高度有效下限：装得下两行日期文字的最小高度（已夹进滑块范围）
-        headerMinDp = minHeaderHeightForDateFont(dateFontSp),
-    )
 }

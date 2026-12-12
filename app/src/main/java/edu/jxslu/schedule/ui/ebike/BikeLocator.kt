@@ -102,8 +102,16 @@ internal object BikeLocator {
      *
      * 只在这两种状态下跑（页面可见 + 定位不可用），一旦有 provider 就转成平台回调，
      * 不再轮询；页面退后台由收集方的生命周期取消掉。
+     *
+     * 2026-12-12 从 **3 秒放宽到 15 秒**（性能 R5）：这条轮询等的是「用户去系统设置里
+     * 打开定位再回来」，人手操作以十秒计，3 秒一次只是白白唤醒——骑行页停留几分钟
+     * 就是上百次闹钟级唤醒。15 秒的代价是最多晚 15 秒才从「等待定位」翻成实时车辆，
+     * 而那段时间页面本来就在显示「正在等待可用的定位来源」。
+     *
+     * **不要再调回 3 秒**：真要更快感知，正确做法是注册
+     * `LocationManager.PROVIDERS_CHANGED_ACTION` 广播，而不是加密轮询。
      */
-    private const val PROVIDER_POLL_MS = 3_000L
+    private const val PROVIDER_POLL_MS = 15_000L
 
     /** 精确或粗略任一授权即可（API 31+ 用户可能只给「大致位置」）。 */
     fun hasPermission(context: Context): Boolean =

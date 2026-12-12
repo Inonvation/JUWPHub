@@ -23,7 +23,8 @@ class ScheduleWidgetReceiver : GlanceAppWidgetReceiver() {
 
     override fun onEnabled(context: Context) {
         super.onEnabled(context)
-        TodayWidgetRefresh.ensurePeriodicWork(context)
+        // 周期任务已与上课提醒合并成一条（2026-12-12，性能 R5），这里排的还是同一条
+        edu.jxslu.schedule.ui.reminder.PeriodicMaintenance.ensureScheduled(context)
         TodayWidgetRefresh.enqueueRefresh(context)
     }
 

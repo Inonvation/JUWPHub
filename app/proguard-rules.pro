@@ -83,3 +83,24 @@
 -keep class com.autonavi.** { *; }
 -dontwarn com.amap.api.**
 -dontwarn com.autonavi.**
+
+# ── release 剥掉日志调用（2026-12-12，性能 R5）─────────────────────────────────
+# 全仓 183 处 `Log.*` + 4 处 `println`，R8 默认**不删**它们：每次调用都要拼字符串、
+# 走一次 JNI 到 logd，release 里没有任何收益。`-assumenosideeffects` 让 R8 认定这些
+# 方法没有副作用，调用连同参数拼接一起被删掉。
+#
+# 为什么保留 `Log.e` 的签名但不保留调用：debug 包不跑 R8，StrictMode / 调试日志照常；
+# release 里连 `Log.e` 一起删——本项目的崩溃留痕走 `CrashReporter`（写文件），
+# 不依赖 logcat，删掉不会丢可诊断信息。
+#
+# **不要**把这条换成「统一封装 AppLog」：那要改 183 个调用点，而 R8 规则是一行。
+# **不要**把 `isLoggable` 加进来：它的返回值会被调用方用到，声明「无副作用」会让
+# R8 把判断连同里面的日志一起按常量折叠，行为就不再是原样了。
+-assumenosideeffects class android.util.Log {
+    public static int v(...);
+    public static int d(...);
+    public static int i(...);
+    public static int w(...);
+    public static int e(...);
+    public static int wtf(...);
+}

@@ -15,10 +15,8 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
-import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import edu.jxslu.schedule.Graph
@@ -59,7 +57,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.time.LocalDateTime
 import java.time.ZoneId
-import java.util.concurrent.TimeUnit
 
 /**
  * 提醒调度（DESIGN §3.7 上课提醒 + §3.11 作业截止提醒，两者共用一个闹钟）。
@@ -76,7 +73,8 @@ import java.util.concurrent.TimeUnit
 object ClassReminder {
 
     private const val TAG = "ClassReminder"
-    private const val PERIODIC_WORK = "class_reminder_periodic"
+    // 旧周期任务名 "class_reminder_periodic" 已并入 PeriodicMaintenance（2026-12-12，R5），
+    // 撤销逻辑在那边；这里不再持有。
     private const val ONE_SHOT_WORK = "class_reminder_check"
     private const val ALARM_REQUEST_CODE = 4002
 
@@ -189,13 +187,7 @@ object ClassReminder {
             .enqueueUniqueWork(ONE_SHOT_WORK, ExistingWorkPolicy.REPLACE, request)
     }
 
-    /** 15 分钟周期核对兜底：闹钟被 ROM 推迟/丢失时还能在窗口内补发。幂等（KEEP）。 */
-    fun ensurePeriodicWork(context: Context) {
-        val request = PeriodicWorkRequestBuilder<ReminderCheckWorker>(15, TimeUnit.MINUTES)
-            .build()
-        WorkManager.getInstance(context)
-            .enqueueUniquePeriodicWork(PERIODIC_WORK, ExistingPeriodicWorkPolicy.KEEP, request)
-    }
+    /** 15 分钟周期核对兜底已并进 `PeriodicMaintenance`（2026-12-12，R5），这里不再排。 */
 
     private fun alarmPendingIntent(context: Context): PendingIntent =
         broadcastPendingIntent<ReminderAlarmReceiver>(context, ALARM_REQUEST_CODE)

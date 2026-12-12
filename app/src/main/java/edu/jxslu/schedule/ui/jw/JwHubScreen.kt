@@ -29,6 +29,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -410,6 +411,22 @@ private data class JwHubStats(
  * - 教材取当前课表学期；
  * - 课表取当前周次与小节合计。
  */
+/**
+ * 教务页统计的**进程内上一份结果**（2026-12-12，R4）。
+ *
+ * 根因：四条 Room 流用 `collectAsStateWithLifecycle(initialValue = null/emptyList())`，
+ * 切 Tab 回来时组合重建，首帧拿到的是初值（null / 空表），于是先画一帧
+ * 「未配置学期 / 课表为空 / 暂无成绩」，下一帧才跳成真值——三个 Tab 里唯一可见的跳变。
+ *
+ * 修法不是给四条流各配一份初值缓存（那要再维护四份状态），而是缓存**算完的结果**：
+ * 首帧若发现「四条流都还没吐值」且手里有上一份，就直接用它。Room 的流一两帧内就会
+ * 补上真值，届时自动换成新的。
+ *
+ * `@Volatile`：只有主线程写，但可能被另一个窗口（教务导入页）的组合读。
+ */
+@Volatile
+private var lastJwHubStats: JwHubStats? = null
+
 @Composable
 private fun rememberJwHubStats(): JwHubStats {
     val context = LocalContext.current
@@ -444,7 +461,7 @@ private fun rememberJwHubStats(): JwHubStats {
         examSnapshotLoaded = true
     }
 
-    return remember(
+    val computed = remember(
         semester, courses, scoresByTerm, textbookTitles, term, examSnapshot, examSnapshotLoaded,
     ) {
         val today = LocalDate.now()
@@ -507,6 +524,15 @@ private fun rememberJwHubStats(): JwHubStats {
             examLoaded = examSnapshotLoaded,
         )
     }
+
+    // 四条流都还没吐值（= 刚切回来、组合重建的首帧）时，先用进程内上一份，
+    // 避免先画一帧「未配置学期 / 课表为空」。Room 一两帧内就会补上真值。
+    val nothingLoaded = semester == null && courses.isEmpty() && scoresByTerm.isEmpty() &&
+        textbookTitles.isEmpty()
+    val result = if (nothingLoaded) lastJwHubStats ?: computed else computed
+    // 只在主线程写；SideEffect 保证写发生在组合成功提交之后，不会读到半成品
+    SideEffect { lastJwHubStats = result }
+    return result
 }
 
 /** 教务页「考试」两处文案：概览卡的「考试」指标 + 快捷格副标题。 */

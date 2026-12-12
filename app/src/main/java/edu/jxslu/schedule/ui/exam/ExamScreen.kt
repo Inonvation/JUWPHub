@@ -166,7 +166,20 @@ fun ExamScreen(onBack: () -> Unit) {
             )
         } else null,
     ) {
-        items(rows) { row ->
+        // 稳定 key（2026-12-12，R4）：三种行混排，不给 key 时 LazyColumn 按索引复用，
+        // 刷新后「已结束」整块挪到末尾，卡片会带着上一行的展开/动画状态错位。
+        items(
+            rows,
+            key = { row ->
+                when (row) {
+                    is ExamRow.Header -> "header"
+                    is ExamRow.Label -> "label:${row.text}"
+                    is ExamRow.Item -> with(row.entry) {
+                        "exam:${courseNo.ifBlank { name }}|$date|$startTime|$room"
+                    }
+                }
+            },
+        ) { row ->
             when (row) {
                 is ExamRow.Header -> ExamHeader(row)
                 is ExamRow.Label -> GroupLabel(row.text)
