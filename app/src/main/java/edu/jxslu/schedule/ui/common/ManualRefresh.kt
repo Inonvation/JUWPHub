@@ -3,6 +3,7 @@ package edu.jxslu.schedule.ui.common
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 /**
  * 「用户主动下拉刷新」的进程级时刻（2026-12-12，刷新统一 R3）。
@@ -32,9 +33,16 @@ object ManualRefresh {
     /** 最近一次下拉刷新的时刻；0 = 本进程还没有过。 */
     val at: StateFlow<Long> = _at.asStateFlow()
 
-    /** 今日页下拉回调里调用一次。同一毫秒内重复调用无副作用（值不变、不额外发射）。 */
+    /**
+     * 今日页下拉回调里调用一次。同一毫秒内重复调用无副作用（值不变、不额外发射）。
+     *
+     * 用 [update] 而不是「读 [at] 再比大小后赋值」：后者是读-改-写两步，两个线程同时
+     * 进来时，后写入的那个可能拿着更早的时间戳把时刻**往回拨**。实际调用点只有今日页
+     * 的下拉回调（主线程），但单调性是这里的唯一契约（见 `ManualRefreshTest`），
+     * 用一次 CAS 保住它不花任何代价。
+     */
     fun request() {
         val now = System.currentTimeMillis()
-        if (now > _at.value) _at.value = now
+        _at.update { current -> if (now > current) now else current }
     }
 }

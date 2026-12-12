@@ -85,7 +85,8 @@ class QiekjWaterWidget : GlanceAppWidget() {
 class QiekjWaterWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = QiekjWaterWidget()
     // 周期刷新复用课表小组件那条 15 分钟 Worker（JuwApplication 冷启动必排，见
-    // WidgetRefreshWorker），这里不需要 onEnabled 自排——按内容拆的条目不各自养调度。
+    // PeriodicMaintenance.MaintenanceWorker），这里不需要 onEnabled 自排——按内容拆的
+    // 条目不各自养调度。
 }
 
 /** 快照在 Glance 状态里的键与读写；编排（何时推送 / 闸门取数）在 [WaterWidgetSync]。 */

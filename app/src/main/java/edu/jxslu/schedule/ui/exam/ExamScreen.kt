@@ -174,9 +174,8 @@ fun ExamScreen(onBack: () -> Unit) {
                 when (row) {
                     is ExamRow.Header -> "header"
                     is ExamRow.Label -> "label:${row.text}"
-                    is ExamRow.Item -> with(row.entry) {
-                        "exam:${courseNo.ifBlank { name }}|$date|$startTime|$room"
-                    }
+                    // 唯一性由 buildRows 保证，这里不能再现场拼（重复 key 会整页崩）
+                    is ExamRow.Item -> "exam:${row.key}"
                 }
             },
         ) { row ->
@@ -202,10 +201,21 @@ fun ExamScreen(onBack: () -> Unit) {
 private sealed interface ExamRow {
     data class Header(val term: String, val count: Int, val checkedAtMillis: Long) : ExamRow
     data class Label(val text: String) : ExamRow
+
+    /**
+     * [key] 是 LazyColumn 的稳定 key，在 [buildRows] 里**保证唯一**。
+     *
+     * 为什么不让列表现场拼 key（2026-12-12 收尾复核）：`key = { 课程号|日期|时间|教室 }`
+     * 看起来够严，但两场完全相同的考试（同课同时间同教室、教务重复下发）会让 LazyColumn
+     * 直接抛 `IllegalArgumentException: Key … was already used`，整页崩掉。项目里的
+     * `ExamChangeDetector.keyOf` 用的是 Map，重复只是静默合并——失败模式不对等，
+     * 所以这里在构造行的时候就带上重复计数后缀，把崩溃的可能性消掉。
+     */
     data class Item(
         val entry: ExamEntry,
         val past: Boolean,
         val change: ExamChangeDetector.Kind?,
+        val key: String,
     ) : ExamRow
 }
 
@@ -233,13 +243,22 @@ private fun buildRows(
         .sortedWith(compareByDescending<Dated> { it.date }.thenBy { it.entry.startTime })
 
     val rows = mutableListOf<ExamRow>()
+    // key 的唯一性在这里保证：同一场考试被教务重复下发时，第二份起加 #2 / #3 后缀
+    // （见 ExamRow.Item 的注释——LazyColumn 遇到重复 key 是抛异常，不是静默合并）
+    val keyUsed = HashMap<String, Int>()
+    fun keyFor(entry: ExamEntry): String {
+        val base = entry.courseNo.ifBlank { entry.name } + "|" + entry.date + "|" +
+            entry.startTime + "|" + entry.room
+        val nth = keyUsed.merge(base, 1, Int::plus) ?: 1
+        return if (nth == 1) base else "$base#$nth"
+    }
     if (snapshot.term.isNotBlank()) {
         rows += ExamRow.Header(snapshot.term, dated.size, checkedAtMillis)
     }
-    upcoming.forEach { rows += itemOf(it, past = false, changes) }
+    upcoming.forEach { rows += itemOf(it, past = false, changes, keyFor(it.entry)) }
     if (finished.isNotEmpty()) {
         if (upcoming.isNotEmpty()) rows += ExamRow.Label("已结束")
-        finished.forEach { rows += itemOf(it, past = true, changes) }
+        finished.forEach { rows += itemOf(it, past = true, changes, keyFor(it.entry)) }
     }
     return rows
 }
@@ -248,10 +267,12 @@ private fun itemOf(
     dated: Dated,
     past: Boolean,
     changes: Map<String, ExamChangeDetector.Kind>,
+    key: String,
 ): ExamRow.Item = ExamRow.Item(
     entry = dated.entry,
     past = past,
     change = changes[ExamChangeDetector.keyOf(dated.entry)],
+    key = key,
 )
 
 /** 学期 + 场次 + 上次检查时间：列表口径（教务那份）在这一行说清。 */

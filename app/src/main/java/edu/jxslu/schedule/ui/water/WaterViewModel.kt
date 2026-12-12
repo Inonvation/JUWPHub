@@ -445,7 +445,12 @@ class WaterViewModel(
                 )
             }
         }.onFailure {
-            _uiState.update { it.copy(loadingDevices = false, devicesLoaded = true) }
+            // 只在成功时置 devicesLoaded（2026-12-12 收尾复核修正）：这里的目的是
+            // 「账号下确实没有设备时别再每次切 Tab 重打一次」，那是**成功拿到空列表**的
+            // 情况，已经由上面的 onSuccess 覆盖。失败（网络抖动 / 服务端 5xx）置真会让
+            // 今日页的开水卡整个会话都不再自动重试，只能靠下拉或进水控页才恢复。
+            // 未登录那条在函数开头就 return 了，不会因为这条改动变成空转。
+            _uiState.update { it.copy(loadingDevices = false) }
             if (it is TokenExpiredException) {
                 handleTokenExpired()
             } else {

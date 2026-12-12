@@ -131,7 +131,7 @@ internal object LifeWidgetSync {
     }
 
     /**
-     * 15 分钟兜底 tick（`WidgetRefreshWorker`）：电费镜像 + 校园卡闸门取数。
+     * 15 分钟兜底 tick（`PeriodicMaintenance.MaintenanceWorker`）：电费镜像 + 校园卡闸门取数。
      * 无实例 / 无凭证 / 闸门未到都是廉价空跑。
      */
     suspend fun onPeriodicTick(context: Context) {
