@@ -1,0 +1,70 @@
+package edu.jxslu.schedule.data.jw
+
+/**
+ * 学生评教（教学质量评价平台）的数据模型（DESIGN §4.44，2026-12-14 原生化）。
+ *
+ * 为什么不再走 WebView：评教平台是 980~1285 宽的桌面 SPA，手机视口只有 980（铺满）
+ * 或更窄——「查看」「评价」按钮在 `el-table` 最后一列，被挤到屏幕外，用户点不进去
+ * （2026-12-14 真机实测 CSS x=998 / 1094）。原生界面直接把两屏画出来。
+ *
+ * **红线口径（用户 2026-12-14 拍板）**：App 调平台的**读写接口**，但答案是用户逐项选的、
+ * 提交是用户点的——不是自动评教。默认选中最高档（A+ 98 分），可改。
+ */
+data class EvalCourse(
+    /** 课程评教 id：表单接口的 `taskid` 参数，也是提交体里的 `taskid`。 */
+    val xspjid: String,
+    /** 外层任务 id：`libtaskid` 参数与提交体里的 `rwid`。 */
+    val taskid: String,
+    /** 评教数据 id：提交体里的 `pjsjid`。 */
+    val pjsjid: String,
+    val courseName: String,
+    val teacherName: String,
+    val term: String,
+    val endDate: String,
+    /** `issubmit == "1"` 已提交（列表里显示为已完成）。 */
+    val submitted: Boolean,
+    /** 开课单位 id：提交体里的 `kkdwid` / `dwid`。 */
+    val kkdwid: String,
+)
+
+/** 评教表单：一个指标 + 一组等级。实测每门课只有一个指标（总体评价）。 */
+data class EvalForm(
+    val zbid: String,
+    val question: String,
+    val libid: String,
+    /** 目录 id（提交体 `mlid`）。 */
+    val mlid: String,
+    /** 目录名（提交体 `mlmc`）。 */
+    val mlmc: String,
+    val levels: List<EvalLevel>,
+)
+
+/** 一个等级：`A+ (98分)` + 98 分。 */
+data class EvalLevel(
+    val label: String,
+    val score: Int,
+)
+
+/**
+ * 一门课的提交内容。
+ *
+ * [level] 默认取表单里的最高档（[EvalForm.levels] 按分数降序，见 `EvalParser`）。
+ * [remark] 备注（提交体 `subjectContent`），可空。
+ */
+data class EvalSubmission(
+    val course: EvalCourse,
+    val form: EvalForm,
+    val level: EvalLevel,
+    val remark: String = "",
+)
+
+/** 评教接口结果：成功带数据，失败带可展示的原因（与 `FetchResult` 同风格）。 */
+sealed class EvalResult<out T> {
+    data class Ok<T>(val value: T) : EvalResult<T>()
+
+    /** 会话没了（要用户重登）。 */
+    data class NeedLogin(val message: String) : EvalResult<Nothing>()
+
+    /** 网络 / 协议 / 服务端错误。 */
+    data class Failed(val message: String) : EvalResult<Nothing>()
+}

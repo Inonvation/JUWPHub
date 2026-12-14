@@ -1726,7 +1726,11 @@ internal fun JuwApp(
                             onOpenTeachingCalendar = {
                                 openSubpage(context, SubpageRequest(screen = SubpageScreen.TEACHING_CALENDAR))
                             },
-                            onOpenTeachingEval = { JwImportActivity.start(context, JwImportMode.TeachingEval) },
+                            // 2026-12-14 起是原生页（DESIGN §4.44）：WebView 里那套评教平台的
+                            // 操作按钮在 980~1285 宽的桌面表格最后一列，手机屏根本点不到
+                            onOpenTeachingEval = {
+                                openSubpage(context, SubpageRequest(screen = SubpageScreen.EVAL))
+                            },
                             onOpenLeaveHub = {
                                 openSubpage(context, SubpageRequest(screen = SubpageScreen.LEAVE_HUB))
                             },

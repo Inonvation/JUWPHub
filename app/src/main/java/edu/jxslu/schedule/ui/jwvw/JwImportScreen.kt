@@ -1165,7 +1165,13 @@ fun JwImportScreen(
                     // 门户域不显示这枚 chip（2026-11-08）：`JwWebFit.fitScript` 对门户不注入
                     // 电脑版（门户自带响应式版式），留着它点下去就是「没反应」。从门户里
                     // 点进教务 / 别的站点后 currentUrl 变了，chip 自己回来。
-                    if (!JwUrls.isPortalHost(currentUrl)) {
+                    //
+                    // 评教平台同理不显示（2026-12-14）：它恒用 `JwWebFit.EVAL_JS`（固定 0.9 倍），
+                    // 既不是电脑版也不是手机版——切「手机版」会让 980 宽的 SPA 横向溢出散架，
+                    // 切「电脑版」又缩回点不中的 0.42。这枚 chip 对它两个方向都是坏选项。
+                    if (!JwUrls.isPortalHost(currentUrl) &&
+                        !JwTeachingEval.isPlatformUrl(currentUrl)
+                    ) {
                         JwDesktopModeChip(
                             desktop = desktopMode,
                             onToggle = {

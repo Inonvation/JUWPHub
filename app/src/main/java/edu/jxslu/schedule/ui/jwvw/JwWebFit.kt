@@ -1,6 +1,7 @@
 package edu.jxslu.schedule.ui.jwvw
 
 import edu.jxslu.schedule.data.jw.JwSchedulePage
+import edu.jxslu.schedule.data.jw.JwTeachingEval
 import edu.jxslu.schedule.data.jw.JwUrls
 
 /**
@@ -85,7 +86,95 @@ object JwWebFit {
      *
      * ⑥ **弹层宽度也要收**（见 [LAYER_FIT_CSS]，2026-10-08 用户报「选课结果弹窗显示不全」）。
      */
-    val DESKTOP_JS: String = """
+    val DESKTOP_JS: String = viewportScript("css / $DESKTOP_WIDTH_PX")
+
+    /**
+     * 评教平台的操作适配（2026-12-14，真机实测后定）。
+     *
+     * 病根：`el-table` 的操作列（「查看」「评价」）在最后一列，CSS x=998 / 1094，
+     * 而铺满时视口只有 980——**按钮在屏幕外，用户根本点不进去**。这不是尺寸问题，
+     * 调缩放救不了（放大后连选项列都出屏，见 [EVAL_JS]）。
+     *
+     * 两步，**只动列表页**：
+     * ① 把表格压到容器宽、`colgroup` 让位，列不再横向溢出；
+     * ② 每行第一列克隆一枚同名按钮，点击**转发给原按钮**——不依赖列宽，
+     *    SPA 改版把列数变一变也不会整条失效。
+     *
+     * **红线不变：只导航、不提交**。克隆按钮转发的就是用户手点原按钮那一下，
+     * 评教数据仍然全部由用户在平台上自己填。
+     *
+     * 评教表单页（`evaluate-jdpdetail`）**必须排除**：它的选项列横排在表格里，
+     * 压缩会让「1级指标」「评价指标」文字竖排成一列（2026-12-14 实测截图），
+     * 而铺满时选项与「确认」本来就在视口内。
+     */
+    val EVAL_FIT_JS: String = """
+(function(){
+  try{
+    // 只处理两级列表页；表单页保持原样（见 EVAL_FIT_JS 的说明）
+    if (!/student-jdp\/(index|two-index)/.test(location.pathname || '')) return;
+    if (!document.getElementById('juw-eval-fit')) {
+      var css = document.createElement('style');
+      css.id = 'juw-eval-fit';
+      css.textContent =
+        '.el-table,.el-table__body-wrapper,.el-table__header-wrapper{' +
+          'width:100% !important;max-width:100% !important;}' +
+        '.el-table table{width:100% !important;}' +
+        '.el-table colgroup{display:none !important;}' +
+        '.el-table__body td .cell,.el-table__header th .cell{' +
+          'white-space:normal !important;word-break:break-word !important;}';
+      (document.head || document.documentElement).appendChild(css);
+    }
+    function enhance(){
+      var rows = document.querySelectorAll('tr.el-table__row');
+      for (var i = 0; i < rows.length; i++) {
+        var tr = rows[i];
+        if (tr.querySelector('.juw-quick-btn')) continue;
+        var btns = tr.querySelectorAll('button'), target = null;
+        for (var j = 0; j < btns.length; j++) {
+          var t = (btns[j].textContent || '').trim();
+          if (t === '查看' || t === '评价') { target = btns[j]; break; }
+        }
+        if (!target) continue;
+        var td = tr.children[0];
+        if (!td) continue;
+        var clone = document.createElement('button');
+        clone.className = 'juw-quick-btn';
+        clone.textContent = (target.textContent || '').trim();
+        clone.style.cssText = 'display:block;margin:6px auto 0;padding:10px 14px;' +
+          'font-size:15px;line-height:1.2;color:#fff;background:#409eff;' +
+          'border:none;border-radius:4px;';
+        (function(orig){
+          clone.addEventListener('click', function(e){
+            e.preventDefault(); e.stopPropagation(); orig.click();
+          }, true);
+        })(target);
+        td.appendChild(clone);
+      }
+    }
+    enhance();
+    // SPA 换页后行是新的：定时补一遍（幂等，已加过的行跳过）。页面卸载时定时器随之销毁。
+    if (!window.__juwEvalTimer) window.__juwEvalTimer = setInterval(enhance, 1000);
+  }catch(e){}
+})()
+""".trimIndent()
+
+    /**
+     * 学生评教平台专用：电脑版铺满 + [EVAL_FIT_JS] 的操作适配。
+     *
+     * **缩放必须与电脑版一致（铺满）**，这是 2026-12-14 真机试出来的硬约束：
+     * 强智 SPA 的表格宽 1016~1285，铺满时视口 980 已能装下大部分内容；一旦放大
+     * （试过固定 0.9，视口只剩 457），选项列与「确认」按钮全部落到屏幕外，反而更糟。
+     */
+    val EVAL_JS: String = viewportScript("css / $DESKTOP_WIDTH_PX") + "\n;\n" + EVAL_FIT_JS
+
+    /**
+     * 视口覆盖脚本本体。[scaleExpr] 是算初始缩放的 JS 表达式，可用变量 `css` = 屏幕 CSS 宽。
+     * 两个出口：[DESKTOP_JS] 与 [EVAL_JS]，**当前都是铺满**（`css / 980`）。评教页不放大的
+     * 理由见 [EVAL_JS] 的说明；两个出口仍各传各的表达式，是为了以后能单独调。
+     *
+     * **不要各写一份**——自愈观察者、四条重算监听、弹层样式、幂等判据全在这份里。
+     */
+    private fun viewportScript(scaleExpr: String): String = """
 (function(){
   // 屏幕的 CSS 宽。visualViewport.width × scale 与当前缩放无关（缩小时宽度变大、scale 变小）。
   function screenCssWidth(){
@@ -96,11 +185,18 @@ object JwWebFit {
     try{ if (window.screen && window.screen.width > 0) return window.screen.width; }catch(e){}
     return 0;
   }
-  // 铺满屏幕所需的缩放 = 屏幕 CSS 宽 / 桌面布局宽。拿不到屏幕宽（还没布局）返回 0。
+  // 缩放策略**运行时可变**（2026-12-14 真机踩到）：同一个 WebView 里先注电脑版、后注评教版
+  // 时（`/jwxsjdp` 302 到 `/home` 正好是两次注入），后者只替换这个函数，**不重装观察者**
+  // ——先装的那套 MutationObserver 还在跑，若各自带一份闭包常量，它会把 meta 立刻压回
+  // 铺满：现象是评教页 chip 已隐藏、布局却仍是 0.42（2026-12-14 真机实测就是这样）。
+  window.__juwScaleExpr = function(css){ return ($scaleExpr); };
+  // 拿不到屏幕宽（还没布局）返回裸宽度，不能拼出 initial-scale=0。
   function desktopContent(){
     var css = screenCssWidth();
     if (css <= 0) return '$DESKTOP_CONTENT';
-    return '$DESKTOP_CONTENT, initial-scale=' + (css / $DESKTOP_WIDTH_PX).toFixed(4);
+    var s = window.__juwScaleExpr(css);
+    if (!(s > 0)) return '$DESKTOP_CONTENT';
+    return '$DESKTOP_CONTENT, initial-scale=' + s.toFixed(4);
   }
   function apply(){
     if (window.__juwViewportApplying) return;
@@ -332,7 +428,11 @@ object JwWebFit {
      *   这条实测），电脑版对它们零收益；而自动填表（`JwAutoLogin`）与整条统一认证会话链
      *   都挂在这几页的 DOM 上，不去动它。
      * - **课表页**：既有适配 + （开着电脑版时）桌面覆盖。
-     * - **其余**（教务主页 / 选课中心 / 进选课页 / 成绩页 / 评教平台）：开着电脑版时覆盖。
+     * - **其余**（教务主页 / 选课中心 / 进选课页 / 成绩页）：开着电脑版时覆盖。
+     * - **学生评教平台**（[JwTeachingEval.isPlatformUrl]，2026-12-14）：**恒给 [EVAL_JS]**，
+     *   不吃 [desktop] 开关。缩放与电脑版一致（铺满），额外挂 [EVAL_FIT_JS] 把
+     *   「查看」「评价」按钮从屏幕外拉回来——真机实测那两枚按钮在 CSS x=998 / 1094，
+     *   铺满时视口 980，用户点不进去。
      * - **校园门户**（[JwUrls.isPortalHost]，2026-11-08）：**不覆盖**。门户自己带
      *   `width=device-width` 的响应式版式（手机上是单列工作台），电脑版把它压到 980
      *   再缩到手机屏，字小且版式与用户在浏览器里看到的不是一页——这一格是去门户的，
@@ -343,6 +443,8 @@ object JwWebFit {
         val u = url.orEmpty()
         if (u.isBlank() || u == "about:blank") return null
         if (isLoginLikeUrl(u)) return LOGIN_FIT_JS
+        // 评教平台：固定放大视口，与电脑版开关无关（两条既有路都不通，见上面的说明）
+        if (JwTeachingEval.isPlatformUrl(u)) return EVAL_JS
         val parts = ArrayList<String>(2)
         if (JwUrls.schedulePageKind(u) != JwSchedulePage.None) parts += SCHEDULE_FIT_JS
         if (desktop && !JwUrls.isPortalHost(u)) parts += DESKTOP_JS

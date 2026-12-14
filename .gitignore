@@ -55,6 +55,10 @@ _*.txt
 build_*.txt
 # 模拟器点验的截图 / 录屏 / UI dump
 tmp_shots/
+# 临时排查产物（抓包 / dump / 一次性脚本）
+.tmp/
+# 别的工程的 iOS 侧残留（本仓库只有 :app 一个模块，settings.gradle.kts 里没有 shared）
+shared/
 
 # ============ 本地发布产物 ============
 # 正式包发布在 GitHub Release 上；本地副本统一放 dist/，不入库

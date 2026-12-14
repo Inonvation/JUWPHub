@@ -904,6 +904,51 @@ ERR 前缀、空列表、null 字段、`data:null`、count 缺失按 -1、listUr
 
 ### 4.44 学生评教直达（2026-10-07，P6；UI 见 §3.27）
 
+**2026-12-14 起主入口是原生页**（`SubpageScreen.EVAL` → `ui/eval/EvalScreen`）：评教平台是
+980~1285 宽的桌面 SPA，手机视口装不下——「查看」「评价」按钮在 `el-table` 最后一列
+（实测 CSS x=998 / 1094，视口 980），用户根本点不进去。原生两屏把整条链路走完：
+待评课程列表 → 单门表单（一个指标 + 九个等级，默认最高档）→ 提交 → 自动刷新。
+
+**接口链路**（全部 2026-12-14 真机实测，`data/jw/EvalClient.kt`）：
+
+| 步骤 | 接口 | 方法 |
+|------|------|------|
+| 取票据 | 教务 `/jsxsd/qzzlpt/getToken_11319` | POST（空表单） |
+| **换发** | `<票据URL>/jwxsjdp` → 302 → `/home?xlgToken=` | GET |
+| 任务 | `/api/TSysDdJxapController/tSysDdJxap/findJdpXqByTaskidHZ` | POST（只带学期） |
+| 指标库 | `/api/TSysDdKbxxController/getTasklib/{taskid}` | POST（空 body） |
+| 课程列表 | `/api/TSysDdJxapController/tSysDdJxap/findJdpXqByTaskid` | POST |
+| 表单 | `/api/TSysDdEvalTargetController/queryEvalTargetTreeForEval?...` | **POST，参数在 URL 上** |
+| **提交** | `/api/TSysDdEvalResultJdpController/tSysDdEvalResultJdp/saveJdp` | POST |
+
+**四条踩出来的口径，改这条链前必读**：
+
+① **token 要换发，不能直接用**。`getToken_11319` 给的是 188 字符的**票据**，走一遍
+`<票据>/jwxsjdp` 的 302 之后服务端**换发**成 180 字符的会话 token，API 只认换发后的那个。
+拿票据直接调 API 一律 401（连 `user/info` 都 401），现象和「凭证错」一模一样。
+`EvalClient.token()` 就是「取票据 → 激活 → 取落点 `xlgToken`」三步。
+
+② **`issubmit` 是「还需不需要提交」**，`1` = 待评、`0` = 已评。按字面当成「已提交」会把
+21 门待评全标成「已完成」（2026-12-14 真机踩到）。
+
+③ **提交应答是纯文本 `success`（7 字节），不是 JSON**。判成功只看 HTTP 200，
+**不要再解析 body**——它不是 JSON，解出来的 null 会把成功误判成失败。
+（原先有个 `EvalParser.isSubmitOk` 兜底，对 `success` 正好判成失败，2026-12-14 已删。）
+
+④ **提交体里 `taskid` / `task.id` 是课程的 `xspjid`**，外层任务 id 走 `rwid`；
+`issubmit` 是数字 `0`，而 `task.issave` 是字符串 `"0"`——两处类型反了服务端就静默不认。
+完整键名见 `EvalParser.submitBody`，单测 `EvalParserTest` 逐条钉住。
+
+**红线口径（2026-12-14 用户拍板）**：App 调平台的读写接口，但**答案是用户逐项选的、
+提交是用户点的**——不是自动评教。表单默认选中最高档（A+ 98 分），用户可改。
+写接口只有 `EvalClient.submit` 一处，且**不自动重登重发**（与选课提交同一纪律）。
+
+**WebView 路径保留为回退**：`JwImportMode.TeachingEval` 与 `JwWebFit.EVAL_JS` 都还在。
+理由是原生只覆盖「总体评价（单选）」这一种题型；将来若出现多题型（多选 / 填空 / 分项指标），
+WebView 是唯一能完整呈现的出口。**新增题型时不要硬塞进原生弹层，先看 WebView 回退。**
+
+---
+
 **为什么没有静态 URL**：教务主页菜单是 `toZlpt_11319('jwxsjdp')`——POST
 `/jsxsd/qzzlpt/getToken_11319` 取 token，返回
 `http://jiaowupj.juwp.edu.cn/api/…/authentication/<JWT>`（跨主机、JWT 约 4 小时），
@@ -929,6 +974,31 @@ Loading；顶栏「刷新」放开 `autoNavDone` 即重试）。平台页跳过�
 脱敏串（`lastFailedUrl` 仍存原文做等值匹配），SSL 日志同样过脱敏（第 10 处）；
 ② 15s 看门狗带「尝试代次」（`evalAttempt`）——刷新重试后旧代次看门狗作废，不再补一条
 与事实相反的失败提示；③ 评教模式底部整块不渲染（原先留一条空的高程条）。
+
+**移动端可操作口径（2026-12-14 定稿）**：评教平台是 980~1285 宽的桌面 SPA，而这一页的性质
+是「要操作」——2026-2027-1 期末那次实测有 **22 门待评**，用户得逐门点单选、填意见、提交。
+
+三条路都试过，**最终结论是「铺满 + 把按钮克隆到首列」，不是放大**：
+
+| 方案 | 结果 |
+|------|------|
+| 电脑版铺满（`initial-scale = 屏宽 / 980 ≈ 0.42`） | 表格装得下，但 `el-table` 最后一列的「查看」「评价」在 CSS x=998 / 1094，视口只有 980——**按钮在屏幕外，点不进去** |
+| 放大（试过固定 0.9，视口只剩 457） | 单选框是能点了，但选项列与「确认」按钮全落到屏幕外，比铺满更糟 |
+| 手机版（还原页面自己的 `width=device-width`） | 980 布局横向溢出、右侧卡片整块被裁，布局散架 |
+
+所以 `JwWebFit.EVAL_JS` = **铺满（与 `DESKTOP_JS` 同一算式）** + `EVAL_FIT_JS`：
+把表格压到容器宽、`colgroup` 让位，再给每行**克隆一枚同名按钮到首列**，点击转发给原按钮
+（不依赖列宽，SPA 改列数也不整条失效）。**评教表单页 `evaluate-jdpdetail` 必须排除**——
+它的选项列横排在表格里，压缩会让「1级指标」「评价指标」竖排成一列。
+
+四条别改坏：① `fitScript` 里评教域分支**排在电脑版分支之前**、**不吃 `desktop` 开关**
+（恒返回 `EVAL_JS`）；② 脚本本体与 `DESKTOP_JS` **共用一份** `viewportScript(scaleExpr)`，
+自愈观察者 / 四条重算监听 / 弹层收口都在里面，别各写一份；③ 缩放策略经
+`window.__juwScaleExpr` **运行时替换**——`/jwxsjdp` 302 到 `/home` 会注入两次，先装的那套
+MutationObserver 还在跑，各带闭包常量会把 meta 立刻压回旧口径；④ 顶栏「电脑版 / 手机版」
+chip 对评教域**隐藏**（与门户同理：两个方向都是坏选项，点了只会更差）。
+
+真机验证只认「列表行的『查看』『评价』能不能点中」，不看字号大小。
 
 **移动端评教页调查（2026-10-07，未接入）**：`http://jiaowupj.juwp.edu.cn:81/#/jspxxsp`
 是「教学质量保障平台」的移动端 SPA（同一平台另一端口）。实测：它的 SPA 启动认证调用

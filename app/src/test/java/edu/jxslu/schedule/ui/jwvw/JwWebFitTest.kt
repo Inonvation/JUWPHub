@@ -53,6 +53,9 @@ class JwWebFitTest {
         assertTrue(js.contains("width=${JwWebFit.DESKTOP_WIDTH_PX}, initial-scale=' +"))
         assertTrue(js.contains("css / ${JwWebFit.DESKTOP_WIDTH_PX}"))
         assertTrue(js.contains(".toFixed(4)"))
+        // 缩放策略是**运行时可替换的函数**，不是编译期拼死的常量（见 viewportScaleIsSwappable…）
+        assertTrue(js.contains("window.__juwScaleExpr = function(css){ return (css / ${JwWebFit.DESKTOP_WIDTH_PX}); };"))
+        assertTrue(js.contains("var s = window.__juwScaleExpr(css);"))
         // 屏幕宽取 visualViewport.width × scale（乘 scale 后与当前缩放无关，双指缩放不打架）
         assertTrue(js.contains("vv.width * vv.scale"))
         // 拿不到屏幕宽（Compose 首测 0×0）时退回裸宽度，不能拼出 initial-scale=0
@@ -149,13 +152,67 @@ class JwWebFitTest {
             JwUrls.SCHEDULE_LIST,                      // 理论课表
             JwUrls.LAB_SCHEDULE,                       // 实验课表
             JwUrls.EXAM_QUERY,                         // 考试安排
-            "https://jiaowupj.juwp.edu.cn/jwxsjdp",    // 评教平台（跨主机 SPA）
         )
         pages.forEach { url ->
             val js = JwWebFit.fitScript(url, desktop = true)
             assertNotNull("电脑版下这一页应当注入：$url", js)
             assertTrue("电脑版下这一页应当覆盖 viewport：$url", js!!.contains(JwWebFit.ATTR_ORIG))
         }
+    }
+
+    /**
+     * 学生评教平台（2026-12-14）：恒给 [JwWebFit.EVAL_JS]，不吃电脑版开关。
+     *
+     * 缩放**必须与电脑版一致（铺满）**：真机实测强智 SPA 的表格宽 1016~1285，
+     * 铺满时视口 980 装得下大部分内容；放大（试过 0.9，视口只剩 457）会让选项列与
+     * 「确认」按钮全部出屏，反而更糟。真正要治的是「查看」「评价」按钮在最后一列
+     * （CSS x=998 / 1094）落在屏幕外——由 [JwWebFit.EVAL_FIT_JS] 把按钮克隆到首列解决。
+     */
+    @Test
+    fun evalPlatformGetsOwnViewportRegardlessOfDesktopToggle() {
+        val pages = listOf(
+            "https://jiaowupj.juwp.edu.cn/jwxsjdp",              // 取 token 后的入口
+            "http://jiaowupj.juwp.edu.cn/home?xlgToken=abc.def", // SPA 落地页（token 在查询串）
+        )
+        pages.forEach { url ->
+            assertEquals("评教域恒用专用视口：$url", JwWebFit.EVAL_JS, JwWebFit.fitScript(url, desktop = true))
+            assertEquals("评教域不吃电脑版开关：$url", JwWebFit.EVAL_JS, JwWebFit.fitScript(url, desktop = false))
+        }
+        // 铺满：与电脑版同一个算式
+        val js = JwWebFit.EVAL_JS
+        assertTrue(js.contains("return (css / ${JwWebFit.DESKTOP_WIDTH_PX});"))
+        // 操作适配必须一起注入，否则按钮仍在屏幕外
+        assertTrue(js.contains("juw-quick-btn"))
+        assertTrue(js.contains("juw-eval-fit"))
+        // 表单页不能被压（选项列会竖排），按 pathname 排除
+        assertTrue(js.contains("student-jdp\\/(index|two-index)"))
+        // 自愈与撤销契约与电脑版共用一份脚本，必须一并带上
+        assertTrue(js.contains(JwWebFit.ATTR_ORIG))
+        assertTrue(js.contains("new MutationObserver(apply)"))
+        assertTrue(js.contains("window.addEventListener('resize', window.__juwViewportApply)"))
+    }
+
+    /**
+     * 两套脚本**共用一套观察者**，缩放策略只能经 `window.__juwScaleExpr` 替换
+     * （2026-12-14 真机踩到）。
+     *
+     * `/jwxsjdp` 302 到 `/home` 会注入两次：跳转前先注 [JwWebFit.DESKTOP_JS]（铺满），
+     * 落地后再注 [JwWebFit.EVAL_JS]。若两个脚本各自带一份闭包常量，**先装的那套
+     * MutationObserver** 会在后者 `setAttribute` 之后立刻把 meta 压回铺满——现象是
+     * 评教页顶栏 chip 已隐藏（新代码生效了），布局却仍是 0.42，单选框照样点不中。
+     */
+    @Test
+    fun viewportScaleIsSwappableSoLaterInjectionWins() {
+        listOf(JwWebFit.DESKTOP_JS, JwWebFit.EVAL_JS).forEach { js ->
+            // 每次注入都重设策略函数；apply() 现读它，所以先装的观察者也会跟着换口径
+            assertTrue(js.contains("window.__juwScaleExpr = function(css)"))
+            assertTrue(js.contains("var s = window.__juwScaleExpr(css);"))
+            // 观察者只装一次（守卫闸），后注入的不能另起一套
+            assertTrue(js.contains("if (!window.__juwViewportGuard) {"))
+        }
+        // 两条路径现在同为铺满（评教靠 EVAL_FIT_JS 治按钮出屏），但算式仍必须是可替换的函数
+        assertTrue(JwWebFit.DESKTOP_JS.contains("return (css / ${JwWebFit.DESKTOP_WIDTH_PX});"))
+        assertTrue(JwWebFit.EVAL_JS.contains("return (css / ${JwWebFit.DESKTOP_WIDTH_PX});"))
     }
 
     /** 课表页两套脚本并存：桌面覆盖管整页视口，课表适配管表格内部可滚。 */
@@ -215,7 +272,8 @@ class JwWebFitTest {
         // 其余页面：什么都不注入（旧行为就是"不碰"）
         assertNull(JwWebFit.fitScript(JwUrls.STUDENT_HOME, desktop = false))
         assertNull(JwWebFit.fitScript(JwUrls.SELECTION_CENTER, desktop = false))
-        assertNull(JwWebFit.fitScript("https://jiaowupj.juwp.edu.cn/jwxsjdp", desktop = false))
+        // 评教平台是 2026-12-14 新增的第三套口径，与开关无关（见 evalPlatformGetsOwnViewport）
+        assertEquals(JwWebFit.EVAL_JS, JwWebFit.fitScript("https://jiaowupj.juwp.edu.cn/jwxsjdp", desktop = false))
     }
 
     /**

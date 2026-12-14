@@ -50,6 +50,7 @@ import edu.jxslu.schedule.data.repo.CampusCalendarStore
 import edu.jxslu.schedule.data.repo.CrashReporter
 import edu.jxslu.schedule.data.repo.ExamSnapshotStore
 import edu.jxslu.schedule.data.repo.ExamSync
+import edu.jxslu.schedule.data.repo.EvalRepository
 import edu.jxslu.schedule.data.repo.InboxRepository
 import edu.jxslu.schedule.data.repo.InternshipBasesLoader
 import edu.jxslu.schedule.data.repo.InternshipSnapshotStore
@@ -82,6 +83,7 @@ import edu.jxslu.schedule.data.repo.SelectionSync
 import edu.jxslu.schedule.data.repo.TeachingCalendarSync
 import edu.jxslu.schedule.data.repo.TextbookSync
 import edu.jxslu.schedule.data.jw.TranscriptClient
+import edu.jxslu.schedule.data.jw.EvalClient
 import edu.jxslu.schedule.data.jw.JwVpnDetector
 import edu.jxslu.schedule.data.repo.TranscriptStore
 import edu.jxslu.schedule.data.session.CasSession
@@ -231,6 +233,10 @@ object Graph {
 
     @Volatile
     private var internshipBasesLoader: InternshipBasesLoader? = null
+
+    /** 学生评教仓库（DESIGN §4.44）。 */
+    @Volatile
+    private var evalRepository: EvalRepository? = null
 
     @Volatile
     private var selectionRepository: SelectionRepository? = null
@@ -505,6 +511,19 @@ object Graph {
                 cas = casSession(context),
                 store = InternshipSnapshotStore(context),
             ).also { internshipBasesLoader = it }
+        }
+
+    /**
+     * 学生评教的仓库单例（DESIGN §4.44，2026-12-14 原生化）。
+     *
+     * 复用 [casSession] 拿 JWT（`getToken_11319`），平台接口由 [EvalClient] 直连。
+     * **提交只有一个出口**（[EvalRepository.submit]），只在用户点提交时走到。
+     */
+    fun evalRepository(context: Context): EvalRepository =
+        evalRepository ?: synchronized(this) {
+            evalRepository ?: EvalRepository(
+                EvalClient(cas = casSession(context)),
+            ).also { evalRepository = it }
         }
 
     /** 选课记录仓库单例（DESIGN §4.35）：与课表共用数据库，按学期整体替换。 */

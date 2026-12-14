@@ -40,6 +40,7 @@ import edu.jxslu.schedule.ui.homework.HomeworkLibraryScreen
 import edu.jxslu.schedule.ui.homework.HomeworkTodoScreen
 import edu.jxslu.schedule.ui.inbox.InboxScreen
 import edu.jxslu.schedule.ui.internship.InternshipBasesScreen
+import edu.jxslu.schedule.ui.eval.EvalScreen
 import edu.jxslu.schedule.ui.jw.StudentInfoScreen
 import edu.jxslu.schedule.ui.jw.JwScheduleListScreen
 import edu.jxslu.schedule.ui.jw.TeachingCalendarScreen
@@ -129,6 +130,13 @@ enum class SubpageScreen {
     CURRICULUM,
     /** 我的 → 学习 → 实习基地查看（教务基地清单，DESIGN §3.27 / §4.43） */
     INTERNSHIP_BASES,
+    /**
+     * 我的 → 学习 → 学生评教（原生评教：待评列表 + 表单 + 提交，DESIGN §3.27 / §4.44）。
+     *
+     * 2026-12-14 起不再走 `JwImportMode.TeachingEval` 的 WebView——评教平台是 980~1285
+     * 宽的桌面 SPA，手机视口装不下，操作按钮全在屏幕外（真机实测）。
+     */
+    EVAL,
     /** 我的 → 学习 → 选课（选课记录 · 轮次 · 进入选课，DESIGN §3.19 / §4.35） */
     SELECTIONS,
     /** 选课 → 应用内选课中心（课程列表 · 筛选 · 选课/退课，DESIGN §3.22 / §4.36） */
@@ -409,6 +417,7 @@ class SubpageActivity : ComponentActivity() {
             SubpageScreen.SCHOLAR -> ScholarScreen(onBack = onBack)
             SubpageScreen.CURRICULUM -> CurriculumScreen(onBack = onBack)
             SubpageScreen.INTERNSHIP_BASES -> InternshipBasesScreen(onBack = onBack)
+            SubpageScreen.EVAL -> EvalScreen(onBack = onBack)
             SubpageScreen.SELECTIONS -> SelectionScreen(onBack = onBack)
             // focusItemId 对 SELECTION_CENTER 复用为「直达轮次 id」（选课页点轮次行）
             SubpageScreen.SELECTION_CENTER ->
