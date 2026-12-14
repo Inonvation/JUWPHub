@@ -467,8 +467,9 @@ GET  /berserker-search/search/personal/turnover?size&current   消费流水（�
     不注入脚本、不读输入，手机号/验证码/密码只进农行页面。
 - **充值下单必须带 `third_party`**（读表 `map.data` 原文 JSON）：缺了平台照样收钱但**永不
   入账**（只能人工找管理员）——所以下单前强制新鲜读表、缺读数拒单，扣款与入账分开报告。
-- 未支付订单平台不自动清，堆积会导致 paystep=0 回 500：先查 `paystatus=0` 列出再逐单
-  `deleteOrder`（JSON body）清理。
+- 未支付订单平台不自动清，堆积会导致 paystep=0 回 500：先查 `status=0` 列出再逐单
+  `deleteOrder`（JSON body）清理。参数名必须是 `status`：`paystatus=0` 平台不认，回的是
+  全量订单（612 笔 / 2.53 MB / 3.4 秒），`status=0` 只有 4.4 KB / 1.8 秒。
 
 ---
 

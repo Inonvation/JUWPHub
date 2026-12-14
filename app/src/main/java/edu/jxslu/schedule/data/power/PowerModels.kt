@@ -280,8 +280,17 @@ object PowerModels {
     }
 
     /**
-     * 未支付订单（`GET /charge/order/personal_data?paystatus=0` 的 `orderList`，
-     * 2026-09-24 实测）→ 订单号列表。只留删除所需字段；脏数据静默跳过。
+     * 未支付订单（`GET /charge/order/personal_data?status=0` 的 `orderList`，
+     * 2026-09-24 实测；参数名 2026-12-14 订正，见 `PowerRepository.pendingOrderIdsWith`）
+     * → 订单号列表。只留删除所需字段；脏数据静默跳过。
+     *
+     * 两道本地过滤：
+     * 1. `status == 0`：服务端筛过一次，这里再挡一次——删单是写操作，宁可少删也不要把
+     *    已支付的单带进去；
+     * 2. **只留房间电费（`feeitemlist[0].feeitemid = 181`）**：这个接口返回的是**该账号所有
+     *    收费项目**的订单（2026-12-14 实测：`payid=63` 那批是 `feeitemid=401「一卡通充值」`），
+     *    清理未支付单时不该顺手删掉别的项目。**项目标识缺失（老数据 / 平台改版）时不排除**——
+     *    宁可多删一笔未支付单，也不要漏掉该清的电费单（漏了会让新下单回 500）。
      */
     fun parsePendingOrderIds(raw: String): List<String> {
         val list = root(raw)?.get("orderList")?.jsonArrayOrNull().orEmpty()
@@ -289,7 +298,12 @@ object PowerModels {
             val obj = element.jsonObjectOrNull() ?: return@mapNotNull null
             val id = asString(obj["orderid"]) ?: return@mapNotNull null
             val status = obj["status"]?.let { asInt(it) } ?: return@mapNotNull null
-            if (status == 0) id else null
+            if (status != 0) return@mapNotNull null
+            val feeItemId = obj["feeitemlist"]?.jsonArrayOrNull()
+                ?.firstOrNull()?.jsonObjectOrNull()
+                ?.get("feeitemid")?.let { asInt(it) }
+            if (feeItemId != null && feeItemId != RECHARGE_FEE_ITEM_ID) return@mapNotNull null
+            id
         }
     }
 

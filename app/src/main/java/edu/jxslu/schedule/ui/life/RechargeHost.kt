@@ -184,7 +184,16 @@ fun RechargeHost(
                 // 支付页：**App 内嵌页**打开（2026-09-28 用户拍板，不再甩给浏览器）。
                 // 卡号 / 手机号 / 短信验证码 / 支付密码只在农行页面里输入，本 App 不读不存。
                 is LifeEvent.OpenBankCashier -> {
-                    runCatching { PowerBankPayActivity.start(context, event.url) }
+                    // 订单号与金额给结果面板用：事件发出前 VM 已把这两个字段写进状态，
+                    // 这里读到的就是这一轮的值
+                    runCatching {
+                        PowerBankPayActivity.start(
+                            context = context,
+                            url = event.url,
+                            orderId = powerRecharge.orderId,
+                            amountYuan = powerRecharge.amountYuan,
+                        )
+                    }
                         .onFailure {
                             scope.postNotice(snackbar, "支付页打不开，请重试", NoticeTone.Error)
                         }

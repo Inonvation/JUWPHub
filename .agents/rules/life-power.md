@@ -299,6 +299,11 @@
   收任何支付密码**（原 `PowerPayChallenge` / `PowerPayResult` / `payConfirm` / 6 位密码键盘
   整块删除）；弹层 `Step` 只剩 `Amount / BankPay / Accepted`。
   测试单用完就 `deleteOrder`（JSON body），别留未支付单——堆积会让新下单 500。
+  **列未支付单的参数名是 `status`，不是 `paystatus`**（2026-12-14 实测订正，官方 H5
+  `getOrderList` 同款）：`paystatus=0` 平台不认、回全量订单（同账号 612 笔 / 2.53 MB /
+  3.4 秒），`status=0` 只回待支付（4.4 KB / 1.8 秒）。这条请求在「打开充值弹层」的清理与
+  「重新打开支付页」的存在性判断两处都跑，下单前还要 join 清理那一路——发错键就是白等
+  几秒外加白下几 MB，别照抄 `paystatus`。
   服务时间闸门等业务拒绝原样透传，不降级跳网页；深链 `#/pays?id=181`
   保留作兜底，无效路由会被前端打回首页，新增深链前先实测。
   一改就坏的钉子：**订单号只能用下单响应里那一个**（`paystep=2` 的 `orderid` 恒为 null，
@@ -329,8 +334,20 @@
   `intent://`）；别在这条链路上加任何输入框——想「把手机号/验证码/密码画成本 App 的表单」
   就是复刻支付接口、让凭证经手本 App，不做（2026-09-28 用户问过，口径在 DESIGN §4.24）；
   ③ **链接现取现用**：一次性会话（老形状的 TOKEN、新形状的 ticket），「重新打开」是重新
-  `paystep=2` 取新的，别缓存复用；回到商户域（`charge.juwp.edu.cn`）即关内嵌页，
-  剩下的交给等待步查单。
+  `paystep=2` 取新的，别缓存复用。
+  **付完款的结果由 App 自己画，别去加载商户那个「支付结果」页**（2026-12-14 用户要求
+  「看完结果再退出」，同日实测三轮证伪）：
+  - 落点**不稳定**：一次是 `http://charge.juwp.edu.cn/#/payResult`（**明文 http，校园网 80
+    端口不通**，WebView 报 `net::ERR_CONNECTION_TIMED_OUT` 一片空白；浏览器能看是因为浏览器
+    自己升级 https），一次是 `https://charge.juwp.edu.cn/` 自己跳 `#/home`（根本不到结果页）；
+  - 那条结果页**要商户登录态**（H5 的 token 只在 `?token=` 那一跳注入）：裸地址进去页面能加载
+    但接口全报错，一直停在「支付中，请稍候」；按同一深链口径补 token 后再进，H5 登录完又
+    自己跳回首页。
+  - 现在的口径：`isMerchantReturn`（只认 `charge.juwp.edu.cn` 主机）一命中就**停网页、盖
+    App 自己的结果面板**（`PowerPayResultPanel`）：查 `getpayinfo` 的 `order.status`（与弹层
+    「检查到账」同一判据，短时补查 6 轮 × 1.5 秒），`status=1` 才说「支付成功 + 金额 + 订单号」，
+    查不到就如实说「暂未查到扣款」；**点面板的「完成」才关窗**。关窗后弹层照旧查单落到
+    「已受理」步。单测 `PowerCashierUrlTest` 钉住「哪些主机算回到商户」。
   ④ **农行支付要过原生桥**（2026-11-06 实测，**别删**）：聚合收银台选「农行缴电费专用」
   确认支付后，页面并不自己跳转——它拿到 `respCode=6230` 就把 `jsonStr` 交给宿主 App：
   `window.AndroidFunc.SynObject(jsonStr)`（本页 UA 不含 `Synjones-E-Campus`，走 else 分支）。

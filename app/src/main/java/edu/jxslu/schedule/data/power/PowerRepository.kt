@@ -317,7 +317,7 @@ class PowerRepository(
      *
      * 平台**不自动清** `status=0` 的过期单（实测 105 条调试残留一直挂着），同项目未支付单
      * 堆积会让**新下单 500「未知异常」**——这是用户报「余额充足却建不了单」的根因。流程：
-     * `GET /charge/order/personal_data?paystatus=0`（只列未支付）→
+     * `GET /charge/order/personal_data?status=0`（只列未支付）→
      * 逐单 `POST /charge/order/deleteOrder`（**JSON body**，表单一律 500）→ 返回成功数。
      *
      * **触发点只有一个**（2026-09-24 收口）：`LifeViewModel.preparePowerRecharge()`——
@@ -342,8 +342,17 @@ class PowerRepository(
     suspend fun pendingOrderIds(username: String, password: String): List<String> =
         withToken(username, password) { token -> pendingOrderIdsWith(token) }
 
+    /**
+     * 未支付订单列表（`status=0`）。
+     *
+     * **参数名只能是 `status`**（2026-12-14 实测，官方 H5 的 `getOrderList` 也是这个）：
+     * 此前发的是 `paystatus=0`，平台**不认这个键**、回的是全量订单——同一账号 612 笔
+     * （含已支付）共 **2.53 MB / 3.4 秒**，本地再按 `status` 筛；换成 `status=0` 后是
+     * **4.4 KB / 1.8 秒**。这条请求跑在两条路上（打开充值弹层的清理、重新打开支付页前的
+     * 存在性判断），而且下单前要 `join` 清理那一路——发错键就是白等几秒 + 白下几 MB。
+     */
     private suspend fun pendingOrderIdsWith(token: String): List<String> {
-        val listRaw = client.get("/charge/order/personal_data", token, mapOf("paystatus" to "0"))
+        val listRaw = client.get("/charge/order/personal_data", token, mapOf("status" to "0"))
         return PowerModels.parsePendingOrderIds(expectOk(listRaw, "取未支付订单"))
     }
 

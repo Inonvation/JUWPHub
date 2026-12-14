@@ -1,6 +1,7 @@
 package edu.jxslu.schedule.ui.life
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.view.View
@@ -26,7 +27,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -38,6 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -49,11 +53,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import edu.jxslu.schedule.Graph
 import edu.jxslu.schedule.data.power.PowerPayModels
 import edu.jxslu.schedule.startActivityOutsideApp
+import edu.jxslu.schedule.ui.common.AmountHeroText
 import edu.jxslu.schedule.ui.common.handleWebViewRendererGone
 import edu.jxslu.schedule.ui.common.launchWebViewExternal
 import edu.jxslu.schedule.ui.common.pinnedStatusBars
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.ArrowLeft01
 import me.rerere.hugeicons.stroke.Browser
@@ -77,22 +85,34 @@ import me.rerere.hugeicons.stroke.Refresh
  * 用户可见的兜底：顶栏「用浏览器打开」（把同一个链接交给系统浏览器）、加载失败浮层
  * （重试 / 用浏览器打开）。
  *
- * [onMerchantReturn]：页面回到商户域（`charge.juwp.edu.cn`）时调用——收银台付完会
- * 「返回商户」，那一跳之后该由 App 的等待步接管（查单），不该再让用户看商户的网页。
+ * **付完款的结果自己画，不再依赖商户那个 H5**（2026-12-14，用户连报三轮）：
+ * - 平台付完把人送回商户域，落点**不稳定**：实测一次是 `http://charge.juwp.edu.cn/#/payResult`
+ *   （明文 http，80 端口连不通），一次是 `https://charge.juwp.edu.cn/` → 自己跳 `#/home`
+ *   （根本不到结果页）；而那条结果页**要商户登录态**（token 只在 `?token=` 那一跳注入），
+ *   裸地址进去只会一直停在「支付中，请稍候」（真机日志：`personal_data` 报错）。
+ * - 所以：**一落到商户域就停 WebView、改画 App 自己的结果面板**——金额 / 订单号 /
+ *   「支付成功」全部取自平台订单接口（`getpayinfo` 的 `status`，与「检查到账」同一判据），
+ *   点面板上的「完成」才关窗。**别再让它去加载商户网页**，那条路已经被实测证伪三次。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun PowerBankPayScreen(
     url: String,
-    /** 支付完成回到商户域时关闭本页（由调用方决定，见 KDoc）。 */
-    onMerchantReturn: () -> Unit,
+    /** 下单成功的订单号：结果面板查单与展示用；拿不到就只报「未查到扣款」。 */
+    orderId: String? = null,
+    /** 本次充值金额（元，原样字符串）：结果面板的大字金额。 */
+    amountYuan: String? = null,
+    /** 支付流程结束（用户点了结果面板的「完成」）：由调用方关窗。 */
+    onFinished: () -> Unit,
     onClose: () -> Unit,
 ) {
     val context = LocalContext.current
     var webView by remember { mutableStateOf<WebView?>(null) }
     var progress by remember { mutableIntStateOf(0) }
     var failed by remember { mutableStateOf(false) }
+    /** 已经回到商户域（付完款了）：停掉网页，改画 App 自己的结果面板。 */
+    var returned by remember { mutableStateOf(false) }
 
     // 打开系统浏览器（顶栏入口与失败浮层共用一份）
     val openInBrowser: () -> Unit = {
@@ -100,8 +120,9 @@ fun PowerBankPayScreen(
         Unit
     }
 
-    // 返回键：网页还能后退就先退网页，退不动才关窗口（与教务导入页同一手势口径）
-    BackHandler(enabled = webView?.canGoBack() == true) { webView?.goBack() }
+    // 返回键：网页还能后退就先退网页，退不动才关窗口（与教务导入页同一手势口径）。
+    // 结果面板出来之后不再接管——那时按返回就是关窗。
+    BackHandler(enabled = !returned && webView?.canGoBack() == true) { webView?.goBack() }
 
     Scaffold(
         topBar = {
@@ -118,13 +139,17 @@ fun PowerBankPayScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = { webView?.reload() }) {
-                        Icon(HugeIcons.Refresh, contentDescription = "刷新")
-                    }
-                    // 兜底出口：同一个链接交给系统浏览器（已验证可用），页面在 WebView 里
-                    // 出任何幺蛾子时用户都有一条确定能走的路
-                    IconButton(onClick = openInBrowser) {
-                        Icon(HugeIcons.Browser, contentDescription = "用浏览器打开")
+                    // 结果面板出来之后不再给「刷新 / 用浏览器打开」：那时支付流程已经结束，
+                    // 再动网页只会把用户带回收银台
+                    if (!returned) {
+                        IconButton(onClick = { webView?.reload() }) {
+                            Icon(HugeIcons.Refresh, contentDescription = "刷新")
+                        }
+                        // 兜底出口：同一个链接交给系统浏览器（已验证可用），页面在 WebView 里
+                        // 出任何幺蛾子时用户都有一条确定能走的路
+                        IconButton(onClick = openInBrowser) {
+                            Icon(HugeIcons.Browser, contentDescription = "用浏览器打开")
+                        }
                     }
                 },
             )
@@ -135,7 +160,7 @@ fun PowerBankPayScreen(
                 .fillMaxSize()
                 .padding(padding),
         ) {
-            if (progress in 1..99) {
+            if (!returned && progress in 1..99) {
                 LinearProgressIndicator(
                     progress = { progress / 100f },
                     modifier = Modifier.fillMaxWidth(),
@@ -158,9 +183,10 @@ fun PowerBankPayScreen(
                                         request: WebResourceRequest?,
                                     ): Boolean {
                                         val target = request?.url?.toString().orEmpty()
-                                        // 商户域 = 支付流程回来了：交给 App 的等待步（查单）
+                                        // 回到商户域 = 支付流程结束了：不再加载商户网页
+                                        // （落点不稳定、且结果页要商户登录态），直接转结果面板
                                         if (isMerchantReturn(target)) {
-                                            onMerchantReturn()
+                                            returned = true
                                             return true
                                         }
                                         // 非 http(s)（农行掌银 scheme / intent:// / 微信 / 支付宝）
@@ -180,6 +206,13 @@ fun PowerBankPayScreen(
                                     override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                                         progress = 0
                                         failed = false
+                                        // 服务端 302 不一定走 shouldOverrideUrlLoading：这里也认一次，
+                                        // 落到商户域就停加载、转结果面板（别让空白商户页顶在前面）
+                                        if (isMerchantReturn(url.orEmpty())) {
+                                            returned = true
+                                            view?.stopLoading()
+                                            return
+                                        }
                                         Log.i(PAY_LOG, "start ${logUrlOf(url)}")
                                     }
 
@@ -208,7 +241,11 @@ fun PowerBankPayScreen(
                                         )
                                         // 只有主框架失败才算「打不开」：子资源（图片/统计脚本）
                                         // 失败不该把整页盖成错误浮层
-                                        if (request?.isForMainFrame == true) failed = true
+                                        if (request?.isForMainFrame != true) return
+                                        // 商户域的失败不算「支付页打不开」：那一跳已经被
+                                        // `returned` 接管、改画结果面板了
+                                        if (isMerchantReturn(request.url.toString())) return
+                                        failed = true
                                     }
 
                                     override fun onReceivedHttpError(
@@ -292,6 +329,14 @@ fun PowerBankPayScreen(
                         }
                     }
                 }
+                // 付完款的结果面板：盖在网页上，点「完成」才关窗
+                if (returned) {
+                    PowerPayResultPanel(
+                        orderId = orderId,
+                        amountYuan = amountYuan,
+                        onFinish = onFinished,
+                    )
+                }
             }
         }
     }
@@ -309,11 +354,162 @@ fun PowerBankPayScreen(
 /**
  * 是不是回到了商户域（缴费平台）。**只认这个域**：收银台页面里连回商户的只有
  * 「返回商户」那一跳，认错会把用户从收银台里踢出去。
+ *
+ * 判到它就等于「支付流程结束」：停网页、转 App 自己的结果面板（见 [PowerPayResultPanel]）。
  */
-private fun isMerchantReturn(url: String): Boolean = runCatching {
-    val host = Uri.parse(url).host.orEmpty()
-    host == "charge.juwp.edu.cn"
-}.getOrDefault(false)
+internal fun isMerchantReturn(url: String): Boolean = hostOf(url) == MERCHANT_HOST
+
+/** 商户域（缴费平台）。 */
+private const val MERCHANT_HOST = "charge.juwp.edu.cn"
+
+/**
+ * 付完款的结果面板（App 自己画）。
+ *
+ * 为什么不用商户那个「支付结果」页：实测三轮都不成立——回跳是明文 http（80 端口不通）、
+ * 结果页要商户登录态（裸地址进去只停在「支付中」）、带 token 的深链登录后又被 H5 跳回首页。
+ * 这里改成读**平台订单接口**（`getpayinfo` 的 `status`，与弹层「检查到账」同一判据）：
+ * 查到 `status=1` 才说「支付成功」，查不到就如实说「暂未查到扣款」。
+ *
+ * 面板上的「完成」是唯一的出口：点它才关窗（用户要求「看完结果再退出」）。
+ */
+@Composable
+private fun PowerPayResultPanel(
+    orderId: String?,
+    amountYuan: String?,
+    onFinish: () -> Unit,
+) {
+    val context = LocalContext.current
+    var checking by remember { mutableStateOf(true) }
+    var paid by remember { mutableStateOf(false) }
+    var attempt by remember { mutableIntStateOf(0) }
+
+    // 平台回调常有几十秒延迟：短时间内补查几轮，查不到就如实说没查到（不编成功）
+    LaunchedEffect(orderId, attempt) {
+        checking = true
+        paid = false
+        if (orderId.isNullOrBlank()) {
+            checking = false
+            return@LaunchedEffect
+        }
+        repeat(PAID_QUERY_ATTEMPTS) { index ->
+            if (queryPowerOrderPaid(context, orderId)) {
+                paid = true
+                checking = false
+                return@LaunchedEffect
+            }
+            if (index < PAID_QUERY_ATTEMPTS - 1) delay(PAID_QUERY_INTERVAL_MS)
+        }
+        checking = false
+    }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.surface),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.padding(24.dp),
+        ) {
+            when {
+                checking -> {
+                    CircularProgressIndicator(modifier = Modifier.size(32.dp))
+                    Spacer(Modifier.height(12.dp))
+                    Text("正在确认支付结果…", style = MaterialTheme.typography.titleSmall)
+                }
+
+                paid -> {
+                    Text("支付成功", style = MaterialTheme.typography.titleLarge)
+                    amountYuan?.takeIf { it.isNotBlank() }?.let {
+                        Spacer(Modifier.height(8.dp))
+                        AmountHeroText(
+                            text = "¥$it",
+                            modifier = Modifier.fillMaxWidth(),
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "平台已确认扣款",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                    )
+                    orderId?.takeIf { it.isNotBlank() }?.let {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "订单号 $it",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                        )
+                    }
+                }
+
+                else -> {
+                    Text("暂未查到扣款", style = MaterialTheme.typography.titleSmall)
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "平台回调可能有延迟——稍后可在「缴费账单」核对；没付款就离开不会扣款。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
+            Spacer(Modifier.height(20.dp))
+            // 「完成」任何时候都能点：查单慢、查不到都不该把用户扣在这一屏
+            if (!checking && !paid) {
+                OutlinedButton(
+                    onClick = { attempt++ },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("重新查询") }
+                Spacer(Modifier.height(8.dp))
+            }
+            Button(onClick = onFinish, modifier = Modifier.fillMaxWidth()) { Text("完成") }
+        }
+    }
+}
+
+/** 查单补查次数与间隔：平台回调常在几秒到几十秒之间到。 */
+private const val PAID_QUERY_ATTEMPTS = 6
+private const val PAID_QUERY_INTERVAL_MS = 1_500L
+
+/**
+ * 只读查一次「这笔单扣款了没有」（`getpayinfo` 的 `order.status == 1`）。
+ *
+ * 窗口没有 ViewModel，凭证与仓库都从 `Graph` 拿；任何失败都按「不知道」返回 false，
+ * 不抛给界面——这一步只是确认，不该把用户卡住。
+ */
+private suspend fun queryPowerOrderPaid(context: Context, orderId: String): Boolean = try {
+    val credentials = Graph.yktCredentialStore(context).read()
+    if (credentials == null) {
+        false
+    } else {
+        Graph.powerRepository(context)
+            .orderState(credentials.username, credentials.password, orderId)
+            ?.status == 1
+    }
+} catch (e: CancellationException) {
+    throw e
+} catch (e: Exception) {
+    false
+}
+
+/**
+ * 取主机名（小写、去端口）。**用字符串解析而不是 `android.net.Uri`**：这两个判据是
+ * 纯函数，JVM 单测（`PowerCashierUrlTest`）要能直接钉住 URL 形态，`Uri` 在单测里不可用。
+ */
+private fun hostOf(url: String): String {
+    val u = url.trim()
+    val schemeEnd = u.indexOf("://")
+    if (schemeEnd < 0) return ""
+    return u.substring(schemeEnd + 3)
+        .substringBefore('/')
+        .substringBefore('?')
+        .substringBefore('#')
+        .substringBefore(':')
+        .lowercase()
+}
 
 /**
  * 收银台页面的 WebView 配置。

@@ -589,7 +589,7 @@ Register-ScheduledTask -TaskName "JUWPHub-校历同步" -Action $a -Trigger $t `
 | 周次解析为空 | 详情文本格式变化 | 看 `out/*_raw.json` 里的 `detail_raw` / `weeks_raw` |
 | 电费登录返回 `{"error":"unauthorized"}` | 用了教务密码 | 填缴费平台查询密码（`powerPassword`），两套密码不通用（§5.5） |
 | 电费 `getThirdData` 返回 `{"code":500,"msg":"未知异常…"}` | 参数不全 | 按 §5.5 的表格给全 `feeitemid` / `type` / `level` / 场景三键 |
-| `blade-pay` `paystep=0` 返回 `{"code":500,"msg":"未知异常…"}` | 账号名下未支付订单堆积（平台不自动清） | `GET /charge/order/personal_data?paystatus=0` 列出后逐单 `POST /charge/order/deleteOrder`（**JSON body**）清理 |
+| `blade-pay` `paystep=0` 返回 `{"code":500,"msg":"未知异常…"}` | 账号名下未支付订单堆积（平台不自动清） | `GET /charge/order/personal_data?status=0` 列出后逐单 `POST /charge/order/deleteOrder`（**JSON body**）清理。参数名是 `status`，发 `paystatus` 会回全量订单（2.5 MB） |
 | `paystep=2` 报「密码错误」 | 6 位消费密码输错（它是食堂 POS 支付密码，不是登录密码） | 用正确的消费密码重试；连续错误会锁，去一卡通 App/网页端重置 |
 | 手上链接里的 `token=` 回 401 未授权 | 该 token 已过期（无 `exp` 声明，靠服务端会话） | 每次现登一次拿新 token，别复用旧链接 |
 
