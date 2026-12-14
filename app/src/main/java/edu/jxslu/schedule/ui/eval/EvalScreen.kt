@@ -473,6 +473,31 @@ private fun EvalFormSheet(
     var remark by remember { mutableStateOf("") }
     var submitting by remember { mutableStateOf(false) }
     var submitError by remember { mutableStateOf<String?>(null) }
+    /** 低于最高档时待确认的等级；非空即弹二次确认。 */
+    var confirmLow by remember { mutableStateOf<EvalLevel?>(null) }
+
+    /**
+     * 真正发提交。**低于最高档的路径必须先过 [confirmLow]**——教务不接受覆盖提交
+     * （重复提交回 HTTP 400），评低了改不回来，只能走教务渠道撤销。
+     */
+    fun submit(level: EvalLevel) {
+        val f = form ?: return
+        submitting = true
+        submitError = null
+        scope.launch {
+            when (val r = repo.submit(EvalSubmission(course, f, level, remark.trim()))) {
+                is EvalResult.Ok -> onSubmitted()
+                is EvalResult.NeedLogin -> {
+                    submitting = false
+                    submitError = r.message
+                }
+                is EvalResult.Failed -> {
+                    submitting = false
+                    submitError = r.message
+                }
+            }
+        }
+    }
 
     LaunchedEffect(course.xspjid) {
         when (val r = repo.form(course)) {
@@ -587,21 +612,10 @@ private fun EvalFormSheet(
                         enabled = selected != null && !submitting,
                         onClick = {
                             val level = selected ?: return@Button
-                            submitting = true
-                            submitError = null
-                            scope.launch {
-                                when (val r = repo.submit(EvalSubmission(course, f, level, remark.trim()))) {
-                                    is EvalResult.Ok -> onSubmitted()
-                                    is EvalResult.NeedLogin -> {
-                                        submitting = false
-                                        submitError = r.message
-                                    }
-                                    is EvalResult.Failed -> {
-                                        submitting = false
-                                        submitError = r.message
-                                    }
-                                }
-                            }
+                            // 评低了不可逆：先确认再交（2026-12-14 教训，见 AGENTS.md 铁律）。
+                            // 取 max 而不是 first：默认选中依赖「降序」这个约定，护栏不该跟着它走。
+                            val top = f.levels.maxOfOrNull { it.score } ?: level.score
+                            if (level.score < top) confirmLow = level else submit(level)
                         },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
@@ -609,7 +623,7 @@ private fun EvalFormSheet(
                     }
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        "默认最高分，可改；提交后要改请到网页核对里操作",
+                        "默认最高分；评低了会先让你确认，提交后改不回来",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
                         modifier = Modifier.fillMaxWidth(),
@@ -618,6 +632,27 @@ private fun EvalFormSheet(
                 }
             }
         }
+    }
+
+    // 低于最高档的二次确认（2026-12-14）。存在的唯一理由：教务不接受覆盖提交，
+    // 评低了改不回来——用户点错一次就再没有第二次机会。
+    confirmLow?.let { level ->
+        AlertDialog(
+            onDismissRequest = { confirmLow = null },
+            title = { Text("评成 ${level.label}？") },
+            text = {
+                Text("确认要提交？提交后不可修改", style = MaterialTheme.typography.bodyMedium)
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmLow = null
+                    submit(level)
+                }) { Text("仍然提交") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmLow = null }) { Text("返回修改") }
+            },
+        )
     }
 }
 
