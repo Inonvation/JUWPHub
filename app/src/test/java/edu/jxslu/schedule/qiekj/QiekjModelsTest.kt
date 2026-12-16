@@ -11,7 +11,6 @@ import edu.jxslu.schedule.data.qiekj.OrderDetailData
 import edu.jxslu.schedule.data.qiekj.OrderHistoryItem
 import edu.jxslu.schedule.data.qiekj.OrderSyncData
 import edu.jxslu.schedule.data.qiekj.QIEKJ_EMPTY_DATA_ABORT_STREAK
-import edu.jxslu.schedule.data.qiekj.QIEKJ_EMPTY_DATA_SETTLE_STREAK
 import edu.jxslu.schedule.data.qiekj.QiekjErrorDiagnosis
 import edu.jxslu.schedule.data.qiekj.QiekjJson
 import edu.jxslu.schedule.data.qiekj.SignInActivityData
@@ -21,7 +20,6 @@ import edu.jxslu.schedule.data.qiekj.TodaySignInData
 import edu.jxslu.schedule.data.qiekj.TokenExpiredException
 import edu.jxslu.schedule.data.qiekj.decodeObjectOrNull
 import edu.jxslu.schedule.data.qiekj.decodePrimitiveTextOrNull
-import edu.jxslu.schedule.data.qiekj.findOrderByOrderNos
 import edu.jxslu.schedule.data.qiekj.isOrderPaid
 import edu.jxslu.schedule.data.qiekj.isOrderSyncSucceeded
 import edu.jxslu.schedule.data.qiekj.isSessionFinished
@@ -300,7 +298,7 @@ class QiekjModelsTest {
         assertNull(loose.createTime)
     }
 
-    // ── 设备侧结算后建单/找回订单（2026-12） ──
+    // ── 后付建单与支付确认字段（2026-12） ──
 
     @Test
     fun afterPayCreating_正式订单号状态与渠道可解码() {
@@ -331,24 +329,6 @@ class QiekjModelsTest {
     }
 
     @Test
-    fun 设备侧结算_按候选单号找回服务端订单() {
-        val items = listOf(
-            ServerOrderItem(id = "9002", orderNo = "NO-OTHER"),
-            ServerOrderItem(id = "9001", orderNo = "NO-IDENTIFY"),
-            ServerOrderItem(id = "9000", orderNo = "NO-REAL"),
-        )
-        // 候选按优先级：creating 返回的正式单号优先于 sync.identify
-        assertEquals("9000", findOrderByOrderNos(items, listOf("NO-REAL", "NO-IDENTIFY"))?.id)
-        // 反过来先传 identify 时命中 identify 那笔（候选顺序即优先级）
-        assertEquals("9001", findOrderByOrderNos(items, listOf("NO-IDENTIFY", "NO-REAL"))?.id)
-        // 正式单号不在列表里时退回 identify 命中的那笔
-        assertEquals("9001", findOrderByOrderNos(items, listOf("NO-MISSING", "NO-IDENTIFY"))?.id)
-        // 空候选、空白单号、缺 id 的条目都不能误配
-        assertNull(findOrderByOrderNos(items, listOf("", "  ")))
-        assertNull(findOrderByOrderNos(listOf(ServerOrderItem(id = "", orderNo = "NO-REAL")), listOf("NO-REAL")))
-    }
-
-    @Test
     fun 订单已支付判据_只认2和3() {
         assertTrue(isOrderPaid("2"))
         assertTrue(isOrderPaid("3"))
@@ -360,7 +340,7 @@ class QiekjModelsTest {
     }
 
     @Test
-    fun 未获取到orderId_诊断给出订单信息暂未返回与找回路径() {
+    fun 未获取到orderId_诊断给出订单信息暂未返回() {
         val diagnosis = QiekjErrorDiagnosis.diagnose(null, "未获取到 orderId", "正在创建后付订单")
         assertEquals("订单信息暂未返回", diagnosis.primaryReason)
         assertEquals("正在创建后付订单", diagnosis.step)
@@ -374,6 +354,9 @@ class QiekjModelsTest {
         assertTrue(isSessionFinished(SyncData(status = 5, workStatus = 1, amount = "275")))
         // 出水中（断电的设备也长这样）不算结束
         assertFalse(isSessionFinished(SyncData(status = 1, workStatus = 2, identify = "NO")))
+        // workStatus 不是 2（暂停 / 异常状态）也不能当结束：只有 status==5 才算
+        assertFalse(isSessionFinished(SyncData(status = 1, workStatus = 1, identify = "NO")))
+        assertFalse(isSessionFinished(SyncData(status = 1, workStatus = 0, identify = "NO")))
         assertFalse(isSessionFinished(SyncData(status = 6, workStatus = 1)))
         assertFalse(isSessionFinished(null))
     }
@@ -397,7 +380,7 @@ class QiekjModelsTest {
         assertTrue(shouldReportFlowFailure(endedLocally = false))
     }
 
-    // ── 轮询无 data 的处置（2026-10-09 实测：设备侧结算后 sync 回 code=0 / data=null） ──
+    // ── 轮询无 data 的处置（2026-10-09 实测；2026-12-16 修正：暂停也会连续空 data） ──
 
     @Test
     fun 轮询响应_无data不是业务失败() {
@@ -410,12 +393,13 @@ class QiekjModelsTest {
     }
 
     @Test
-    fun 轮询无数据_见过出水后连续两次才判定会话结束() {
-        // 单次空数据按抖动处理，不急着收尾
+    fun 轮询无数据_见过出水后空数据再多也不提前结算() {
+        // 暂停时连续两拍空 data 是真实样本；空数据不是结算信号，只能等 status==5 或轮询超时
         assertEquals(NoDataPollAction.KeepWaiting, noDataPollAction(everWorked = true, emptyStreak = 1))
+        assertEquals(NoDataPollAction.KeepWaiting, noDataPollAction(everWorked = true, emptyStreak = 2))
         assertEquals(
-            NoDataPollAction.Settle,
-            noDataPollAction(everWorked = true, emptyStreak = QIEKJ_EMPTY_DATA_SETTLE_STREAK),
+            NoDataPollAction.KeepWaiting,
+            noDataPollAction(everWorked = true, emptyStreak = QIEKJ_EMPTY_DATA_ABORT_STREAK),
         )
     }
 
@@ -504,7 +488,6 @@ class QiekjModelsTest {
         assertEquals("0.09", detail.tradeOrderItem.first().originPrice)
         assertEquals("0.00", detail.tradeOrderItem.first().realPrice)
         assertEquals(4, detail.promotionList.first().promotionType)
-        assertEquals("2", detail.orderStatus)
     }
 
     // ── 账单口径（DESIGN §4.10，2026-09-21 修订：小票是余额支付，不是平台优惠） ──

@@ -788,26 +788,28 @@ Graph.kt                     增 qiekjRepository(context) 单例
    （stopping 态、等设备回报 20 秒），两套别混用。
    同一批实测还改掉了两条话术：165s 兜底不再说「已自动关闭并结算」（设备断电时根本走不到建单，
    说结算是假话），改说「设备未回报结束，实际用量以平台账单为准」。
-5. **轮询**：`goods/water/sync` 等 `workStatus==2`，1s 间隔、上限 300 次，放 repository suspend +
-   delay，随协程取消；须记录「曾经出过水」（`everWorked`）区分设备未启动。
+5. **轮询**：`goods/water/sync` 1s 间隔、上限 300 次，放 repository suspend + delay，随协程取消；
+   `workStatus==2` 只用来标记「曾经出过水」（`everWorked`）区分设备未启动，**不是结束判据**。
    **`workStatus` 判不了设备死活**（2026-10-05 实测：设备拔电 15 分钟后仍回 `status=1 / workStatus=2`，
    服务端 165s 超时也不翻状态）。会话是否结束只看 `status==5`，见 `isSessionFinished`。
-   **无 data 不是错误**（2026-10-09 实测 + 修复）：设备在机上点「结算」后平台关闭会话，sync 回
-   `{"code":0,"msg":"成功","data":null}`——见过出水的按「会话已结束」收尾（连续两次空数据判死，
-   用最后已知单号走建单读账单），从未见到的等约 20 秒再报设备未响应；判定在 `noDataPollAction`
-   （纯函数，`QiekjModelsTest` 钉住）。旧行为（`requireData` 把空 data 当致命错误）会产生
-   「未知错误（code: -1）」且账单读不到，别再退回。
-   **设备侧结算后 `orderId` 缺失（2026-12 用户报障）**：`order/afterPay/creating` 可能返回非空
-   `data` 但不带 `orderId`（旧代码直接 `error("未获取到 orderId")`，且该步未包诊断，界面显示
-   「失败步骤：未知」）。现在 `orderNo` 以 `creating` 返回的正式单号为准（缺失才退回
-   `sync.identify` / `unlock.orderNo`）；若没有 `orderId`，按候选单号（正式单号 → identify →
-   unlock.orderNo）翻 `order/list` 找回服务端订单 `id` 再读 `order/detail`（3 轮 × 每轮最多
-   3 页、只读，给平台异步建单留时间）；找回失败时隔 1 秒用同一 `orderNo` 重试一次 creating
-   （共 2 轮），仍失败才按原错误上报（步骤「正在创建后付订单」，
-   诊断「订单信息暂未返回」）。`creating` 的 `orderStatus` 不是 2 时还要调
-   `order/sync { orderNo, payType }`（最多 4 次、`data.code=="0"` 算确认），漏调订单会停在
-   待支付并挡住下次开水；`payType` 取创建响应、缺省 15。建单 / 读明细 / 找回步骤都包进
-   `diagnosed`，不再落到「失败步骤：未知」。
+   **无 data 不是错误，也不是结算信号**（2026-10-09 首修；2026-12-16 真机修正）：`sync` 的
+   `{"code":0,"msg":"成功","data":null}` 只表示这一拍没有会话快照。2026-12-16 真机：饮水机
+   **暂停**后连续两拍回空 data，旧逻辑「见过出水后连续两次空数据即收尾」于是提前调用
+   `afterPay/creating`；此时平台尚未结算，只返回 `{orderId:null, orderNo:null, orderStatus:null,
+   payType:null}`，随后真正结算的账单丢掉，界面报「订单信息暂未返回 / 未获取到 orderId」。
+   现行 `noDataPollAction`（纯函数，`QiekjModelsTest` 钉住）：见过出水后空 data 再多也继续等，
+   只认显式 `status==5` 才结束；轮询也不再以 `workStatus != 2` 跳出（离开 2 不等于结算）；
+   从未见到会话才在连续约 20 秒空数据后报设备未响应。旧行为（`requireData` 把空 data 当致命
+   错误）会产生「未知错误（code: -1）」且账单读不到，别再退回；空 data 连击同样不能当结束。
+   修正后真机样本：暂停期间空 data 与 `status=1/workStatus=2` 交替，最终
+   `status=5/workStatus=1/amount=353` 才进入结算，`creating` 返回正式 `orderId/orderNo` 且
+   `orderStatus=2`，`order/detail` 成功落本地快照。
+   **别按候选单号翻 `order/list` 找回**（2026-12-16 删除）：平台随后真正结算生成的 22 位正式
+   单号与 `unlock.orderNo` / `sync.identify` 不同，`order/list` 按候选单号永远匹配不到；上一版
+   的「3 轮 × 3 页 order/list + 隔 1 秒重试 creating」兜底已整块删除。正常收尾时
+   `creating.orderStatus` 不是 2/3 才补调 `order/sync { orderNo, payType }`（最多 4 次、
+   `data.code=="0"` 算确认），漏调订单会停在待支付并挡住下次开水；`payType` 取创建响应、缺省 15。
+   建单与读明细都包进 `diagnosed`，不再落到「失败步骤：未知」。
 6. **网络层**：复用工程 Retrofit 2.11 + OkHttp 4.12；`HttpLoggingInterceptor` BASIC 级（不打 header，
    token/sign 不进日志）；共享单例 client（20s 超时）。
 7. **2026-10-14 补三个端点**（从胖乖 1.123.0 反编译挖出，主接口仍是 SHA-256 单签，与现有
@@ -820,7 +822,9 @@ Graph.kt                     增 qiekjRepository(context) 单例
      `4072「结束失败，请在设备端操作结束」`，口径见 `.agents/rules/life-power.md`。
    - **`trade/check_device_status { goodsId }` —— 已删**（2026-10-16）：`health` 实测恒 true、
      判不了在线，App 侧在线显示整块移除，端点 / 模型 / 白名单一并清掉（UI 侧见 §3.4 对应节）。
-   - **`order/list { page, pageSize }`** → `ItemsList<OrderItemBean>`：服务端账单历史。
+   - **`order/list { page, pageSize }`** → `ItemsList<OrderItemBean>`：服务端账单历史（2026-12-16
+     真机验证：`data={total,items}`，每页 20 条按时间倒序；`id` 与 `orderNo` 都是 22 位正式单号
+     且相等，`orderStatus=2` 为已完成；`total` 实测回 1 而 `items` 20 条，不能当总数/页数）。
      开水页「历史订单」弹层分**本地快照 / 服务端账单**两段（沿用生活页流水两段约定），
      点单笔走 `order/detail { orderId = ServerOrderItem.id }`。
    相关响应原文都进了 debug 落盘白名单（`.agents/rules/life-power.md`「胖乖」节）。
@@ -837,14 +841,14 @@ goods/latestUsed(categoryCode=5) 取设备
 → orderRisk/isCheckLocation(categoryCode=04, imei)   位置风控（必需）
 → goods/water/unlock(skuId, promotions, token)       启动出水；promotions 两套常量 JSON
   （带积分 / 不带积分，按设置开关选择）
-→ 轮询 goods/water/sync（1s × ≤300，workStatus==2 为出水中）
+→ 轮询 goods/water/sync（1s × ≤300；workStatus==2 为出水中，空 data 继续等，只认 status==5 结束）
    └─ 用户点「结束用水」→ 只置 UnlockStopSignal（面板层同时停计时、清登记、收面板；
       开水页 / 服务卡转 stopping 等回报）→ 机型支持才发 goods/endWater(goodsId)（best-effort）
       → 继续等 status==5
 → order/afterPay/creating(orderNo)  创建后付订单（orderNo 取 sync.identify ?: unlock.orderNo；
-   返回 orderId / orderNo / orderStatus / payType；缺 orderId 时按候选单号翻 order/list 找回）
-→ order/sync(orderNo, payType)      推进后付到已完成（orderStatus != 2 时；data.code=="0" 算确认）
-→ order/detail(orderId)             取真实账单（orderId 用 creating 返回或 order/list 找回的 id；
+   正常返回 orderId / orderNo / orderStatus / payType；提前调用只会回全 null，不要提前调）
+→ order/sync(orderNo, payType)      推进后付到已完成（orderStatus 不是 2/3 时；data.code=="0" 算确认）
+→ order/detail(orderId)             取真实账单（orderId 用 creating 返回的正式 id；
    字段语义见下方「账单口径」，2026-09-20 实测回填）
 → 写本地订单快照 OrderHistoryStore
 

@@ -184,34 +184,29 @@ fun shouldSettleOnManualStop(sync: SyncData?): Boolean =
 fun shouldReportFlowFailure(endedLocally: Boolean): Boolean = !endedLocally
 
 /**
- * 轮询里 sync 无 data 时的处置（2026-10-09 实测）。
+ * 轮询里 sync 无 data 时的处置（2026-10-09 实测；2026-12-16 修正）。
  *
- * 设备侧点「结算」后平台关闭会话，`goods/water/sync` 会回
- * `{"code":0,"msg":"成功","data":null}`——HTTP 200、业务成功、无数据。**这不是错误**：
- * 旧代码把无 data 当致命错误（`requireData` 抛「接口未返回 data」，诊断拿不到错误码
- * 显示「未知错误（code: -1）」），账单读不到、订单快照丢。
+ * `goods/water/sync` 回 `{"code":0,"msg":"成功","data":null}` 是正常响应，不是业务失败；
+ * 但它**只表示这一拍没有会话快照**，不能据此判定结算：2026-12-16 真机落盘显示，
+ * 饮水机上按「暂停」后 sync 会连续两拍回 data=null，此时平台尚未建单，若提前走
+ * `afterPay/creating` 只会拿到全 null 的 AfterPay，随后真正结算的账单反而丢掉。
+ * 因此见过出水后空数据也继续轮询，会话结束只认显式的 `status==5`（[isSessionFinished]）。
+ * 从未见过出水时才用连续空数据兜底报设备未响应。
  */
 enum class NoDataPollAction {
     /** 继续轮询：会话记录可能还没建立（设备尚未被平台登记）。 */
     KeepWaiting,
 
-    /** 见过出水 → 会话已由设备侧结束，跳出轮询去建单读账单。 */
-    Settle,
-
     /** 从未见过会话且持续无数据 → 按设备未启动 / 离线报错。 */
     AbortOffline,
 }
 
-/** 见过出水后，连续几次「无 data」就按会话已结束收尾（两次确认，防单次抖动）。 */
-const val QIEKJ_EMPTY_DATA_SETTLE_STREAK = 2
-
 /** 从未见到会话时，连续几次「无 data」就报设备未响应（轮询间隔 1s，约 20 秒）。 */
 const val QIEKJ_EMPTY_DATA_ABORT_STREAK = 20
 
-/** [NoDataPollAction] 的判定规则（纯函数，单测钉住；调用方按它决定继续等 / 收尾 / 报错）。 */
+/** [NoDataPollAction] 的判定规则（纯函数，单测钉住；调用方按它决定继续等 / 报错）。 */
 fun noDataPollAction(everWorked: Boolean, emptyStreak: Int): NoDataPollAction = when {
-    everWorked && emptyStreak >= QIEKJ_EMPTY_DATA_SETTLE_STREAK -> NoDataPollAction.Settle
-    emptyStreak >= QIEKJ_EMPTY_DATA_ABORT_STREAK -> NoDataPollAction.AbortOffline
+    !everWorked && emptyStreak >= QIEKJ_EMPTY_DATA_ABORT_STREAK -> NoDataPollAction.AbortOffline
     else -> NoDataPollAction.KeepWaiting
 }
 
@@ -219,8 +214,8 @@ fun noDataPollAction(everWorked: Boolean, emptyStreak: Int): NoDataPollAction = 
 data class AfterPayCreatingData(
     @kotlinx.serialization.Serializable(LenientStringSerializer::class) val orderId: String? = null,
     /**
-     * 服务端正式订单号（形如 062026...）。`goods/water/sync` 的 `identify` 只是建单凭据，
-     * 不是最终订单号——`order/sync` 要用这里返回的单号（2026-12 参考实现口径）。
+     * 服务端正式订单号（形如 062026...）。正常结算后与 `sync.identify` / `unlock.orderNo` 相同；
+     * `order/sync` 以这里返回的单号为准（2026-12-16 真机样本）。
      */
     @kotlinx.serialization.Serializable(LenientStringSerializer::class) val orderNo: String? = null,
     /** 后付订单状态：2=使用中/已完成，3=已完成；其他值需要再调 `order/sync` 推进。 */
@@ -244,8 +239,6 @@ data class OrderDetailData(
     @kotlinx.serialization.Serializable(LenientStringSerializer::class) val payTypeName: String? = null,
     /** 小票（tokenCoin 余额）抵扣金额（DESIGN §4.10，2026-09-21 修订）；与 promotionList type=4 同源。 */
     @kotlinx.serialization.Serializable(LenientStringSerializer::class) val tokenCoinDiscount: String? = null,
-    /** 订单状态（2=使用中/已完成，3=已完成；官方 H5 状态表）。 */
-    @kotlinx.serialization.Serializable(LenientStringSerializer::class) val orderStatus: String? = null,
 )
 
 @Serializable
@@ -263,7 +256,7 @@ data class PromotionItem(
 
 // ── 服务端账单历史（order/list，2026-10-14 反编译补出） ──
 
-/** 分页信封（`ItemsList<T>`）：order/list 等列表接口的外层。 */
+/** 分页信封（`ItemsList<T>`）：order/list 等列表接口的外层。`total` 实测不可当总数，翻页看 items.size。 */
 @Serializable
 data class ItemsList<T>(
     val items: List<T> = emptyList(),
@@ -273,7 +266,7 @@ data class ItemsList<T>(
 /**
  * 服务端账单条目（`order/list` 的 OrderItemBean 子集）。
  * 只声明要展示的字段——完整 34 字段里其余与本页无关，`ignoreUnknownKeys` 会丢掉。
- * 时间/金额都是服务端字符串原样（形态未验证），展示层再解释。
+ * 时间/金额都是服务端字符串原样（2026-12-16 真机回填），展示层再解释。
  */
 @Serializable
 data class ServerOrderItem(
@@ -289,22 +282,6 @@ data class ServerOrderItem(
     @kotlinx.serialization.Serializable(LenientStringSerializer::class) val createTime: String? = null,
     val orderStatus: Int? = null,
 )
-
-/**
- * 从 `order/list` 里按候选单号找本单（2026-12 设备侧结算后 `afterPay/creating` 偶发缺 orderId 的恢复路径）。
- *
- * 候选按优先级传入（`creating` 返回的正式单号 → `sync.identify` → `unlock.orderNo`），
- * 空串与空 id 的条目不参与匹配——宁缺勿错，不能把别的订单账单套到本次开水上。
- */
-fun findOrderByOrderNos(items: List<ServerOrderItem>, orderNos: List<String>): ServerOrderItem? {
-    for (raw in orderNos) {
-        val orderNo = raw.trim()
-        if (orderNo.isEmpty()) continue
-        val hit = items.firstOrNull { it.orderNo?.trim() == orderNo && !it.id.isNullOrBlank() }
-        if (hit != null) return hit
-    }
-    return null
-}
 
 /** 后付订单是否已结清（官方状态表：2=使用中/已完成，3=已完成）。 */
 fun isOrderPaid(orderStatus: String?): Boolean = orderStatus?.trim() in ORDER_PAID_STATUSES

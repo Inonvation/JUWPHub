@@ -106,8 +106,8 @@
   （对齐趣智「复制会话串」）。这是 token 唯一的主动出 App 通道，别再加别的口。
 - **设备状态样本靠 debug 落盘**（2026-10-05）：`goods/latestUsed`、`goods/normal/details`、
   `goods/normal/skus`、`goods/water/sync`、`goods/water/unlock`、`order/afterPay/creating`、
-  `order/detail`、`goods/endWater`、`order/list` 九个端点的
-  **响应体原文**（后两个 2026-10-14 补，为确认远程关阀与服务端账单字段的返回形态；
+  `order/sync`、`order/detail`、`goods/endWater`、`order/list` 十个端点的
+  **响应体原文**（`order/sync` 2026-12-16 补；`goods/endWater` 与 `order/list` 2026-10-14 补，为确认远程关阀与服务端账单字段的返回形态；
   `trade/check_device_status` 2026-10-16 已随「在线显示」整块删除、不再采样）
   在 debug 包落 `filesDir/qiekj_debug/`（`data/qiekj/QiekjDebugDumpInterceptor.kt`；
   每个端点只留最新 40 份，落盘前把 `token` / `phone` 字段替换成 `<redacted>`；
@@ -135,16 +135,18 @@
     （HTTP 200、业务码 -1），社区文档记新版 1.139.0 要求 `deviceId` 头与双签，这套 1.60.3 凑不齐。
   - 能判的**结束态**不变：`status==5` 且 `amount>0` 才算真的出过水。为实验加过的只读探测
     （`QiekjProbe` / `probeDeviceState`）已随收尾删除，别再照那个思路加回来。
-- **设备侧「结算」后 sync 回 `data:null`，是「会话已结束」不是错误**（2026-10-09 实测 + 修复）：
-  用户在饮水机上点「结算」后平台会关闭会话，轮询可能先收到
-  `{"code":0,"msg":"成功","data":null}`（HTTP 200、业务成功、无数据），也可能随后一拍再收到
-  `status=5 / amount=N` 的收尾样本——两种形态都实测出现过。处置按 `noDataPollAction`
-  （`data/qiekj/QiekjModels.kt`）：见过出水（`workStatus==2`）→ **连续两次空数据**判会话
-  已结束，用最后已知单号照常走 `afterPay/creating → order/detail` 读账单；从未见到会话 →
-  等约 20 秒再报「设备未启动或未响应」。**别再退回 `requireData` 把空 data 当致命错误**
-  ——那正是「未知错误（code: -1）」的根因（异常里没有错误码，诊断回退文案就是 code -1），
-  且账单读不到、订单快照丢。轮询改用 `throwIfFailed` + 判空后，业务失败（code 非 0/200）
-  的诊断口径不变。
+- **sync 的 `data:null` 不是错误，也不是结算信号**（2026-10-09 首修；2026-12-16 真机修正）：
+  `{"code":0,"msg":"成功","data":null}` 只是这一拍没有会话快照；2026-12-16 真机在饮水机
+  **暂停**时连续两拍收到空 data，旧逻辑「见过出水后连续两次空数据即收尾」于是提前调用
+  `afterPay/creating`，此时平台尚未结算，只返回四个字段全 null 的 AfterPay 壳，随后真正结算的
+  账单反而丢掉，界面报「订单信息暂未返回 / 正在创建后付订单 / 未获取到 orderId」。
+  现行 `noDataPollAction`（`data/qiekj/QiekjModels.kt`）：见过出水后空 data 再多也继续等，
+  会话结束**只认显式 `status==5`**（`isSessionFinished`）；从未见到会话才在连续约 20 秒空数据后
+  报「设备未启动或未响应」。轮询也不能用 `workStatus != 2` 提前跳出（设备断电时它黏在 2，
+  离开 2 同样不等于结算）。真机修正后：暂停期间多次空 data 与 `status=1/workStatus=2` 交替，
+  最终 `status=5 / workStatus=1 / amount=353` 才进入结算，`creating` 返回正式 `orderId/orderNo`
+  且 `orderStatus=2`，`order/detail` 成功落本地快照。**别再退回 `requireData` 把空 data 当
+  致命错误**（那是「未知错误 code -1」的来源），也别拿空 data 连击当会话结束。
 - **设备状态显示已删**（2026-10-16 用户拍板，取代 2026-10-08「常驻说明」与 2026-10-14
   「状态感知一行」）：今日页开水面板（`ui/water/WaterEntrySheet.kt`）底部只在**未选设备**时
   报「未选择设备：请先到开水页选择饮水机」；开水页设备行的副行恢复「已选中 · 点右侧可换」
@@ -197,27 +199,27 @@
   一直回 2，仓库走不到建单那步，说结算是假话）。
   `QiekjModelsTest` 的「会话结束判定只认 status5」「手动结束_read到账单才结算」「远程结束_
   不支持机型不发注定被拒的请求」钉住口径。
-- **设备侧结算后 `afterPay/creating` 缺 `orderId`：按单号从 `order/list` 找回，别丢单**（2026-12 用户报障 + 参考实现核对）：
-  截图现象是「未获取到 orderId / 失败步骤：未知」，但水已经出了——设备侧点「结算」后平台可能
-  已经建单，`order/afterPay/creating` 回非空 `data` 却不带 `orderId`；旧代码
-  `requireData().orderId ?: error("未获取到 orderId")` 直接抛错，且建单/读明细没包 `diagnosed`，
-  步骤回退成「未知」。现在 `orderNo` 以 `creating.orderNo` 为准（缺失才退回 `sync.identify` /
-  `unlock.orderNo`）；没有 `orderId` 就按候选单号（正式单号 → identify → unlock.orderNo）翻
-  `order/list`（3 轮 × 每轮最多 3 页、只读）找回服务端订单 `id`，再读 `order/detail`；找回失败
-  时隔 1 秒用同一 `orderNo` 重试一次 creating（共 2 轮），仍失败才报
-  「订单信息暂未返回 / 正在创建后付订单」并引导去「历史订单 → 服务端账单」核对。
-  **`order/sync` 不能漏**：`creating.orderStatus` 不是 2 时用 `creating.orderNo` + `payType`
-  （缺省 15）调 `order/sync`，最多 4 次、`data.code=="0"` 算确认；漏调订单会一直挂「待支付」
-  并挡住下一次开水。`identify` 只是建单凭据，不是最终订单号，别拿它调 `order/sync` 或展示。
-  debug 落盘白名单已加 `order/sync`；纯逻辑由 `QiekjModelsTest` 的
-  「设备侧结算_按候选单号找回服务端订单」「orderSync_code字符串0与裸数字0都算成功」
-  「未获取到orderId_诊断给出订单信息暂未返回与找回路径」钉住。
-- **服务端账单历史**（2026-10-14，`order/list`，**待真机验证**）：开水页「历史订单」弹层分两段
+- **别在会话未结束时调 `afterPay/creating`，也别按候选单号翻 `order/list` 找回**（2026-12-16 真机）：
+  提前调用时实测响应为
+  `{"orderId":null,"orderNo":null,"orderStatus":null,"payType":null}`；平台随后真正结算生成的
+  22 位正式单号与 `unlock.orderNo` / `sync.identify` 不同，`order/list` 按候选单号永远匹配不到。
+  上一版据此加的「3 轮 × 3 页 order/list + 隔 1 秒重试 creating」兜底已整块删除，别再恢复；
+  正确修法是上面的轮询门控。正常 `status==5` 后 `creating` 用 `sync.identify`（缺省
+  `unlock.orderNo`）即返回正式 `orderId/orderNo/orderStatus/payType`（真机样本 `orderStatus=2`、
+  `payType=null`，单号与 `identify` 相同）。**`order/sync` 不能漏**：`creating.orderStatus`
+  不是 2/3 时用正式 `orderNo` + `payType`（缺省 15）调 `order/sync`，最多 4 次、
+  `data.code=="0"` 算确认；漏调订单会一直挂「待支付」并挡住下一次开水。建单与读明细都包
+  `diagnosed`，失败不再落到「失败步骤：未知」。纯逻辑由 `QiekjModelsTest` 的
+  「orderSync_code字符串0与裸数字0都算成功」「订单已支付判据_只认2和3」
+  「未获取到orderId_诊断给出订单信息暂未返回」「轮询无数据_见过出水后空数据再多也不提前结算」钉住。
+- **服务端账单历史**（2026-10-14 接入；2026-12-16 真机验证）：开水页「历史订单」弹层分两段
   （沿用消费流水页的两段约定）——**本地快照**（最多 20 笔、含支付构成）+ **服务端账单**
   （`QiekjRepository.serverOrders()`，账号全部订单，进弹层按需拉一次；点单笔走
   `serverOrderDetail()` = `order/detail { orderId = ServerOrderItem.id }`）。列表行展示
-  `createTime / machineName(shopName) / markPrice`——**字段口径无样本**（`markPrice` 是标价，
-  不是「本次花费」；真实构成要点开看），真机核对后再回填。
+  `createTime / machineName(shopName) / markPrice`（`markPrice` 是标价，不是「本次花费」；真实构成
+  要点开看）。实测 `data = {total, items}`，`items` 每页 20 条按时间倒序；`id` 与 `orderNo` 都是
+  22 位正式单号且相等，`orderStatus=2` 为已完成；`total` 实测回 1 而 `items` 有 20 条，**不能拿它
+  当总数/页数**，翻页只按 `items.size == pageSize` 判断。
 - 一卡通付款码（DESIGN §3.10/§4.19）：密码字段 = 安全键盘密文（字形 MD5 表一次替换）+ `$1$` + uuid；
   **未知字形/非双射/样板自检不过 = 立即报错不猜**；登录密码仅数字（键盘只映射 0-9）；
   token 只存内存不落盘；付款码不进日志/剪贴板/相册；凭证交互照 `TweakDetectScreen`（开启先真实验证、关闭即清除）
