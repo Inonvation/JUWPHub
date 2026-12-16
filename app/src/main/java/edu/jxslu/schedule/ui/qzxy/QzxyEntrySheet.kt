@@ -186,6 +186,7 @@ fun QzxyEntrySheet(
                             // 过渡期间旧内容还在，读最新的 flow 只影响文案，不影响类型安全
                             QzxySheetContent.Working -> QzxyWorkingBlock(
                                 step = (state.flow as? QzxyFlowState.Working)?.step ?: "正在处理",
+                                hint = (state.flow as? QzxyFlowState.Working)?.hint.orEmpty(),
                                 showProgressBar = true,
                                 topPadding = 4.dp,
                             )

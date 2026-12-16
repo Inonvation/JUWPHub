@@ -74,16 +74,15 @@ internal fun WateringStatusBlock(
             }
             Text(
                 text = watering.preDeductMilli?.let { "预扣 ${QzxyWateringFormat.money(it)}" }
-                    ?: "预扣金额待服务端结算",
+                    ?: "预扣金额待核对",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.padding(top = 6.dp),
             )
             Text(
-                text = "设备那边这次用水可能已经结束。点「结算核对」去设备旁试一次：" +
-                    "记录还在就当场结算；记录已不在的话这笔单由平台统一处理（一般次日到账）。" +
-                    "「消费记录」里它会先显示 ¥0，处理后显示实际金额。",
+                text = "点「结算核对」再试一次。设备上已没有记录时，平台会自动处理，一般次日到账；" +
+                    "也可到「消费记录」查看。",
                 style = MaterialTheme.typography.bodySmall,
                 color = onSurface.copy(alpha = 0.6f),
                 modifier = Modifier.padding(top = 4.dp),
@@ -108,8 +107,8 @@ internal fun WateringStatusBlock(
             )
             Text(
                 text = watering.preDeductMilli?.let {
-                    "服务端预扣 ${QzxyWateringFormat.money(it)}，结束后按实际用量结算，多扣的部分退回"
-                } ?: "结束后按实际用量结算，多扣的部分退回",
+                    "预扣 ${QzxyWateringFormat.money(it)}，结束后按实际用量结算"
+                } ?: "结束后按实际用量结算",
                 style = MaterialTheme.typography.bodySmall,
                 color = onSurface.copy(alpha = 0.6f),
                 modifier = Modifier.padding(top = 2.dp),
@@ -143,15 +142,16 @@ internal fun WateringStatusBlock(
         ) {
             Text(
                 when {
-                    pending && failure != null -> "重试结算核对"
+                    pending && failure != null -> "重试结算"
                     pending -> "结算核对"
+                    failure?.clearRecovery == true -> "重试结算"
                     failure != null -> "重试结束用水"
                     else -> "结束用水"
                 },
             )
         }
         Text(
-            text = "结算要走蓝牙，点之前先站到热水器旁边",
+            text = "结算时请保持手机靠近热水器",
             style = MaterialTheme.typography.bodySmall,
             color = onSurface.copy(alpha = 0.55f),
             modifier = Modifier.padding(top = 8.dp),
@@ -159,11 +159,11 @@ internal fun WateringStatusBlock(
         // 「放弃结算」的显式出口：只在结算失败（记录已确定保留）时给，避免日常误触
         if (onClearDeviceRecord != null && failure?.clearRecovery == true) {
             TextButton(onClick = onClearDeviceRecord) {
-                Text("清除设备记录（放弃上报，预扣由平台处理）")
+                Text("放弃结算并清除记录")
             }
         }
         TextButton(onClick = onAbandon) {
-            Text(if (pending) "已到账或不再处理，清除本地记账" else "水已经停了，标记为已结束")
+            Text(if (pending) "不再处理，清除本地记录" else "水已停，标记结束")
         }
     }
 }

@@ -1,5 +1,7 @@
 package edu.jxslu.schedule.domain
 
+import java.util.Locale
+
 /**
  * 趣智校园蓝牙水控的帧编解码（DESIGN §4.30）。
  *
@@ -144,5 +146,38 @@ object QzxyFrame {
             sb.append(HEX[v ushr 4]).append(HEX[v and 0x0F])
         }
         return sb.toString()
+    }
+
+    /**
+     * 解析服务端 6.5.31 新链签发的「完整线上帧」文本。
+     *
+     * 服务端把 `#<帧hex>\n` 这串 ASCII 再包一层 hex 下发（`downData`、`clData`）。
+     * 这里解出并校验内层帧，返回可直接写入 BLE 的 ASCII 字节（保证以一个 `\n` 结尾）。
+     * [expectedFunctionCode] 用来拒绝把别的命令误当开阀/清除帧。
+     */
+    fun decodeWireText(encoded: String, expectedFunctionCode: Int? = null): ByteArray? {
+        val trimmed = encoded.trim()
+        if (trimmed.isEmpty()) return null
+        val wireBytes = if (trimmed.startsWith("#")) {
+            trimmed.toByteArray(Charsets.US_ASCII)
+        } else {
+            hexToBytes(trimmed) ?: return null
+        }
+        val wireText = wireBytes.toString(Charsets.US_ASCII).trim()
+        if (!wireText.startsWith("#")) return null
+        val frame = unwrap(wireText.toByteArray(Charsets.US_ASCII)) ?: return null
+        val parsed = parseFrame(frame) ?: return null
+        if (expectedFunctionCode != null && parsed.functionCode != expectedFunctionCode) return null
+        return (wireText + "\n").toByteArray(Charsets.US_ASCII)
+    }
+
+    /**
+     * 把设备回的 0x85 完整响应帧转成 6.5.31 上传接口要求的 `xfData`：
+     * `#` + 整帧大写十六进制，不含换行。直接沿用回包里的方向位与校验和，不重新拼帧。
+     */
+    fun uploadXfData(rawReply: ByteArray): String? {
+        val frame = unwrap(rawReply) ?: return null
+        if (parseFrame(frame) == null) return null
+        return "#" + bytesToHex(frame).uppercase(Locale.ROOT)
     }
 }

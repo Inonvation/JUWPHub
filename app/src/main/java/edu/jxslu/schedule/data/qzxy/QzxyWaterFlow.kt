@@ -28,6 +28,20 @@ class QzxyWaterFlow(
     interface Link {
         /** [functionCode] 用于回包的功能码校验：对不上的帧按「没有回包」处理。 */
         suspend fun request(functionCode: Int, payload: ByteArray, timeoutMillis: Int): ByteArray?
+
+        /**
+         * 断开后重新建链，供上报 226 时重读设备记录。
+         *
+         * 默认 false：只有真机适配器实现了重连，纯单测替身不需要关心。
+         */
+        suspend fun reconnect(): Boolean = false
+
+        /**
+         * 直接写完整线上帧（6.5.31 新链的 downData / clData）。
+         * 默认委托 [request] 只为单测替身兼容；真机适配器覆盖为不套壳的写入。
+         */
+        suspend fun sendWire(functionCode: Int, wire: ByteArray, timeoutMillis: Int): ByteArray? =
+            request(functionCode, wire, timeoutMillis)
     }
 
     /**
@@ -50,6 +64,8 @@ class QzxyWaterFlow(
         val clData: String? = null,
         val consumeMoney: String? = null,
         val error: String? = null,
+        /** 服务端业务错误码；仅用于决定是否值得重连重读（226）。 */
+        val errorCode: Int? = null,
     ) {
         val succeed: Boolean get() = error == null
     }
@@ -104,11 +120,14 @@ class QzxyWaterFlow(
         ) : Outcome
     }
 
+    /** 流程步骤：[title] 给用户看的主句，[hint] 解释这一步在做什么。 */
+    data class Step(val title: String, val hint: String = "")
+
     /** 清除环节的结果。 */
     data class ClearResult(val cleared: Boolean, val label: String?, val detail: String, val key: String? = null)
 
     /** 流程过程中的阶段回调，真机接到界面文案与诊断耗时，单测可忽略。 */
-    var onStep: ((String) -> Unit)? = null
+    var onStep: ((Step) -> Unit)? = null
 
     /** 每条清除候选试完后的回调（标签、结果、是否通过），供界面列试错表。 */
     var onClearTrial: ((String, String, Boolean) -> Unit)? = null
@@ -132,8 +151,8 @@ class QzxyWaterFlow(
     private fun decode(raw: ByteArray): QzxyProtocol.DeviceResponse? =
         QzxyProtocol.decodeResponse(QzxyFrame.unwrap(raw) ?: raw)
 
-    private fun step(text: String) {
-        onStep?.invoke(text)
+    private fun step(title: String, hint: String = "") {
+        onStep?.invoke(Step(title, hint))
     }
 
     /**
@@ -146,37 +165,38 @@ class QzxyWaterFlow(
         address: String,
         order: suspend (QzxyProtocol.DeviceState) -> ByteArray,
     ): Outcome {
-        step("读取设备状态")
+        step("正在确认热水器状态", "确认设备空闲，准备开阀")
         val state = timed("读状态") { readState(address) } ?: return Outcome.Blocked(
-            reason = "设备没有回应可解析的数据",
-            detail = "等待回包超时。重试一次；还不行就把诊断发出来",
+            reason = "没连上热水器",
+            detail = "请靠近热水器、确认它没被别的手机占用，再试一次。还不行就复制诊断。",
             kind = BlockedKind.NoState,
         )
         if (state.deviceState != QzxyProtocol.STATE_IDLE) {
             return Outcome.Blocked(
-                reason = "设备当前不可开",
+                reason = "热水器现在不能开",
                 detail = blockedHint(state.deviceState),
                 kind = BlockedKind.DeviceBusy,
             )
         }
 
-        step("向服务端下单并下发")
+        step("正在申请开阀", "服务端校验订单并预扣费用")
         val downData = order(state)
+        step("正在发送开阀指令", "马上出水，请留意水流")
         val reply = timed("下发开阀数据") {
-            link.request(
+            link.sendWire(
                 functionCode = QzxyProtocol.DOWN_RATE,
-                payload = downData,
+                wire = downData,
                 timeoutMillis = RESPONSE_TIMEOUT_MILLIS,
             )
         } ?: return Outcome.Blocked(
-            reason = "设备没有回应开阀数据",
+            reason = "开阀指令没送到热水器",
             detail = PRE_DEDUCT_DETAIL + "（本次现象：等待回包超时）",
             kind = BlockedKind.NoState,
         )
         val response = decode(reply)
         if (response == null || !response.success) {
             return Outcome.Blocked(
-                reason = "设备拒绝了开阀数据",
+                reason = "热水器拒绝了开阀指令",
                 detail = PRE_DEDUCT_DETAIL + "（${response?.summary ?: "回包解不出帧结构"}）",
                 kind = BlockedKind.NoState,
             )
@@ -203,38 +223,42 @@ class QzxyWaterFlow(
         preferredClearKey: String?,
         nowMillis: () -> Long,
         delayMillis: suspend (Long) -> Unit,
+        /**
+         * 调用方刚读到的设备状态（自动结算对账时就是刚读到的状态 3）。
+         * 给了就省掉一次重复查询；手动结束用水不传，始终重新读。
+         */
+        initialState: QzxyProtocol.DeviceState? = null,
     ): Outcome {
-        step("读取设备状态")
-        var ready = timed("读状态") { readState(address) } ?: return Outcome.Blocked(
-            reason = "设备没有回应可解析的数据",
-            detail = "等待回包超时。重试一次；还不行就把诊断发出来",
-            kind = BlockedKind.NoState,
-        )
+        step("正在结束用水", "先确认热水器状态，马上停水")
+        var ready = initialState
+            ?: timed("读状态") { readState(address) }
+            ?: return Outcome.Blocked(
+                reason = "没连上热水器",
+                detail = "请靠近热水器、确认它没被别的手机占用，再试一次。还不行就复制诊断。",
+                kind = BlockedKind.NoState,
+            )
         var pollFailures = 0
 
         if (ready.deviceState == QzxyProtocol.STATE_IDLE) {
             return Outcome.Blocked(
-                reason = "设备当前空闲",
-                detail = "没有在放水，也没有待结算的记录。要开热水点「开阀」",
+                reason = "热水器现在空闲",
+                detail = "没有在放水，也没有待结算的记录。要开热水点「开始用水」就行",
                 kind = BlockedKind.DeviceIdle,
             )
         }
 
         if (ready.deviceState != QzxyProtocol.STATE_FINISHED_UNCOLLECTED) {
-            step("向设备发送停止指令")
-            val stopReply = timed("停阀") {
+            step("正在关闭阀门", "正在停水，请稍等")
+            // 停止指令被拒也不当场退出：设备可能已经结算完，继续读状态判断真实结果。
+            timed("停阀") {
                 link.request(
                     functionCode = QzxyProtocol.END_RATE,
                     payload = ByteArray(1),
                     timeoutMillis = RESPONSE_TIMEOUT_MILLIS,
                 )
-            }?.let { decode(it) }
-            if (stopReply != null && !stopReply.success) {
-                // 被拒不当场退出：设备可能已经结算完，0x22 自然不被接受。
-                step("停止指令被拒：${stopReply.summary}")
             }
 
-            step("等待设备结算")
+            step("正在等待账单生成", "水已停，正在生成消费记录")
             var lastState = ready.deviceState
             val deadline = nowMillis() + stopPollTimeoutMillis
             timed("等结算") {
@@ -249,7 +273,10 @@ class QzxyWaterFlow(
                         if (polled.deviceState == QzxyProtocol.STATE_FINISHED_UNCOLLECTED) break
                         if (polled.deviceState != lastState) {
                             lastState = polled.deviceState
-                            step("等待设备结算（${QzxyProtocol.stateText(polled.deviceState)}）")
+                            step(
+                                "正在等待账单生成",
+                                stopWaitHint(polled.deviceState),
+                            )
                         }
                     }
                     delayMillis(stopPollIntervalMillis)
@@ -260,50 +287,87 @@ class QzxyWaterFlow(
         if (ready.deviceState != QzxyProtocol.STATE_FINISHED_UNCOLLECTED) {
             if (pollFailures >= stopPollMaxFailures) {
                 return Outcome.Blocked(
-                    reason = "读不到设备状态",
-                    detail = "蓝牙连着但设备连续 $pollFailures 次不回包，可能被官方 App 抢占或已断开。" +
-                        "等几秒再点一次「结束用水」",
+                    reason = "读不到热水器状态",
+                    detail = "热水器连续 $pollFailures 次没有回应，可能被别的手机占用。等几秒再试一次。",
                     kind = BlockedKind.NoState,
                 )
             }
             val stillRunning = ready.deviceState == QzxyProtocol.STATE_IN_ORDER ||
                 ready.deviceState == QzxyProtocol.STATE_CARD_CONSUMING
             return Outcome.Blocked(
-                reason = if (stillRunning) "停阀指令没被接受" else "设备还没结算完",
+                reason = if (stillRunning) "水还没停下" else "账单还没生成",
                 detail = if (stillRunning) {
-                    "当前状态：${QzxyProtocol.stateText(ready.deviceState)}，水可能还在流。" +
-                        "再点一次「结束用水」，还不行就把诊断发出来"
+                    "水可能还在流。请再点一次「结束用水」；还不行就复制诊断。"
                 } else {
-                    "当前状态：${QzxyProtocol.stateText(ready.deviceState)}。" +
-                        "水已停，设备通常几秒内写完记录，过几秒再点一次「结束用水」"
+                    "水已停，消费记录还没生成。等几秒再点一次「结束用水」。"
                 },
             )
         }
 
-        step("读取消费数据")
-        val collectReply = timed("读记录") {
+        step("正在读取消费记录", "正在读取本次用量和金额")
+        var collectRaw = timed("读记录") {
             link.request(
                 functionCode = QzxyProtocol.COLLECT_CONSUME,
                 payload = ByteArray(1),
                 timeoutMillis = RESPONSE_TIMEOUT_MILLIS,
             )
-        }?.let { decode(it) }
+        }
+        var collectReply = collectRaw?.let { decode(it) }
         if (collectReply == null || !collectReply.success) {
             return Outcome.Blocked(
-                reason = "设备没有返回可解析的消费数据",
-                detail = collectReply?.summary ?: "等待回包超时",
+                reason = "没读到本次用水记录",
+                detail = "请重试一次；还不行就复制诊断。",
                 kind = BlockedKind.NoRecord,
             )
         }
-        val record = collectReply.payload
+        var record = collectReply.payload
+        var xfData = collectRaw?.let { QzxyFrame.uploadXfData(it) } ?: return Outcome.Blocked(
+            reason = "没读懂本次用水记录",
+            detail = "请重试一次；还不行就复制诊断。",
+            kind = BlockedKind.NoRecord,
+        )
 
-        step("上报消费数据结算")
-        val upload = timed("上报") {
+        step("正在提交结算", "服务端按实际用量扣费，马上完成")
+        var upload = timed("上报") {
             gateway.uploadConsume(
-                xfData = QzxyFrame.bytesToHex(record),
+                xfData = xfData,
                 randomNumber = ready.randomNumber,
                 protocolType = ready.protocolType.orEmpty(),
             )
+        }
+        // 第三方实测：关阀后同一连接立刻采集，个别固件会被服务端判 226。
+        // 正常路径仍走同连接（本校设备已多次实测成功、速度最快）；只有明确 226
+        // 才断开重连，重新读状态和记录后再上报一次，不重复下单、不跳过结算。
+        if (!upload.succeed && upload.errorCode == 226) {
+            step("正在重新读取消费记录", "连接需要刷新，正在自动重试")
+            val reconnected = timed("重连") { link.reconnect() }
+            if (reconnected) {
+                val fresh = readState(address)
+                if (fresh != null && fresh.deviceState == QzxyProtocol.STATE_FINISHED_UNCOLLECTED) {
+                    val retryRaw = timed("重读记录") {
+                        link.request(
+                            functionCode = QzxyProtocol.COLLECT_CONSUME,
+                            payload = ByteArray(1),
+                            timeoutMillis = RESPONSE_TIMEOUT_MILLIS,
+                        )
+                    }
+                    val retryReply = retryRaw?.let { decode(it) }
+                    val retryXfData = retryRaw?.let { QzxyFrame.uploadXfData(it) }
+                    if (retryReply != null && retryReply.success && retryXfData != null) {
+                        ready = fresh
+                        record = retryReply.payload
+                        xfData = retryXfData
+                        step("正在重新提交结算", "已重新读取记录，马上完成")
+                        upload = timed("重试上报") {
+                            gateway.uploadConsume(
+                                xfData = xfData,
+                                randomNumber = ready.randomNumber,
+                                protocolType = ready.protocolType.orEmpty(),
+                            )
+                        }
+                    }
+                }
+            }
         }
         if (!upload.succeed) {
             // 上报失败**不清设备记录**：记录是重试结算的唯一凭证。留着它，用户重试
@@ -322,12 +386,15 @@ class QzxyWaterFlow(
 
         // 设备端记录要清掉，否则下次开阀会说「消费数据未采集」。
         // 参数按候选表依次试，试到哪条由 clearRecord 自己改流程文案。
-        val clDataPlain = upload.clData?.let { QzxyClData.decrypt(it) }
+        step("正在清理设备记录", "马上完成，请稍等")
+        val clDataWire = upload.clData?.let { QzxyFrame.decodeWireText(it, QzxyProtocol.CLEAR_CONSUME) }
+        val clDataPlain = if (clDataWire == null) upload.clData?.let { QzxyClData.decrypt(it) } else null
         val cleared = timed("清除") {
             clearRecord(
                 address = address,
                 record = record,
                 clDataPlain = clDataPlain,
+                clDataWire = clDataWire,
                 verifyDelayMillis = verifyDelayMillis,
                 clearTimeoutMillis = clearTimeoutMillis,
                 maxAttempts = maxClearAttempts,
@@ -355,40 +422,57 @@ class QzxyWaterFlow(
         address: String,
         record: ByteArray,
         clDataPlain: ByteArray?,
+        clDataWire: ByteArray? = null,
         verifyDelayMillis: Long,
         clearTimeoutMillis: Int,
         maxAttempts: Int,
         preferredKey: String?,
         delayMillis: suspend (Long) -> Unit,
     ): ClearResult {
-        val candidates = QzxyProtocol.clearCandidates(record, clDataPlain, preferredKey).take(maxAttempts)
-        var last = "没有可试的参数"
-        for ((index, candidate) in candidates.withIndex()) {
-            step("试清除 ${index + 1}/${candidates.size}：${candidate.label}")
-            val reply = link.request(
-                functionCode = candidate.functionCode,
-                payload = candidate.payload,
-                timeoutMillis = clearTimeoutMillis,
-            )?.let { decode(it) }
-            if (reply == null) {
-                last = "${candidate.label}：设备没有回包"
-            } else if (!reply.success) {
-                last = "${candidate.label}：设备拒收，错误码 ${reply.errorCode}（${reply.errorText}）"
+        val candidates = QzxyProtocol.clearCandidates(
+            record = record,
+            clDataPlain = clDataPlain,
+            preferredKey = preferredKey,
+            clDataWire = clDataWire,
+        ).take(maxAttempts)
+        var last = "设备记录还没清掉"
+        for (candidate in candidates) {
+            step("正在清理设备记录", "马上完成，请稍等")
+            val raw = if (candidate.wire != null) {
+                link.sendWire(candidate.functionCode, candidate.wire, clearTimeoutMillis)
             } else {
-                delayMillis(verifyDelayMillis)
-                val after = readState(address)
-                val clearedNow = after != null && after.deviceState != QzxyProtocol.STATE_FINISHED_UNCOLLECTED
-                last = if (clearedNow) {
-                    "${candidate.label}：设备已回到空闲"
-                } else {
-                    "${candidate.label}：设备回了成功，但记录还在（" +
-                        (after?.let { QzxyProtocol.stateText(it.deviceState) } ?: "状态读不到") + "）"
+                link.request(candidate.functionCode, candidate.payload, clearTimeoutMillis)
+            }
+            val reply = raw?.let { decode(it) }
+            if (reply == null) {
+                last = "设备没有回应"
+                onClearTrial?.invoke(candidate.label, "无回包", false)
+            } else if (!reply.success) {
+                last = "设备拒绝了清除指令"
+                onClearTrial?.invoke(candidate.label, "拒收：${reply.errorCode} ${reply.errorText}", false)
+            } else {
+                // 先立刻回读：0x86 的写回执走完时设备通常已经生效，省掉固定等待。
+                // 还没回到空闲才按 verifyDelayMillis 再等一次，避免把慢设备误判为失败。
+                var after = readState(address)
+                // 只认回到空闲（0）：状态 6/1/2 或未知值都可能是清除尚未落地，不能算成功。
+                var clearedNow = after?.deviceState == QzxyProtocol.STATE_IDLE
+                if (!clearedNow) {
+                    delayMillis(verifyDelayMillis)
+                    after = readState(address)
+                    clearedNow = after?.deviceState == QzxyProtocol.STATE_IDLE
                 }
-                onClearTrial?.invoke(candidate.label, last, clearedNow)
-                if (clearedNow) return ClearResult(true, candidate.label, last, candidate.key)
+                if (clearedNow) {
+                    onClearTrial?.invoke(candidate.label, "成功：设备已回到空闲", true)
+                    return ClearResult(true, candidate.label, "设备记录已清除", candidate.key)
+                }
+                last = "设备说已清除，但记录还在"
+                onClearTrial?.invoke(
+                    candidate.label,
+                    "设备回了成功，但记录还在：" + (after?.let { QzxyProtocol.stateText(it.deviceState) } ?: "状态读不到"),
+                    false,
+                )
                 continue
             }
-            onClearTrial?.invoke(candidate.label, last, false)
         }
         return ClearResult(false, null, last)
     }
@@ -414,6 +498,13 @@ class QzxyWaterFlow(
         else -> QzxyProtocol.stateText(deviceState)
     }
 
+    /** 停阀后等待阶段的用户文案：不暴露状态码，也不拼出括号套括号的状态名。 */
+    private fun stopWaitHint(deviceState: Int): String = when (deviceState) {
+        QzxyProtocol.STATE_SETTLING -> "正在写入消费记录，通常几秒"
+        QzxyProtocol.STATE_IN_ORDER, QzxyProtocol.STATE_CARD_CONSUMING -> "正在停水，请稍等"
+        else -> "正在确认用水结果，请稍等"
+    }
+
     companion object {
         const val RESPONSE_TIMEOUT_MILLIS = 5_000
         /**
@@ -431,8 +522,7 @@ class QzxyWaterFlow(
          * 预扣却已经挂在账上。
          */
         const val PRE_DEDUCT_DETAIL =
-            "服务端那边已经下单并预扣，设备却没出水。别连点重试——重试可能被服务端" +
-                "以「设备正在使用中」拒绝，而预扣还挂着。先在「消费记录」里核对有没有这一单，" +
-                "再用官方 App 处理"
+            "服务端已下单并预扣。先点「重发开阀数据」，别重复点「开始用水」；" +
+                "仍失败就在「消费记录」核对这一单，或转官方 App 处理"
     }
 }

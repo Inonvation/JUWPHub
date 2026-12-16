@@ -88,6 +88,47 @@ class QzxyProtocolTest {
     @Test
     fun `长度不足时拒绝解析`() {
         assertNull(QzxyProtocol.parseDeviceState(payload(19)))
+        // 短包要读 [21..22] 两字节随机数，20~22 字节都属于截断包。
+        assertNull(QzxyProtocol.parseDeviceState(payload(20)))
+        assertNull(QzxyProtocol.parseDeviceState(payload(21)))
+        assertNull(QzxyProtocol.parseDeviceState(payload(22)))
+    }
+
+    @Test
+    fun `二十三到二十九字节按短包解析且三十字节歧义包被拒绝`() {
+        val min = payload(23)
+        min[21] = 0xAB.toByte()
+        min[22] = 0xCD.toByte()
+        assertEquals("abcd", QzxyProtocol.parseDeviceState(min)!!.randomNumber)
+
+        val twentyEight = payload(28)
+        twentyEight[21] = 0x12
+        twentyEight[22] = 0x34
+        twentyEight[23] = 0x00
+        twentyEight[24] = 0x01
+        val state = QzxyProtocol.parseDeviceState(twentyEight)!!
+        assertEquals("1234", state.randomNumber)
+        assertEquals(QzxyProtocol.TYPE_WATER_METER, state.mainType)
+        assertEquals(1, state.subType)
+        assertNull(state.protocolType)
+
+        // 30 字节：短包没有这种长度，长包又缺 [30] 子类型，不能把协议版本 [19] 当状态硬解。
+        assertNull(QzxyProtocol.parseDeviceState(payload(30)))
+    }
+
+    @Test
+    fun `三十一字节起才按长包读取子类型`() {
+        val bytes = payload(31)
+        byteArrayOf(0xDE.toByte(), 0xAD.toByte(), 0xBE.toByte(), 0xEF.toByte()).copyInto(bytes, 24)
+        bytes[28] = QzxyProtocol.STATE_IDLE.toByte()
+        bytes[29] = 0x04
+        bytes[30] = 0x02
+
+        val state = QzxyProtocol.parseDeviceState(bytes)!!
+        assertEquals("deadbeef", state.randomNumber)
+        assertEquals(4, state.mainType)
+        assertEquals(2, state.subType)
+        assertEquals("01", state.protocolType)
     }
 
     // ── 回包成败与错误码 ──
@@ -137,6 +178,10 @@ class QzxyProtocolTest {
         assertEquals("校验和错误", QzxyProtocol.errorCodeText(0x06))
         assertEquals("结束码错误", QzxyProtocol.errorCodeText(0x07))
         assertEquals("来源错误", QzxyProtocol.errorCodeText(0x08))
+        assertEquals("未采集消费数据", QzxyProtocol.errorCodeText(0x03))
+        assertTrue(QzxyProtocol.errorCodeText(0x09).contains("密钥错误"))
+        assertTrue(QzxyProtocol.errorCodeText(0x0A).contains("校验"))
+        assertTrue(QzxyProtocol.errorCodeText(0x0B).contains("拒绝"))
         assertEquals("未登记错误码", QzxyProtocol.errorCodeText(0x7F))
     }
 
@@ -181,11 +226,45 @@ class QzxyProtocolTest {
     }
 
     @Test
-    fun `六十三字节长记录带出校验码`() {
-        val bytes = consumptionPayload(63)
-        byteArrayOf(0x11, 0x22, 0x33, 0x44, 0x55).copyInto(bytes, 58)
+    fun `六十二字节长记录从尾部五字节带出校验码`() {
+        val bytes = consumptionPayload(62)
+        byteArrayOf(0x11, 0x22, 0x33, 0x44, 0x55).copyInto(bytes, 57)
         val record = QzxyProtocol.parseConsumption(bytes)!!
         assertEquals("1122334455", record.tac)
+        assertEquals(62, record.rawHex.length / 2)
+    }
+
+    @Test
+    fun `六十三字节旧版长记录仍从58到62读取校验码`() {
+        val bytes = consumptionPayload(63)
+        byteArrayOf(0x66, 0x77, 0x55, 0x44, 0x33).copyInto(bytes, 58)
+        val record = QzxyProtocol.parseConsumption(bytes)!!
+        assertEquals("6677554433", record.tac)
+        val payload = QzxyProtocol.recordClearPayload(bytes)!!
+        assertEquals("6677554433", QzxyFrame.bytesToHex(payload.copyOfRange(27, 32)))
+    }
+
+    @Test
+    fun `长记录生成与服务端明文同构的32字节清除载荷`() {
+        val bytes = consumptionPayload(62)
+        byteArrayOf(0xA8.toByte(), 0x6E, 0x0F, 0xDF.toByte(), 0x82.toByte()).copyInto(bytes, 57)
+
+        val payload = QzxyProtocol.recordClearPayload(bytes)!!
+        assertEquals(32, payload.size)
+        assertEquals("260927203533", QzxyFrame.bytesToHex(payload.copyOfRange(0, 6)))
+        assertEquals("0000002a", QzxyFrame.bytesToHex(payload.copyOfRange(6, 10)))
+        assertEquals("0000010c", QzxyFrame.bytesToHex(payload.copyOfRange(10, 14)))
+        assertEquals("00000a2d", QzxyFrame.bytesToHex(payload.copyOfRange(14, 18)))
+        assertEquals("00000003", QzxyFrame.bytesToHex(payload.copyOfRange(18, 22)))
+        assertEquals("0000002b", QzxyFrame.bytesToHex(payload.copyOfRange(22, 26)))
+        assertEquals("00", QzxyFrame.bytesToHex(payload.copyOfRange(26, 27)))
+        assertEquals("a86e0fdf82", QzxyFrame.bytesToHex(payload.copyOfRange(27, 32)))
+        // 短记录没有 tac，不能凭猜测生成 32 字节载荷。
+        assertNull(QzxyProtocol.recordClearPayload(consumptionPayload(42)))
+        assertEquals(
+            QzxyProtocol.ClearKey.RECORD_CLEAR_32,
+            QzxyProtocol.clearCandidates(bytes).first().key,
+        )
     }
 
     @Test
@@ -299,5 +378,20 @@ class QzxyProtocolTest {
         val plain = QzxyProtocol.clearCandidates(record).map { it.key }
         val reordered = QzxyProtocol.clearCandidates(record, preferredKey = "不认识").map { it.key }
         assertEquals(plain, reordered)
+    }
+
+    @Test
+    fun `新版服务端清除帧原样排最前且标记为完整线上帧`() {
+        val wire = "#60002380860080010016\n".toByteArray(Charsets.US_ASCII)
+        val candidates = QzxyProtocol.clearCandidates(
+            record = consumptionPayload(62),
+            preferredKey = QzxyProtocol.ClearKey.RECORD_DIGEST,
+            clDataWire = wire,
+        )
+        val first = candidates.first()
+        assertEquals(QzxyProtocol.ClearKey.CL_DATA_WIRE, first.key)
+        assertArrayEquals(wire, first.wire)
+        // 其余候选仍是老的载荷写法，只有服务端签发帧带 wire 标记。
+        assertTrue(candidates.drop(1).all { it.wire == null })
     }
 }

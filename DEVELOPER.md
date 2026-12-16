@@ -285,26 +285,35 @@ Android 的 GATT 同一时刻只允许一个操作在飞，`writeCharacteristic`
 
 ```
 GATT 连接 → 发 0x23 查询设备（状态须为 0 空闲，拿 randomNumber）
-→ POST order/downRate/bluetooth/rateOrder（带 signature）拿 downData
-→ 发 0x21 把 downData 写进设备 → 出水
-用完 → 0x22 停阀 → 轮询状态到 3 → 0x85 读消费数据
-→ POST order/upload/bluetooth/data 结算 → 0x86 清设备记录
+→ POST order/bluetooth/app/downRate/rateOrder（android / 6.5.31）拿 downData
+→ downData 是完整 0x21 线上帧 ASCII 的 hex，解码为 `#<帧hex>\n` 直接写 BLE → 出水
+用完 → 0x22 停阀 → 轮询状态到 3 → 0x85 读 42 字节消费记录
+→ POST order/bluetooth/app/upload/data（xfData = `#` + 整帧大写 hex）结算
+→ clData 解码为完整 0x86 线上帧原样写回清记录
 ```
 
 **签名从 `libklcxkjencry.so` 反汇编得到**（官方 APK 加固过，DEX 里搜不到 getSign）：
-`Java_com_klcxkj_jni_JniUtils_signParams` 的逻辑是
+当前官方 6.5.31 的 `signParams1` 逻辑是（旧 `signParams` 与旧盐已退役）：
 
 ```
-signature = md5( md5(字段按键名字典序拼接 + "&key=" + loginCode) + "&key=sign-kailu-855c74a88b8b494187c99b08b8c9a744" )
+signature = md5( md5(字段按键名字典序拼接 + "&key=" + loginCode) + "&key=sign-quzhi-d773120e929945b0d1c111e2d6bcf4c3" )
 ```
 
 下单只签 `telephone`（或 `telPhone`）、`deviceId`、`xfModel`、`randomNumber` 四项——
 `randomNumber` 来自蓝牙实时读取，**这是纯 HTTP 方案必然失败的原因**。同一条 so 的
 `.rodata` 里还藏着 `clData` 解密的 AES 密钥（`20210118klcx@002`）与 IV（`1234567876543210`）。
 
-### 3.3 clData：AES 解密出「清除参数」
+> 2026-12-16 更新：服务端收紧旧蓝牙接口，android 旧路径一律回 `-1 系统版本错误`。
+> 官方 Android 6.5.31 改用 `order/bluetooth/app/downRate/rateOrder` 与
+> `order/bluetooth/app/upload/data`，`phoneSystem=android`、`version=6.5.31`，签名用
+> `signParams1` 的新后缀 `sign-quzhi-d773…`（`signParams2` 的 `6c28…` 对新接口回 170）。
+> 新 `downData` / `clData` 是完整线上帧的 hex 编码，上传 `xfData` 是 `#` + 整帧大写 hex；
+> 本应用已切到该链路并继续带 `Config-Project` / `Config-Keys` 头。详见 DESIGN §4.30。
 
-结算响应里的 `clData` 用 `JniUtils.decryptByAES` 解：**AES-128/ECB**，模式按无填充处理
+### 3.3 clData：新链完整帧优先，旧链 AES 兜底
+
+6.5.31 新链的 `clData` 是 `#<完整 0x86 线上帧>\n` 的 hex 编码，`QzxyFrame.decodeWireText`
+解码后原样写入即可。以下为旧链回包兜底：用 `JniUtils.decryptByAES` 解 **AES-128/ECB**，模式按无填充处理
 （so 里的 `Data not multiple of BlockSize` 提示），自己再剥 PKCS#7。明文格式
 （2026-09-27 真机解开）：
 
@@ -334,7 +343,7 @@ signature = md5( md5(字段按键名字典序拼接 + "&key=" + loginCode) + "&k
 4. **状态 6 = 「结算中」，官方头文件里没有**：停阀后设备先落状态 6，实测五秒以上才变 3。
    轮询预算只给五秒的话，症状是「第一次结束失败，再点一次就好了」。
 
-**请求预算（风控）**：一条流程只下一次单/只上报一次；设备信息查询串行化 + 跨扫描记住已查
+**请求预算（风控）**：一条流程只下一次单；上传失败仅在明确 226 时自动重连重读并重传一次；设备信息查询串行化 + 跨扫描记住已查
 地址；不自动重试 HTTP；同一时刻只跑一条流程；空闲 60 秒主动断开蓝牙（BLE 外设被连着就
 停止广播，占着会让这台设备在别人的扫描里消失）。**不伪造 User-Agent、不对齐 TLS 指纹**——
 那是第三方客户端的固有特征，改不掉也不该去装。

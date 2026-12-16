@@ -78,4 +78,33 @@ class QzxyFrameTest {
         assertNull(QzxyFrame.hexToBytes("abc"))
         assertNull(QzxyFrame.hexToBytes(""))
     }
+
+    @Test
+    fun `新版下发的完整线上帧可解出且只认对应功能码`() {
+        val frame = QzxyFrame.encode(QzxyProtocol.DOWN_RATE, byteArrayOf(0x11, 0x22))
+        val wire = QzxyFrame.wrap(frame)
+        // 服务端把整串 ASCII 线上帧再 hex 编码一次
+        val encoded = QzxyFrame.bytesToHex(wire)
+
+        val decoded = QzxyFrame.decodeWireText(encoded, QzxyProtocol.DOWN_RATE)!!
+        assertArrayEquals(wire, decoded)
+        assertNull(QzxyFrame.decodeWireText(encoded, QzxyProtocol.CLEAR_CONSUME))
+        assertNull(QzxyFrame.decodeWireText("not-a-frame", QzxyProtocol.DOWN_RATE))
+    }
+
+    @Test
+    fun `上传的 xfData 是完整零x85响应帧的大写文本`() {
+        val body = byteArrayOf(0x80.toByte(), 0x01, 0x02, 0x03)
+        val frame = QzxyFrame.encode(QzxyProtocol.COLLECT_CONSUME, body)
+        frame[3] = 0x81.toByte()
+        var sum = 0x81 + QzxyProtocol.COLLECT_CONSUME
+        body.forEach { sum += it.toInt() and 0xFF }
+        frame[frame.size - 2] = (sum and 0xFF).toByte()
+
+        val xfData = QzxyFrame.uploadXfData(QzxyFrame.wrap(frame))!!
+        assertEquals("#" + QzxyFrame.bytesToHex(frame).uppercase(), xfData)
+        assertEquals("#6000078185", xfData.substring(0, 11))
+        assertEquals("16", xfData.takeLast(2))
+        assertEquals(false, xfData.contains('\n'))
+    }
 }

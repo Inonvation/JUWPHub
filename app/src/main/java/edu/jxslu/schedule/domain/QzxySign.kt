@@ -3,11 +3,12 @@ package edu.jxslu.schedule.domain
 /**
  * 趣智校园蓝牙设备接口的 `signature` 参数（DESIGN §4.30）。
  *
- * 算法经协议分析确定（2026-09-27），不再是推测：
+ * 算法由官方 `libklcxkjencry.so` 的 `signParams1` 反汇编与原生 oracle 双向确认
+ * （2026-12-16，6.5.31 新链）：
  *
  * ```
  * inner     = md5(param1 + "&key=" + param2)
- * signature = md5(inner + "&key=sign-kailu-855c74a88b8b494187c99b08b8c9a744")
+ * signature = md5(inner + "&key=sign-quzhi-d773120e929945b0d1c111e2d6bcf4c3")
  * ```
  *
  * - `param1`：参与签名的字段按键名字典序拼成 `键名 + 值`。下单接口只放
@@ -24,11 +25,10 @@ object QzxySign {
     /**
      * 第二次哈希前固定追加的后缀。自带 `&key=` 前缀，别再加一个。
      *
-     * 同一加密库里还有 `sign-kailu=`、`1234567876543210`、`0123456789abcdef`、
-     * `20181201klcx@001` 等常量，分别是 AES 密钥入口与旧协议用的，
-     * 与签名无关，不要混进来。
+     * 6.5.31 新库导出 `signParams1` / `signParams2` 两套盐：`d773…` 对应 signParams1，
+     * 实测新版 rateOrder 用它通过校验；`6c28…`（signParams2）对新接口回 170 签名错误。
      */
-    const val SIGN_SUFFIX = "&key=sign-kailu-855c74a88b8b494187c99b08b8c9a744"
+    const val SIGN_SUFFIX = "&key=sign-quzhi-d773120e929945b0d1c111e2d6bcf4c3"
 
     /**
      * 生成 signature。

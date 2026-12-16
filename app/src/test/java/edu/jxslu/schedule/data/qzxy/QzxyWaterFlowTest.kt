@@ -2,6 +2,7 @@ package edu.jxslu.schedule.data.qzxy
 
 import edu.jxslu.schedule.domain.QzxyFrame
 import edu.jxslu.schedule.domain.QzxyProtocol
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -18,6 +19,8 @@ class QzxyWaterFlowTest {
     /** 可编程的假链路：按功能码回包，没登记的功能码视为超时。 */
     private inner class FakeLink : QzxyWaterFlow.Link {
         val sent = mutableListOf<Int>()
+        var reconnectCount = 0
+        val wires = mutableListOf<ByteArray>()
 
         /** 查询响应的状态值；每次查询后按脚本推进。脚本为空 = 设备不回包。 */
         val states = ArrayDeque<Int>()
@@ -38,6 +41,18 @@ class QzxyWaterFlowTest {
                 }
                 else -> bodies[functionCode] ?: byteArrayOf(0x80.toByte())
             }
+            return QzxyFrame.wrap(this@QzxyWaterFlowTest.successFrame(functionCode, body))
+        }
+
+        override suspend fun reconnect(): Boolean {
+            reconnectCount += 1
+            return true
+        }
+
+        override suspend fun sendWire(functionCode: Int, wire: ByteArray, timeoutMillis: Int): ByteArray? {
+            wires += wire
+            sent += functionCode
+            val body = bodies[functionCode] ?: byteArrayOf(0x80.toByte())
             return QzxyFrame.wrap(this@QzxyWaterFlowTest.successFrame(functionCode, body))
         }
 
@@ -66,6 +81,8 @@ class QzxyWaterFlowTest {
 
         /** 非空 = 上报失败，原因原样带回（真机网关同样不抛异常）。 */
         var failWith: String? = null
+        var failCode: Int? = null
+        var failTimes: Int = Int.MAX_VALUE
 
         override suspend fun uploadConsume(
             xfData: String,
@@ -74,7 +91,9 @@ class QzxyWaterFlowTest {
         ): QzxyWaterFlow.Upload {
             calls += 1
             lastXfData = xfData
-            return failWith?.let { QzxyWaterFlow.Upload(error = it) }
+            return failWith?.takeIf { calls <= failTimes }?.let {
+                QzxyWaterFlow.Upload(error = it, errorCode = failCode)
+            }
                 ?: QzxyWaterFlow.Upload(clData = clData, consumeMoney = "43")
         }
     }
@@ -93,6 +112,7 @@ class QzxyWaterFlowTest {
     private fun stopOutcome(
         flow: QzxyWaterFlow,
         timeout: Long = 12_000L,
+        initialState: QzxyProtocol.DeviceState? = null,
     ): QzxyWaterFlow.Outcome {
         var result: QzxyWaterFlow.Outcome? = null
         kotlinx.coroutines.runBlocking {
@@ -107,6 +127,7 @@ class QzxyWaterFlowTest {
                 preferredClearKey = null,
                 nowMillis = { 0L },
                 delayMillis = {},
+                initialState = initialState,
             )
         }
         return result!!
@@ -127,7 +148,7 @@ class QzxyWaterFlowTest {
         val outcome = openOutcome(flow(link, FakeGateway()))
 
         assertTrue(outcome is QzxyWaterFlow.Outcome.Blocked)
-        assertEquals("设备当前不可开", (outcome as QzxyWaterFlow.Outcome.Blocked).reason)
+        assertEquals("热水器现在不能开", (outcome as QzxyWaterFlow.Outcome.Blocked).reason)
         // 状态 3 不能发开阀，订单也不该建：只有一次查询，没有 0x21
         assertEquals(listOf(QzxyProtocol.QUERY_DEVICE), link.sent)
     }
@@ -177,6 +198,89 @@ class QzxyWaterFlowTest {
     }
 
     @Test
+    fun `结束用水_上报226自动重连重读并只重试一次`() {
+        val link = FakeLink().apply {
+            states += QzxyProtocol.STATE_FINISHED_UNCOLLECTED
+            bodies[QzxyProtocol.COLLECT_CONSUME] = consumeBody()
+            // 重连后重读状态 3 → 重新采集 → 上传成功 → 清除后回读空闲
+            states += QzxyProtocol.STATE_FINISHED_UNCOLLECTED
+            states += QzxyProtocol.STATE_IDLE
+        }
+        val gateway = FakeGateway().apply {
+            failWith = "服务端校验未通过"
+            failCode = 226
+            failTimes = 1
+        }
+        val outcome = stopOutcome(flow(link, gateway)) as QzxyWaterFlow.Outcome.Settled
+
+        assertTrue(outcome.uploaded)
+        assertTrue(outcome.cleared)
+        assertEquals(1, link.reconnectCount)
+        assertEquals(2, gateway.calls)
+        assertEquals(2, link.sent.count { it == QzxyProtocol.COLLECT_CONSUME })
+    }
+
+    @Test
+    fun `结束用水_重试仍226就保留记录返回失败`() {
+        val link = FakeLink().apply {
+            states += QzxyProtocol.STATE_FINISHED_UNCOLLECTED
+            bodies[QzxyProtocol.COLLECT_CONSUME] = consumeBody()
+            states += QzxyProtocol.STATE_FINISHED_UNCOLLECTED
+        }
+        val gateway = FakeGateway().apply {
+            failWith = "服务端校验未通过"
+            failCode = 226
+        }
+        val outcome = stopOutcome(flow(link, gateway)) as QzxyWaterFlow.Outcome.Settled
+
+        assertEquals(false, outcome.uploaded)
+        assertEquals(false, outcome.cleared)
+        assertEquals(1, link.reconnectCount)
+        assertEquals(2, gateway.calls)
+        assertEquals(false, link.sent.contains(QzxyProtocol.CLEAR_CONSUME))
+    }
+
+    @Test
+    fun `自动结算带刚读到的状态三时省掉一次重复查询`() {
+        val link = FakeLink().apply {
+            bodies[QzxyProtocol.COLLECT_CONSUME] = consumeBody()
+            states += QzxyProtocol.STATE_IDLE
+        }
+        val fresh = QzxyProtocol.DeviceState(
+            projectId = 42,
+            deviceId = 268,
+            accountId = 2605,
+            snCode = "010203040506",
+            deviceState = QzxyProtocol.STATE_FINISHED_UNCOLLECTED,
+            randomNumber = "0000004d",
+            mainType = 0,
+            subType = 1,
+            protocolType = "10",
+        )
+        val outcome = stopOutcome(flow(link, FakeGateway()), initialState = fresh)
+
+        assertTrue(outcome is QzxyWaterFlow.Outcome.Settled)
+        assertEquals(QzxyProtocol.COLLECT_CONSUME, link.sent.first())
+        assertEquals(false, link.sent.dropLast(1).contains(QzxyProtocol.QUERY_DEVICE))
+    }
+
+    @Test
+    fun `开阀过程先告知连接状态再说明下单与下发`() {
+        val link = FakeLink().apply { states += QzxyProtocol.STATE_IDLE }
+        val flow = flow(link, FakeGateway())
+        val steps = mutableListOf<QzxyWaterFlow.Step>()
+        flow.onStep = { steps += it }
+        openOutcome(flow)
+
+        val titles = steps.map { it.title }
+        assertTrue(titles.contains("正在确认热水器状态"))
+        assertTrue(titles.contains("正在申请开阀"))
+        assertTrue(titles.contains("正在发送开阀指令"))
+        assertTrue(steps.all { it.hint.isNotBlank() })
+        assertTrue(titles.none { it.contains("向服务端下单并下发") })
+    }
+
+    @Test
     fun `阶段耗时回调覆盖各段`() {
         val link = FakeLink().apply {
             states += QzxyProtocol.STATE_FINISHED_UNCOLLECTED
@@ -214,7 +318,7 @@ class QzxyWaterFlowTest {
         }
         val outcome = stopOutcome(flow(link, FakeGateway())) as QzxyWaterFlow.Outcome.Blocked
 
-        assertEquals("读不到设备状态", outcome.reason)
+        assertEquals("读不到热水器状态", outcome.reason)
         // 收手后不会再发采集
         assertEquals(false, link.sent.contains(QzxyProtocol.COLLECT_CONSUME))
     }
@@ -224,7 +328,7 @@ class QzxyWaterFlowTest {
         val link = FakeLink().apply { states += QzxyProtocol.STATE_IDLE }
         val outcome = stopOutcome(flow(link, FakeGateway())) as QzxyWaterFlow.Outcome.Blocked
 
-        assertEquals("设备当前空闲", outcome.reason)
+        assertEquals("热水器现在空闲", outcome.reason)
         assertEquals(listOf(QzxyProtocol.QUERY_DEVICE), link.sent)
     }
 
@@ -256,7 +360,108 @@ class QzxyWaterFlowTest {
         assertTrue(outcome is QzxyWaterFlow.Outcome.Settled)
         // 上报拿到的 clData 会进清除候选表：这里只验证上报确实发生了
         assertEquals(1, gateway.calls)
-        assertTrue(gateway.lastXfData!!.length >= 84)
+        val xfData = gateway.lastXfData!!
+        assertTrue(xfData.startsWith("#60"))
+        assertTrue(xfData.endsWith("16"))
+        assertEquals(xfData.uppercase(), xfData)
+        assertTrue(xfData.length > 84)
+    }
+
+    @Test
+    fun `新版开阀原样下发服务端完整帧且清除优先用签发帧`() {
+        val link = FakeLink().apply { states += QzxyProtocol.STATE_IDLE }
+        val orderFrame = "#6000108021AABB16\n".toByteArray(Charsets.US_ASCII)
+        var opened: QzxyWaterFlow.Outcome? = null
+        kotlinx.coroutines.runBlocking {
+            opened = flow(link, FakeGateway()).open(address) { orderFrame }
+        }
+        assertTrue(opened is QzxyWaterFlow.Outcome.Opened)
+        assertArrayEquals(orderFrame, link.wires.last())
+
+        val clearFrame = QzxyFrame.encode(QzxyProtocol.CLEAR_CONSUME, byteArrayOf(0x11, 0x22))
+        val clearWire = QzxyFrame.wrap(clearFrame)
+        val clearHex = QzxyFrame.bytesToHex(clearWire)
+        val stopLink = FakeLink().apply {
+            states += QzxyProtocol.STATE_FINISHED_UNCOLLECTED
+            bodies[QzxyProtocol.COLLECT_CONSUME] = consumeBody()
+            states += QzxyProtocol.STATE_IDLE
+        }
+        val gateway = FakeGateway().apply { clData = clearHex }
+        val outcome = stopOutcome(flow(stopLink, gateway)) as QzxyWaterFlow.Outcome.Settled
+
+        assertTrue(outcome.cleared)
+        assertEquals(QzxyProtocol.ClearKey.CL_DATA_WIRE, outcome.clearKey)
+        assertArrayEquals(clearWire, stopLink.wires.last())
+        // 服务端签发帧命中后不再试记录摘要等旧候选。
+        assertEquals(1, stopLink.wires.size)
+    }
+
+    @Test
+    fun `关水步骤文案面向用户且不显示候选编号`() {
+        val link = FakeLink().apply {
+            states += QzxyProtocol.STATE_FINISHED_UNCOLLECTED
+            bodies[QzxyProtocol.COLLECT_CONSUME] = consumeBody()
+            states += QzxyProtocol.STATE_IDLE
+        }
+        val flow = flow(link, FakeGateway())
+        val steps = mutableListOf<QzxyWaterFlow.Step>()
+        flow.onStep = { steps += it }
+        stopOutcome(flow)
+
+        val titles = steps.map { it.title }
+        assertTrue(titles.contains("正在结束用水"))
+        assertTrue(titles.contains("正在读取消费记录"))
+        assertTrue(titles.contains("正在提交结算"))
+        assertTrue(titles.contains("正在清理设备记录"))
+        assertTrue(steps.none { it.hint.contains("第 ") || it.hint.contains("（") })
+    }
+
+    @Test
+    fun `清除没生效时给用户一句短说明_不拼接候选名和状态括号`() {
+        val link = FakeLink()
+        val flow = flow(link, FakeGateway())
+        var result: QzxyWaterFlow.ClearResult? = null
+        kotlinx.coroutines.runBlocking {
+            result = flow.clearRecord(
+                address = address,
+                record = link.consumeBody(),
+                clDataPlain = null,
+                verifyDelayMillis = 1L,
+                clearTimeoutMillis = 1_000,
+                maxAttempts = 1,
+                preferredKey = null,
+                delayMillis = {},
+            )
+        }
+        val clear = result!!
+        assertEquals(false, clear.cleared)
+        assertEquals("设备说已清除，但记录还在", clear.detail)
+        assertEquals(false, clear.detail.contains("（"))
+    }
+
+    @Test
+    fun `清除后回读到结算中不算已清除`() {
+        val link = FakeLink().apply {
+            // 0x86 回包成功后两次回读都还是状态 6：不能因为「不是状态 3」就判已清。
+            states += QzxyProtocol.STATE_SETTLING
+            states += QzxyProtocol.STATE_SETTLING
+        }
+        val flow = flow(link, FakeGateway())
+        var result: QzxyWaterFlow.ClearResult? = null
+        kotlinx.coroutines.runBlocking {
+            result = flow.clearRecord(
+                address = address,
+                record = link.consumeBody(),
+                clDataPlain = null,
+                verifyDelayMillis = 1L,
+                clearTimeoutMillis = 1_000,
+                maxAttempts = 1,
+                preferredKey = null,
+                delayMillis = {},
+            )
+        }
+        assertEquals(false, result!!.cleared)
+        assertEquals(false, result!!.detail.contains("（"))
     }
 
     @Test
@@ -264,7 +469,7 @@ class QzxyWaterFlowTest {
         // 脚本为空 = 第一帧查询就没有回包
         val link = FakeLink()
         val outcome = openOutcome(flow(link, FakeGateway())) as QzxyWaterFlow.Outcome.Blocked
-        assertEquals("设备没有回应可解析的数据", outcome.reason)
+        assertEquals("没连上热水器", outcome.reason)
     }
 
     /** 48 字节长状态包：与真机样本同构（协议版本在 [19]，状态在 [28]）。 */

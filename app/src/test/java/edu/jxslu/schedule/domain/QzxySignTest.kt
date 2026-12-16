@@ -25,7 +25,8 @@ class QzxySignTest {
     @Test
     fun `固定输入给出固定摘要`() {
         val sign = QzxySign.sign(fields, loginCode)
-        assertEquals("ace6933afd653fdb3b1498daa5c7ba35", sign)
+        // 原生 oracle：signParams1("loginCodeXYZ", 同字段拼接) = a5caba…
+        assertEquals("a5caba16932c202c1265f06b35ec60cd", sign)
         assertEquals(32, sign.length)
         assertEquals(sign.lowercase(), sign)
     }

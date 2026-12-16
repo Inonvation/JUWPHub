@@ -207,7 +207,7 @@ fun QzxyScreen(
             scope.launch {
                 snackbar.showNotice(
                     AppNoticeVisuals(
-                        "正在处理，等这一步跑完再退出（卡住的话它会自己超时）",
+                        "正在处理，请等完成后再退出",
                         tone = NoticeTone.Warning,
                     ),
                 )
@@ -518,13 +518,11 @@ private fun LoginSection(state: QzxyUiState, viewModel: QzxyViewModel) {
 private fun UnsettledNotice(watering: QzxyWatering, viewModel: QzxyViewModel) {
     SettingsSection(
         title = "上次开阀还没结算",
-        subtitle = "${QzxyWateringFormat.clockText(watering.startedAtMillis)} 在" +
-            "「${watering.deviceName}」开的阀。登录后到设备旁点「结算核对」；" +
-            "记录已不在的话，这笔单由平台统一处理——「消费记录」里先显示 ¥0、" +
-            "处理后显示实际金额（一般次日）。",
+        subtitle = "${QzxyWateringFormat.clockText(watering.startedAtMillis)} 在「${watering.deviceName}」" +
+            "开的阀还没结算。登录后到设备旁点「结算核对」；设备上没记录时由平台自动处理，一般次日到账。",
     ) {
         TextButton(onClick = { viewModel.abandonWatering() }) {
-            Text("已到账或不再处理，清除本地记账")
+            Text("不再处理，清除本地记录")
         }
     }
 }
@@ -650,7 +648,7 @@ private fun DeviceRowItem(state: QzxyUiState, onPick: () -> Unit) {
         ?: state.lastUsedDevice?.name
     val subtitle = when {
         wateringActive -> "用水中，暂时不能换设备"
-        state.flow is QzxyFlowState.Working -> "正在处理，等这一步跑完再换"
+        state.flow is QzxyFlowState.Working -> "正在处理，完成后再换设备"
         watering != null -> "上次用水待核对 · 点右侧可换"
         state.selected != null -> "已选中 · 点右侧可换"
         state.lastUsedDevice != null -> "上次用过 · 点右侧可换"
@@ -692,7 +690,11 @@ private fun DeviceRowItem(state: QzxyUiState, onPick: () -> Unit) {
         }
         Spacer(Modifier.width(4.dp))
         Text(
-            text = if (canPick) "更换 ›" else "用水中",
+            text = when {
+                wateringActive -> "用水中"
+                state.flow is QzxyFlowState.Working -> "处理中"
+                else -> "更换 ›"
+            },
             style = MaterialTheme.typography.bodySmall,
             color = if (canPick) primary else onSurface.copy(alpha = 0.35f),
             maxLines = 1,
@@ -754,6 +756,7 @@ private fun StatusCard(
                         // 过渡期间旧内容还在，读最新的 flow 只影响文案，不影响类型安全
                         QzxyStatusContent.Working -> QzxyWorkingBlock(
                             step = (state.flow as? QzxyFlowState.Working)?.step ?: "正在处理",
+                            hint = (state.flow as? QzxyFlowState.Working)?.hint.orEmpty(),
                             showProgressBar = false,
                             topPadding = 12.dp,
                         )
@@ -843,7 +846,7 @@ private fun statusContentOf(state: QzxyUiState): QzxyStatusContent {
 }
 
 private fun statusSubtitle(state: QzxyUiState): String = when {
-    state.flow is QzxyFlowState.Working -> "正在处理，别离开这一页"
+    state.flow is QzxyFlowState.Working -> "正在处理，请保持手机靠近热水器"
     state.lastSettlement != null -> "本次用水已结算"
     state.watering != null && !state.wateringDeviceEnded &&
         !isQzxyWateringExpired(state.watering.startedAtMillis) ->

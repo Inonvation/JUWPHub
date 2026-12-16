@@ -149,6 +149,10 @@ class QzxyGattLink(private val context: Context) {
     @Volatile
     private var linkAlive = false
 
+    /** 本次连接是否已经发起服务发现；MTU 回调与降级路径可能都想调用，只放行第一次。 */
+    @Volatile
+    private var serviceDiscoveryStarted = false
+
     /**
      * 连接设备并读回服务表。返回的表按「服务 → 特征值」平铺，页面上直接列。
      * 连接、服务发现任一失败都返回 failure，异常文本会显示给用户。
@@ -181,11 +185,15 @@ class QzxyGattLink(private val context: Context) {
             override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
                 when (newState) {
                     BluetoothProfile.STATE_CONNECTED -> {
+                        // 回调若比 connectGatt 返回更早，也要先认领当前 GATT，后面的服务发现才不会被旧连接守卫拦下。
+                        this@QzxyGattLink.gatt = gatt
                         linkAlive = true
+                        serviceDiscoveryStarted = false
                         // 先把 MTU 抬上去。查询帧加 `#` 与换行正好 20 字节，卡在默认上限的
                         // 边界上；之后的 downData 只会更长。协商失败也不要紧，写入按实际 MTU 分包。
-                        gatt.requestMtu(REQUESTED_MTU)
-                        gatt.discoverServices()
+                        // Android GATT 同一时刻只允许一个操作在飞：requestMtu 后必须等
+                        // onMtuChanged 再 discoverServices，否则服务发现可能被栈静默丢掉。
+                        if (!gatt.requestMtu(REQUESTED_MTU)) startServiceDiscovery(gatt)
                     }
                     BluetoothProfile.STATE_DISCONNECTED -> if (!discovered.isCompleted) {
                         markDisconnected()
@@ -241,6 +249,8 @@ class QzxyGattLink(private val context: Context) {
                 if (status == BluetoothGatt.GATT_SUCCESS) {
                     this@QzxyGattLink.mtu = mtu
                 }
+                // 无论 MTU 协商成功与否都要继续服务发现；协商失败时按默认 MTU 分包。
+                startServiceDiscovery(gatt)
             }
 
             override fun onCharacteristicWrite(
@@ -400,13 +410,22 @@ class QzxyGattLink(private val context: Context) {
      * 发一帧并等一帧回包。回包按 `\n` 收完整行；超时返回 null，由调用方呈现「设备无响应」。
      */
     suspend fun request(frame: ByteArray, timeoutMillis: Int = RESPONSE_TIMEOUT_MILLIS): Result<ByteArray?> =
+        exchange(QzxyFrame.wrap(frame), timeoutMillis)
+
+    /**
+     * 直接写服务端签发的完整线上帧（6.5.31 新链的 `downData` / `clData` 已是 `#<hex>\n`）。
+     * 不再套 [QzxyFrame.wrap]，否则会把整串 ASCII 再 hex 一遍，设备不认。
+     */
+    suspend fun requestWire(wire: ByteArray, timeoutMillis: Int = RESPONSE_TIMEOUT_MILLIS): Result<ByteArray?> =
+        exchange(wire, timeoutMillis)
+
+    private suspend fun exchange(payload: ByteArray, timeoutMillis: Int): Result<ByteArray?> =
         withContext(Dispatchers.IO) {
             val current = gatt ?: return@withContext Result.failure(IllegalStateException("蓝牙未连接"))
             if (writeCharacteristics.isEmpty()) {
                 return@withContext Result.failure(IllegalStateException("设备没有可写特征值"))
             }
             try {
-                val payload = QzxyFrame.wrap(frame)
                 for (characteristic in writeCharacteristics) {
                     drainIncoming()
                     buffered = ByteArray(0)
@@ -538,6 +557,7 @@ class QzxyGattLink(private val context: Context) {
      */
     private fun markDisconnected() {
         linkAlive = false
+        serviceDiscoveryStarted = false
         writeCharacteristics = emptyList()
         connectedAddress = null
         cachedServiceTable = emptyList()
@@ -549,6 +569,15 @@ class QzxyGattLink(private val context: Context) {
         pendingWrite = null
         pendingDescriptorWrite?.complete(false)
         pendingDescriptorWrite = null
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun startServiceDiscovery(gatt: BluetoothGatt) {
+        // 旧连接的迟到回调不能在已经关闭/换新的 GATT 上重新发起服务发现。
+        if (gatt !== this.gatt) return
+        if (serviceDiscoveryStarted) return
+        serviceDiscoveryStarted = true
+        gatt.discoverServices()
     }
 
     /** 已知优先级的排前面，其余按服务发现给出的原顺序跟在后面。 */

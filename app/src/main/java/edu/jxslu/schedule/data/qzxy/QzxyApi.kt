@@ -75,10 +75,10 @@ interface QzxyApi {
     // ── 蓝牙开阀（要签名）──
 
     @FormUrlEncoded
-    @POST("order/downRate/bluetooth/rateOrder")
+    @POST("order/bluetooth/app/downRate/rateOrder")
     suspend fun rateOrder(@FieldMap params: Map<String, String>): QzxyEnvelope
 
     @FormUrlEncoded
-    @POST("order/upload/bluetooth/data")
+    @POST("order/bluetooth/app/upload/data")
     suspend fun uploadConsume(@FieldMap params: Map<String, String>): QzxyEnvelope
 }

@@ -14,7 +14,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.JsonElement
+import okhttp3.FormBody
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Interceptor
+import okhttp3.Request
 import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
 import java.util.Locale
@@ -37,6 +40,19 @@ data class QzxyRateOrderRequest(
     val randomNumber: String,
     val useLegacyFieldNames: Boolean = true,
 )
+
+/**
+ * 从本次请求自身取 `projectId`，不读落盘会话：`validateSession(candidate)` 在新会话落盘前
+ * 用的是候选会话的参数，读旧会话会缺头或带错项目。
+ */
+internal fun qzxyProjectIdOf(request: Request): String? {
+    request.url.queryParameter("projectId")?.takeIf { it.isNotBlank() }?.let { return it }
+    val body = request.body as? FormBody ?: return null
+    for (index in 0 until body.size) {
+        if (body.name(index) == "projectId") return body.value(index).takeIf { it.isNotBlank() }
+    }
+    return null
+}
 
 /**
  * 趣智校园仓库（DESIGN §4.30）：登录态、账号信息、余额、账单，
@@ -66,8 +82,21 @@ class QzxyRepository(
     init {
         // BASIC 级日志只打请求行，不打 header 与 body：loginCode、signature 不进 Logcat
         val logging = HttpLoggingInterceptor().apply { level = HttpLoggingInterceptor.Level.BASIC }
+        // 2026-12-16 起官方客户端每个已登录请求都带 Config-Project / Config-Keys。
+        // 会话未落盘时（登录、发验证码）不带，与官方首屏一致。
+        val configHeaders = Interceptor { chain ->
+            val headers = QzxyApiConfig.configHeaders(qzxyProjectIdOf(chain.request()))
+            val request = if (headers.isEmpty()) {
+                chain.request()
+            } else {
+                chain.request().newBuilder().apply {
+                    headers.forEach { (name, value) -> header(name, value) }
+                }.build()
+            }
+            chain.proceed(request)
+        }
         // 共享池派生：只叠自己的日志拦截器
-        val client = AppHttp.withInterceptors(logging).newBuilder().build()
+        val client = AppHttp.withInterceptors(logging, configHeaders).newBuilder().build()
         api = Retrofit.Builder()
             .baseUrl(QzxyApiConfig.BASE_URL)
             .client(client)
@@ -305,7 +334,7 @@ class QzxyRepository(
     }
 
     /**
-     * 上报消费数据结算。`xfData` 是从设备读回的消费记录（十六进制文本）。
+     * 上报消费数据结算。`xfData` 是设备 0x85 回包的完整线上帧（`#` + 整帧大写 hex）。
      * 返回的 `consumeMoney` 单位是**厘**，展示前除 1000。
      */
     suspend fun uploadConsume(
@@ -330,7 +359,7 @@ class QzxyRepository(
             put("signature", signature)
         }
         val envelope = api.uploadConsume(form)
-        envelope.requireSuccess()
+        if (!envelope.isUploadSuccess()) envelope.requireSuccess()
         decode(envelope.data, QzxyConsumeResult.serializer()) ?: QzxyConsumeResult()
     }
 

@@ -32,13 +32,57 @@ data class QzxyEnvelope(
         }
         throw QzxyApiException(message, errorCode)
     }
+
+    /**
+     * 蓝牙消费上报只认强成功：`success && errorCode == 0`。
+     *
+     * 旧资料把 206 / 209 也列为部分学校的历史成功码，但 2026-12-16 新上传接口探针实测
+     * 206 的文案是「未找到订单」。结算涉及钱和唯一的重试凭证，不能凭错误码猜成功：
+     * 非 0 一律按失败处理、保留设备记录。
+     */
+    fun isUploadSuccess(): Boolean = success && errorCode == 0
 }
 
 class QzxyApiException(
     message: String,
-    val errorCode: Int = -1,
+    /** 服务端业务码；本地构造的异常（解析失败、缺字段）用 [LOCAL_ERROR_CODE]，避免被当成服务端 -1。 */
+    val errorCode: Int = LOCAL_ERROR_CODE,
     cause: Throwable? = null,
-) : Exception(message, cause)
+) : Exception(message, cause) {
+    companion object {
+        const val LOCAL_ERROR_CODE: Int = Int.MIN_VALUE
+    }
+}
+
+/**
+ * 把服务端错误码翻译成用户能照着做的中文提示。
+ *
+ * 原始 `errorMessage` 仍保留在 [QzxyApiException.message] 里供诊断；界面只显示这里的结果。
+ * 码值含义来自 2026-12-16 的真机与第三方实测（见 DESIGN §4.30）。
+ */
+object QzxyErrorCopy {
+    fun forCode(code: Int, raw: String? = null): String = when (code) {
+        QzxyApiException.LOCAL_ERROR_CODE -> raw?.takeIf { it.isNotBlank() } ?: "操作失败，请重试"
+        -1 -> "服务端要求更新版本，请先更新 JUWPHub；仍失败就复制诊断"
+        8 -> "登录已失效，请重新登录"
+        170 -> "签名校验未通过，请重新登录后再试；仍失败就复制诊断"
+        204 -> "余额不足，或上一笔预扣还没结算。请充值或稍后再试"
+        206 -> "没找到对应订单，设备记录已保留。请确认账号和设备后再试"
+        226 -> "这次结算没有通过，设备记录已保留。靠近热水器再点一次「重试结算」"
+        307 -> "设备上有进行中的订单。先结束上一笔用水，再重新开阀"
+        311 -> "设备正在刷卡，暂时不能用。请换一台或稍后再试"
+        519 -> "服务端找不到这台热水器。请重新选择设备；仍不行就复制诊断"
+        531 -> "操作太频繁，请停几秒再试"
+        else -> raw?.takeIf { it.isNotBlank() } ?: "服务端返回错误 $code"
+    }
+
+    fun forThrowable(error: Throwable): String = when (error) {
+        is QzxyApiException -> forCode(error.errorCode, error.message)
+        is java.net.SocketTimeoutException -> "网络超时，请检查网络后重试"
+        is java.net.UnknownHostException, is java.net.ConnectException -> "连不上服务端，请检查网络后重试"
+        else -> error.message?.takeIf { it.isNotBlank() } ?: "操作失败，请重试"
+    }
+}
 
 /**
  * 登录态失效。判定沿用胖乖同款启发式（HTTP 401/403 + 文案关键词），
@@ -128,7 +172,7 @@ data class QzxyDeviceInfo(
 // ── 订单 ──
 
 /**
- * 蓝牙下单响应。真正的开阀数据是 [downData]（十六进制文本，原样写进设备），
+ * 蓝牙下单响应。真正的开阀数据是 [downData]（完整线上帧 ASCII 的 hex 编码，解码后原样写设备），
  * [randomNumber] 是服务端回签的随机数，[autoDisConTime] 是自动关停秒数。
  */
 @Serializable

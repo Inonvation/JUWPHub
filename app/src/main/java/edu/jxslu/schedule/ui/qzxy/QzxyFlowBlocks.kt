@@ -39,6 +39,7 @@ import edu.jxslu.schedule.domain.QzxyWateringFormat
 @Composable
 internal fun QzxyWorkingBlock(
     step: String,
+    hint: String,
     /** 面板里显示不定态进度条（那几秒唯一在动的东西）；整页里不显示。 */
     showProgressBar: Boolean,
     topPadding: Dp,
@@ -51,7 +52,8 @@ internal fun QzxyWorkingBlock(
             Text(
                 text = step,
                 style = MaterialTheme.typography.bodyMedium,
-                color = onSurface.copy(alpha = 0.75f),
+                fontWeight = FontWeight.Medium,
+                color = onSurface.copy(alpha = 0.88f),
             )
         }
         if (showProgressBar) {
@@ -61,13 +63,14 @@ internal fun QzxyWorkingBlock(
                     .padding(top = 12.dp),
             )
         }
-        // 给个时间预期：这一段要连蓝牙再下单，几秒内没动才是异常
-        Text(
-            text = "连接热水器并下单，通常几秒",
-            style = MaterialTheme.typography.bodySmall,
-            color = onSurface.copy(alpha = 0.5f),
-            modifier = Modifier.padding(top = 8.dp),
-        )
+        if (hint.isNotBlank()) {
+            Text(
+                text = hint,
+                style = MaterialTheme.typography.bodySmall,
+                color = onSurface.copy(alpha = 0.6f),
+                modifier = Modifier.padding(top = 6.dp),
+            )
+        }
     }
 }
 
@@ -117,7 +120,7 @@ internal fun QzxySettlementBlock(
         )
     }
     Text(
-        text = "金额来自服务端账单，不是本地推算",
+        text = "金额以服务端账单为准",
         style = MaterialTheme.typography.bodySmall,
         color = onSurface.copy(alpha = 0.5f),
         modifier = Modifier.padding(top = 6.dp),

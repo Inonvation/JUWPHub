@@ -201,26 +201,28 @@ ui/qzxy/                  QzxyScreen + QzxyViewModel
 | 0x85 / 0x86 | 采集消费数据 / 清除消费数据 |
 | 0x22 / 0x88 | 结束费率 / 设置密钥 |
 
-**两段式开阀**
+**两段式开阀（2026-12-16 官方 Android 6.5.31 新链）**
 
 ```
 蓝牙连接设备
 → 发查询设备帧，解析设备状态与 randomNumber
-→ POST order/downRate/bluetooth/rateOrder（带 signature），拿 downData
-→ 把 downData 通过蓝牙写进设备（功能码 0x21）
-→ 用完读消费数据 → POST order/upload/bluetooth/data 结算
+→ POST order/bluetooth/app/downRate/rateOrder（android / 6.5.31 / signParams1 新盐）拿 downData
+→ downData 是完整 0x21 线上帧 ASCII 的 hex；解码出 `#<帧hex>\n` 直接写 BLE，不再套壳
+→ 用完停阀 → 采集 → POST order/bluetooth/app/upload/data（xfData = `#` + 整帧大写 hex）结算
+→ 把 clData 解出的完整 0x86 线上帧原样写回设备清记录
 ```
 
 **signature 已经闭合**，见下面的「签名的来路」。参与签名的字段按键名字典序拼接、两次小写
 MD5；下单接口只签 `telephone`（或 `telPhone`）、`deviceId`、`xfModel`、`randomNumber`
 四项，其中 `randomNumber` 来自蓝牙实时读取——这也是为什么纯 HTTP 方案必然失败。
-`QzxySign.candidates` 保留几种历史变体只为防备服务端按客户端版本走两套算法。
+当前外层后缀为 `&key=sign-quzhi-d773120e929945b0d1c111e2d6bcf4c3`（`signParams1`）。
+`QzxySign.candidates` 保留几种变体只为诊断试签。
 
 **官方两套字段命名**：App 内部有个 `MyApp.notBLE` 开关，对应
 `macAddress / bigTypeId`（签名放 `telephone`）与 `deviceMac / mainTypeId`（签名放 `telPhone`）
 两种组合。请求模型做成可切换，真机试通哪套就固定哪套。
 
-**验证结果（2026-09-27，真机闭环）**
+**旧链验证结果（2026-09-27，历史；接口路径、签名盐与 clData 格式已于 2026-12-16 升级，见本节末）**
 
 | 项 | 结果 |
 |---|---|
@@ -239,20 +241,21 @@ MD5；下单接口只签 `telephone`（或 `telPhone`）、`deviceId`、`xfModel
 | `clData` 解密 | AES-128/ECB，密钥与 IV 取自 `libklcxkjencry.so` 的 `.rodata`；明文格式待真机确认 |
 | 清除设备记录 | 参数无公开资料，按候选表试；已能把「设备拒收（带错误码）」与「收下了但没清」分开 |
 
-**完整流程（真机跑通）**
+**完整流程（2026-12-16 新链，真机跑通）**
 
 ```
 开阀：
   GATT 连接 → 发 0x23 查询设备 → 状态须为 0（空闲）
-  → POST order/downRate/bluetooth/rateOrder（带签名）拿 downData（实测 48 字节）
-  → 发 0x21 把 downData 写进设备 → 出水
+  → POST order/bluetooth/app/downRate/rateOrder（android / 6.5.31）拿 downData
+  → hex 解码为 `#<完整 0x21 帧>\n`，原样写 BLE → 出水
 
 结束用水：
   读状态；已是 3（消费完成，数据待采集）就跳过下一步，直接采集
   → 否则发 0x22（结束费率）停阀 → 轮询状态直到 3（中间可能先经过状态 6「结算中」，
     实测要五秒以上才到 3）
-  → 发 0x85 读消费数据 → POST order/upload/bluetooth/data 结算
-  → 发 0x86 清掉设备记录（参数按候选表试，见下）
+  → 发 0x85 读消费数据（42 字节短记录）
+  → POST order/bluetooth/app/upload/data：xfData 为 `#` + 整帧大写 hex，签名逐字用同一串
+  → 成功码 0 后，把 clData 解出的完整 0x86 线上帧原样写入；旧摘要/32B 载荷只作兜底
 ```
 
 **回包里有成败和错误码，别只看回读状态**（2026-09-27 补）
@@ -263,9 +266,11 @@ MD5；下单接口只签 `telephone`（或 `telPhone`）、`deviceId`、`xfModel
 | 码 | 含义 |
 |---|---|
 | 0x01 / 0x02 | 包头错误 / 包长度错误 |
+| 0x03 | 未采集消费数据 |
 | 0x04 / 0x05 | 功能码错误（设备不认这条命令）/ 数据格式错误（参数不对） |
 | 0x06 / 0x07 | 校验和错误 / 结束码错误 |
 | 0x08 | 来源错误 |
+| 0x09 / 0x0A / 0x0B | 密钥错误 / 记录分隔字段校验未通过 / 设备拒绝开阀数据 |
 | 0xFF | 未知错误（数据体不足两字节时取它） |
 
 `QzxyProtocol.decodeResponse` 负责这件事，`QzxyViewModel.sendFrame` 把收发原文与这句摘要
@@ -284,10 +289,14 @@ MD5；下单接口只签 `telephone`（或 `telPhone`）、`deviceId`、`xfModel
 [7..10]  项目号   [11..14] 设备号   [15..18] 账号号
 [19]     账户类别  [20..23] 使用次数
 [24..27] 预扣金额  [28..31] 本次消费  [32..35] 费率   [36..41] MAC
-63 字节长记录另有 [58..62] 校验码 tac
+62 字节实测长记录另有 [57..61] 校验码 tac；旧版 SDK 口径的 63 字节及以上仍按 [58..62] 兼容
 ```
 
-**清除命令的参数只能试**（2026-09-27 补）
+**清除命令参数：新链完整帧优先，旧链 AES / 摘要兜底**（2026-09-27 旧链，2026-12-16 更新）
+
+2026-12-16 起官方新接口返回的 `clData` 是 `#<完整 0x86 线上帧>\n` 的 hex 编码，
+`QzxyFrame.decodeWireText` 解码后直接作为首候选写入，不再需要 AES。以下旧链 AES 解密与
+22 字节摘要仍保留为兼容兜底：
 
 功能码 `0x86` 有两份独立来源确认（官方 SDK 的 `krClearConsumptionDetails:` 与看雪反编译的
 `CmdBtUtils.fanhuicunchu`），参数该带什么没有公开资料：官方那句注释只说「此数据由采集到的
@@ -321,8 +330,9 @@ MD5；下单接口只签 `telephone`（或 `telPhone`）、`deviceId`、`xfModel
 「记录早就结算过、上传被服务端拒」的场景（正是卡住用户的那种）也能清。那次实测里账户类别
 也是 2，与使用次数撞值，所以另一种读法（末四字节按账户类别）也留在候选表里一起试。
 
-`QzxyProtocol.clearCandidates` 的顺序是「记录摘要 → 服务端凭据（原文 / 十六进制 / 拆段 /
-两段拼接）→ 整条记录 → 去掉标记字节 → 时间序号 → 时间序号+MAC → MAC → 空参数」，
+`QzxyProtocol.clearCandidates` 的顺序是「新链服务端签发完整帧 → 62B 的 32 字节 tac 载荷 →
+记录摘要 → 旧服务端凭据（原文 / 十六进制 / 拆段 / 两段拼接）→ 整条记录 → 去掉标记字节 →
+时间序号 → 时间序号+MAC → MAC → 空参数」，新链签发帧存在时固定排第一，不被旧偏好挤下去；
 `QzxyViewModel.runClearTrials` 逐条发、逐条判：**设备回包成功 + 回读状态离开「消费完成」**
 才算通过。日常流程最多试 `CLEAR_TRIAL_LIMIT`（3）条；调试区里的「清除试错」跑完整张表。
 试通哪条记进 `QzxyClearStore`，下次排最前。字节完全相同的候选会被去重，所以这条偏好只在
@@ -335,8 +345,8 @@ MD5；下单接口只签 `telephone`（或 `telPhone`）、`deviceId`、`xfModel
 | 环节 | 原来的做法 | 现在 |
 |---|---|---|
 | 建链 | 点「开阀」才连，GATT 建链加服务发现一到两秒 | 选中设备时后台预连接（`preconnect`），开阀直接复用；另外选中设备先 `stopScan`——扫描与连接抢同一个无线电，扫描不停建链会慢好几倍 |
-| 等设备结算 | 固定先睡 600ms 再查，间隔 600ms，预算五秒 | 先查再等，间隔 300ms，预算 12 秒。设备往往在停阀回包到达时就已结算完，先睡一觉纯属白等；预算放宽是因为状态 6 实测要五秒以上才变 3 |
-| 清除后校验 | 固定睡 800ms 再回读状态 | 300ms |
+| 等设备结算 | 固定先睡 600ms 再查，间隔 600ms，预算五秒 | 先查再等，间隔 200ms，预算 12 秒；自动结算复用对账刚读到的状态 3，少一次查询。设备往往在停阀回包到达时就已结算完；预算放宽是因为状态 6 实测要五秒以上才变 3 |
+| 清除后校验 | 固定睡 800ms 再回读状态 | 回包后立即回读；只有仍未回到空闲才按 300ms 延时复查一次 |
 | 清除参数 | 每次从候选表第一条试起 | 试通哪条记进 `QzxyClearStore`，下次排到最前（每条候选要一次往返加一次回读，命中排在第五位就是每次白等四轮） |
 
 顺带修掉四处正确性问题：
@@ -431,13 +441,50 @@ MD5；下单接口只签 `telephone`（或 `telPhone`）、`deviceId`、`xfModel
 HTTP 那一侧抓 HTTPS 要装证书，蓝牙这一侧不用。清除命令的收发原文已经全进调试日志，
 对着比即可。
 
+**2026-12-16 服务端收紧旧蓝牙接口，切官方 Android 6.5.31 新链**
+
+- 现象：官方 App 当天更新到 6.5.31（versionCode 681）后，本应用开阀一直失败。logcat 先出现
+  `errorCode=8 登录失效，请重新登录`——官方 App 登录把本应用的 `loginCode` 挤掉了；重新登录后
+  `rateOrder` 仍然失败。
+- 解包：官方 APK 为网易易盾加固（`MyApplication=com.netease.nis.wrapper.MyApplication`，
+  `classes.dex` 只有 30 个壳类）。把 `libklcxkjencry.so` 放进 `app_process` 加载，再从
+  `/proc/self/mem` 导出已解密的内存镜像：旧 `signParams`（后缀
+  `&key=sign-kailu-855c74a88b8b494187c99b08b8c9a744`）已被 `signParams1` / `signParams2`
+  取代，新后缀分别是 `&key=sign-quzhi-d773120e929945b0d1c111e2d6bcf4c3` 与
+  `&key=sign-quzhi-6c28dcadae1f73a3a9726e4549358967`；算法仍是
+  `md5(md5(raw + "&key=" + loginCode) + 后缀)`。原生函数 `signParams1(loginCode, raw)`
+  对合成测试向量 `raw=deviceId268randomNumberabcdtelephone<测试号>xfModel0`、
+  `loginCode=loginCodeXYZ` 返回 `a5caba16932c202c1265f06b35ec60cd`，
+  `signParams2` 返回 `fbf6ffbb1642a8abaec094a40040261d`。
+- 新链（第三方 6.5.31 抓包与只读探针交叉确认）：旧接口
+  `order/downRate/bluetooth/rateOrder`、`order/upload/bluetooth/data` 只对 android 回 `-1`；
+  官方改走 `order/bluetooth/app/downRate/rateOrder` 与 `order/bluetooth/app/upload/data`，
+  `phoneSystem=android`、`version=6.5.31`，表单字段名不变。`signParams1` 的新后缀
+  `d773…` 用于新接口（`signParams2` 的 `6c28…` 实测回 170 签名错误）。下单仍签
+  `deviceId / randomNumber / telephone / xfModel`；上传签 `loginCode / telephone / xfData`，
+  且 `xfData` 必须与请求体逐字一致。
+- 帧格式：新 `rateOrder` 的 `downData` 是 `#<完整 0x21 线上帧>\n` 再 hex 编码的文本，
+  hex 解码后直接写 BLE，不能再套一层 0x21；上传的 `xfData` 是设备 0x85 回包的完整帧，
+  即 `#` + 整帧大写 hex（方向位 0x81、无换行）；结算返回的 `clData` 是
+  `#<完整 0x86 线上帧>\n` 的 hex 编码，解码后原样写入作为清除首候选。42 字节短记录的
+  22 字节摘要与 62 字节长记录的 32 字节 tac 载荷继续作为兼容兜底。
+- 只读探针：新路径 + android + 6.5.31 + `signParams1` 新盐，在合法 `protocolType=10`
+  下对不存在设备回 `519 找不到设备`，说明已过版本、签名与硬件协议门；旧路径同会话仍回 `-1`。
+  云端登记的设备 ID 从 `device/info/mac` 取，BLE 查询里的 EEPROM id 只作回退。
+- 当前实现：`QzxyApiConfig` 回到 `android / 6.5.31`；`QzxyApi` 指向新路径；`QzxySign`
+  使用 `signParams1` 新后缀；`QzxyFrame.decodeWireText` / `uploadXfData` 处理新帧；
+  `QzxyGattLink.requestWire` 原样写完整线上帧；已登录请求继续带 `Config-Project` /
+  `Config-Keys`。上传只认 `success && errorCode == 0`；206 / 209 不自动当成功，非 0 保留设备记录。
+  2026-12-16 23:33:57 真机新 `rateOrder` 200、23:34:07 新 `upload` 200，账单 0.043 元 / upState=1，
+  界面显示已结算。账号与计费口径不变。
+
 **风控与请求预算**（2026-09-27 收尾）
 
 服务端是第三方的。账号被限流或被判异常，用户就没热水可用，所以请求侧按「够用就好」写：
 
 | 做法 | 原因 |
 |---|---|
-| 一条流程只下一次单、只上报一次 | 开阀 1 个 HTTP、结束 1 个 HTTP，与官方 App 同级 |
+| 一条流程只下一次单；上传失败仅在明确 226 时自动重连重读并重传一次 | 正常路径开阀 1 个 HTTP、结束 1 个 HTTP；重试不重新下单，不重复预扣 |
 | 设备信息查询串行化（`infoMutex`） | 扫描一次能扫出十几台，并发打过去既没必要也显眼 |
 | 设备信息与「已查过的地址」跨扫描保留 | 重扫只查新出现的设备：连扫三次从四十多个请求降到十几个 |
 | 账单只在趣智校园页里拉（`loadBillsOnce`） | 今日页卡片那份实例从不显示账单，原来每次冷启动白拉一次 |
@@ -447,7 +494,7 @@ HTTP 那一侧抓 HTTPS 要装证书，蓝牙这一侧不用。清除命令的�
 | 同一时刻只跑一条流程（`beginFlow`） | 两次开阀各下一单、各写一次设备，是最容易被判异常的行为 |
 | 空闲 60 秒主动断开蓝牙 | BLE 外设被连上后通常停止广播，一直占着会让这台水表在别人（和官方 App）的扫描里消失。放水中不断——设备侧可能把断连当成「用户走了」 |
 | 会话失效不误判 | `QzxySessionExpiredException` 显式排除含「签名」的文案，签名不通过不踢人重登 |
-| `version` 跟着官方版本走（6.5.28） | 服务端若按客户端版本卡人，这个值旧了会连不上，先动 `QzxyApiConfig` |
+| `version` / `phoneSystem` 对齐官方 Android 6.5.31 新链 | 服务端按平台、版本与签名卡人；旧接口 android 已回 `-1`，改前先看 `QzxyApiConfig` |
 
 **不做的事，以及为什么**：不伪造 `User-Agent`（官方 App 用 `okhttp/4.2.2`，改它等于装成官方客户端），
 TLS 指纹也无法对齐——那由 OkHttp 版本与 TLS 栈决定。这两项是第三方客户端的固有特征，

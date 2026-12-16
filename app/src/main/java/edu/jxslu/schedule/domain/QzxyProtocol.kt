@@ -126,8 +126,9 @@ object QzxyProtocol {
      * 长包        [19] 协议版本，[24..27] 4 字节随机数，[28] 状态，[29] 主类型，[30] 子类型
      * ```
      *
-     * 结构对不上（长度不足、标记不符）返回 null。长度分支按「够不够读到该字段」判定，
-     * 不照搬那几个精确 case：服务端多返回一个字节不该让整包作废。
+     * 结构对不上（长度不足、标记不符）返回 null。长度分支按「够不够读到该字段」判定：
+     * 短包至少要 23 字节（含两字节随机数）；长包必须至少 31 字节（含 [30] 子类型）。
+     * 30 字节是「短包装不下、长包少一字节」的歧义长度，拒绝而不是把协议版本当状态硬解。
      *
      * **长包那段偏移是读公开协议资料推出来的，把握最低**：同一份代码里短包拿 [19]
      * 当状态、长包拿 [19] 当协议版本，两个口径对不上。所以长包解析结果同时附 [DeviceState.rawHex]，
@@ -144,7 +145,7 @@ object QzxyProtocol {
         val deviceState = payload[19].toInt() and 0xFF
 
         return when {
-            payload.size >= 30 -> DeviceState(
+            payload.size >= 31 -> DeviceState(
                 projectId = projectId,
                 deviceId = deviceId,
                 accountId = accountId,
@@ -156,6 +157,8 @@ object QzxyProtocol {
                 protocolType = QzxyFrame.bytesToHex(byteArrayOf(payload[19])),
                 rawHex = QzxyFrame.bytesToHex(payload),
             )
+
+            payload.size == 30 -> null
 
             payload.size >= 25 -> DeviceState(
                 projectId = projectId,
@@ -169,7 +172,7 @@ object QzxyProtocol {
                 rawHex = QzxyFrame.bytesToHex(payload),
             )
 
-            else -> DeviceState(
+            payload.size >= 23 -> DeviceState(
                 projectId = projectId,
                 deviceId = deviceId,
                 accountId = accountId,
@@ -180,6 +183,8 @@ object QzxyProtocol {
                 subType = null,
                 rawHex = QzxyFrame.bytesToHex(payload),
             )
+
+            else -> null
         }
     }
 
@@ -235,11 +240,15 @@ object QzxyProtocol {
     fun errorCodeText(code: Int): String = when (code) {
         0x01 -> "包头错误"
         0x02 -> "包长度错误"
+        0x03 -> "未采集消费数据"
         0x04 -> "功能码错误（设备不认这条命令）"
         0x05 -> "数据格式错误（参数不对）"
         0x06 -> "校验和错误"
         0x07 -> "结束码错误"
         0x08 -> "来源错误"
+        0x09 -> "密钥错误（开阀数据失效或记录校验未通过）"
+        0x0A -> "记录分隔字段校验未通过"
+        0x0B -> "设备拒绝这份开阀数据"
         ERROR_UNKNOWN -> "未知错误"
         else -> "未登记错误码"
     }
@@ -257,9 +266,10 @@ object QzxyProtocol {
      * 两者对 `timeId` / `projectId` / `deviceId` / `accountId` / `accountType` /
      * `consumeMoney` 的偏移完全一致。`[0]` 是成功标记，不属于记录本身。
      *
-     * [tac] 只在 63 字节的长记录里出现（`[58..62]`）。协议注明
-     * 「通过当前数据即时计算得到的，每次需验证通过后才能清除数据」——本校设备回的是
-     * 42 字节短记录，所以拿不到它，清除要另找凭据。
+     * [tac] 在真实设备的 62 字节长记录里是 `[57..61]`（实测宽度闭合）；旧版 SDK 口径的
+     * 63 字节及以上长记录仍是 `[58..62]`，按长度区分兼容。协议注明「通过当前数据即时计算
+     * 得到的，每次需验证通过后才能清除数据」——本校设备回的是 42 字节短记录，所以拿不到它，
+     * 清除要另找凭据。
      */
     data class ConsumptionRecord(
         /** 时间序号 `yyMMddHHmmss`，一条记录的唯一标识。 */
@@ -283,8 +293,13 @@ object QzxyProtocol {
     /** 短记录长度：官方 `length >= 42` 就走短记录分支。 */
     private const val CONSUME_MIN_SIZE: Int = 42
 
-    /** 带 [ConsumptionRecord.tac] 的长记录长度，官方按 `== 63` 判定。 */
-    private const val CONSUME_TAC_SIZE: Int = 63
+    /**
+     * 带 [ConsumptionRecord.tac] 的真实长记录长度。
+     *
+     * 旧版按官方 SDK 反汇编的 `>= 63` 读 `[58..62]`；设备实测尾部宽度不同，
+     * 62 字节帧的 tac 精确落在最后五字节 `[57..61]`（另一份协议分析两笔样本交叉验证）。
+     */
+    private const val CONSUME_TAC_SIZE: Int = 62
 
     fun parseConsumption(payload: ByteArray): ConsumptionRecord? {
         if (payload.size < CONSUME_MIN_SIZE) return null
@@ -300,10 +315,8 @@ object QzxyProtocol {
             consumeMoney = readInt(payload, 28),
             rate = readInt(payload, 32),
             macAddress = QzxyFrame.bytesToHex(payload.copyOfRange(36, 42)),
-            tac = if (payload.size >= CONSUME_TAC_SIZE) {
-                QzxyFrame.bytesToHex(payload.copyOfRange(58, 63))
-            } else {
-                null
+            tac = tacRange(payload.size)?.let { range ->
+                QzxyFrame.bytesToHex(payload.copyOfRange(range.first, range.last + 1))
             },
             rawHex = QzxyFrame.bytesToHex(payload),
         )
@@ -323,18 +336,22 @@ object QzxyProtocol {
         val label: String,
         val functionCode: Int,
         val payload: ByteArray,
+        /** 非空 = 这是可直接写入 BLE 的完整线上帧（6.5.31 新链 clData），不再套帧头。 */
+        val wire: ByteArray? = null,
     ) {
         val payloadHex: String get() = QzxyFrame.bytesToHex(payload)
     }
 
     /** 清除候选的稳定标识。 */
     object ClearKey {
+        const val CL_DATA_WIRE = "clData.wire"
         const val CL_DATA_RAW = "clData.raw"
         const val CL_DATA_HEX = "clData.hex"
         const val CL_DATA_PART = "clData.part"
         const val CL_DATA_JOINED = "clData.joined"
         const val RECORD_FULL = "record.full"
         const val RECORD_NO_MARK = "record.noMarker"
+        const val RECORD_CLEAR_32 = "record.clear32"
         const val RECORD_DIGEST = "record.digest"
         const val RECORD_DIGEST_TYPE = "record.digestType"
         const val RECORD_TIME_ID = "record.timeId"
@@ -367,6 +384,33 @@ object QzxyProtocol {
     }
 
     /**
+     * 62 字节长记录的 32 字节清除载荷，布局与服务端 `clData` 明文第二段一致：
+     * `timeId(6) + projectId(4) + deviceId(4) + accountId(4) + useCount(4) +
+     * consumeMoney(4) + 0x00 + tac(5)`。
+     *
+     * 设备按 tac 校验这份载荷；42 字节短记录没有 tac，返回 null，继续走实测可用的
+     * 22 字节记录摘要。只有带 tac 的完整记录才生成，不从缺字段的数据拼凑。
+     */
+    fun recordClearPayload(record: ByteArray): ByteArray? {
+        val range = tacRange(record.size) ?: return null
+        return record.copyOfRange(1, 19) +
+            record.copyOfRange(20, 24) +
+            record.copyOfRange(28, 32) +
+            byteArrayOf(0) +
+            record.copyOfRange(range.first, range.last + 1)
+    }
+
+    /**
+     * 长记录里 tac 的位置：设备实测 62 字节帧是最后五字节 `[57..61]`；
+     * 旧版 SDK 的 63 字节及以上布局保留 `[58..62]`。没有 tac 的短记录返回 null。
+     */
+    private fun tacRange(payloadSize: Int): IntRange? = when {
+        payloadSize >= 63 -> 58..62
+        payloadSize == CONSUME_TAC_SIZE -> 57..61
+        else -> null
+    }
+
+    /**
      * 清除命令（0x86）的参数候选，**实测确认过的那条排第一**。
      *
      * 功能码与参数布局现在都有实证：0x86 经两路独立协议分析双向确认；参数就是 [recordDigest] 那
@@ -381,10 +425,33 @@ object QzxyProtocol {
         record: ByteArray,
         clDataPlain: ByteArray? = null,
         preferredKey: String? = null,
+        clDataWire: ByteArray? = null,
     ): List<ClearCandidate> {
         val out = mutableListOf<ClearCandidate>()
 
-        // 记录摘要排最前：实测确认过布局，而且从记录切片就够，不依赖上传成功。
+        // 6.5.31 新链：服务端直接把完整的 0x86 线上帧签给客户端，原样写入即可。
+        if (clDataWire != null && clDataWire.isNotEmpty()) {
+            out += ClearCandidate(
+                ClearKey.CL_DATA_WIRE,
+                "服务端签发的清除帧",
+                CLEAR_CONSUME,
+                clDataWire,
+                wire = clDataWire,
+            )
+        }
+
+        // 62 字节长记录优先用带 tac 的 32 字节载荷（与设备实测/服务端 clData 明文同构）；
+        // 42 字节短记录没有 tac，仍走下面实测确认过的 22 字节摘要。
+        recordClearPayload(record)?.let {
+            out += ClearCandidate(
+                ClearKey.RECORD_CLEAR_32,
+                "设备消费凭证（32 字节）",
+                CLEAR_CONSUME,
+                it,
+            )
+        }
+
+        // 记录摘要：实测确认过布局，而且从记录切片就够，不依赖上传成功。
         // 记录早就结算过、上传被服务端拒的场景（就是卡住用户的那种）靠它解套。
         if (record.size >= CONSUME_MIN_SIZE) {
             recordDigest(record)?.let {
@@ -453,6 +520,8 @@ object QzxyProtocol {
         out += ClearCandidate(ClearKey.EMPTY, "空参数", CLEAR_CONSUME, ByteArray(1))
 
         val distinct = out.distinctBy { it.functionCode.toString() + QzxyFrame.bytesToHex(it.payload) }
+        // 新版服务端签发的完整清除帧是官方主路径：始终排第一，不被旧版试出来的偏好挤下去。
+        if (clDataWire != null && clDataWire.isNotEmpty()) return distinct
         val preferred = preferredKey?.let { key -> distinct.firstOrNull { it.key == key } }
         return if (preferred == null) distinct else listOf(preferred) + distinct.filter { it !== preferred }
     }
