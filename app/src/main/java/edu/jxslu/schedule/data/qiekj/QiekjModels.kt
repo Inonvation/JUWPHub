@@ -218,6 +218,21 @@ fun noDataPollAction(everWorked: Boolean, emptyStreak: Int): NoDataPollAction = 
 @Serializable
 data class AfterPayCreatingData(
     @kotlinx.serialization.Serializable(LenientStringSerializer::class) val orderId: String? = null,
+    /**
+     * 服务端正式订单号（形如 062026...）。`goods/water/sync` 的 `identify` 只是建单凭据，
+     * 不是最终订单号——`order/sync` 要用这里返回的单号（2026-12 参考实现口径）。
+     */
+    @kotlinx.serialization.Serializable(LenientStringSerializer::class) val orderNo: String? = null,
+    /** 后付订单状态：2=使用中/已完成，3=已完成；其他值需要再调 `order/sync` 推进。 */
+    @kotlinx.serialization.Serializable(LenientStringSerializer::class) val orderStatus: String? = null,
+    /** 后付渠道（15=支付宝免密）；缺失时调用方按 15 兜底。 */
+    @kotlinx.serialization.Serializable(LenientStringSerializer::class) val payType: String? = null,
+)
+
+/** `order/sync` 的 data：`code == "0"` 表示后付已确认完成。 */
+@Serializable
+data class OrderSyncData(
+    @kotlinx.serialization.Serializable(LenientStringSerializer::class) val code: String? = null,
 )
 
 @Serializable
@@ -229,6 +244,8 @@ data class OrderDetailData(
     @kotlinx.serialization.Serializable(LenientStringSerializer::class) val payTypeName: String? = null,
     /** 小票（tokenCoin 余额）抵扣金额（DESIGN §4.10，2026-09-21 修订）；与 promotionList type=4 同源。 */
     @kotlinx.serialization.Serializable(LenientStringSerializer::class) val tokenCoinDiscount: String? = null,
+    /** 订单状态（2=使用中/已完成，3=已完成；官方 H5 状态表）。 */
+    @kotlinx.serialization.Serializable(LenientStringSerializer::class) val orderStatus: String? = null,
 )
 
 @Serializable
@@ -272,6 +289,30 @@ data class ServerOrderItem(
     @kotlinx.serialization.Serializable(LenientStringSerializer::class) val createTime: String? = null,
     val orderStatus: Int? = null,
 )
+
+/**
+ * 从 `order/list` 里按候选单号找本单（2026-12 设备侧结算后 `afterPay/creating` 偶发缺 orderId 的恢复路径）。
+ *
+ * 候选按优先级传入（`creating` 返回的正式单号 → `sync.identify` → `unlock.orderNo`），
+ * 空串与空 id 的条目不参与匹配——宁缺勿错，不能把别的订单账单套到本次开水上。
+ */
+fun findOrderByOrderNos(items: List<ServerOrderItem>, orderNos: List<String>): ServerOrderItem? {
+    for (raw in orderNos) {
+        val orderNo = raw.trim()
+        if (orderNo.isEmpty()) continue
+        val hit = items.firstOrNull { it.orderNo?.trim() == orderNo && !it.id.isNullOrBlank() }
+        if (hit != null) return hit
+    }
+    return null
+}
+
+/** 后付订单是否已结清（官方状态表：2=使用中/已完成，3=已完成）。 */
+fun isOrderPaid(orderStatus: String?): Boolean = orderStatus?.trim() in ORDER_PAID_STATUSES
+
+/** `order/sync` 的 data.code 为字符串 "0"（或裸数字 0）才算支付确认成功。 */
+fun isOrderSyncSucceeded(code: String?): Boolean = code?.trim() == "0"
+
+private val ORDER_PAID_STATUSES = setOf("2", "3")
 
 // ── 订单快照（本地存储模型，含领域优惠明细） ──
 

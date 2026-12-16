@@ -90,7 +90,7 @@ JSON（2026-10-07 抓的 2026-2027-1 页面，老师姓名已替换为「某老�
 `SubpageStackTest`（二级页离开位置：链增删/重建不重复/活窗口门控）、
 `JsStringDecodeTest`（evaluateJavascript 返回值解码）、`JwImportDiagnosisTest`（导入失败诊断契约）、
 `JwUrlsTest`（教务 URL 判定：成绩页不并进课表页 / 各类页面归类）、
-`QiekjModelsTest`（胖乖响应包脏数据容错）、`YktPayCodeTest`（付款码矩阵参数）、
+`QiekjModelsTest`（胖乖响应包脏数据容错；设备侧结算后按候选单号找回订单 / `order/sync` 成功判据 / `afterPay/creating` 正式单号与状态字段 / 缺 orderId 诊断）、`YktPayCodeTest`（付款码矩阵参数）、
 `YktRechargeSignTest`（校园卡 / 电费共用的 `CampusPaySign`：独立复算 / 空值剔除 / 排序 / 时间戳与 nonce）、`YktTurnoverSyncerTest`（流水增量同步纯逻辑）
 、`ScheduleBackgroundTest`（背景图：默认值/模糊档位到解码尺寸/文件名白名单）
 、`XgUrlsTest`（学工：域判定不退化成子串匹配/状态条三档/统一认证入口钉子）

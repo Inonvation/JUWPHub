@@ -192,7 +192,7 @@ goods/latestUsed(categoryCode=5) 取设备
 → goods/water/unlock(skuId, promotions)  出水
 → 轮询 goods/water/sync（1s × ≤300，workStatus==2 为出水中）
    └─ 用户点「结束用水」→ 机型支持才发 goods/endWater(goodsId)（best-effort；不支持/被拒走设备端提示）→ 继续轮询等 status==5 → 结算
-→ order/afterPay/creating(orderNo) → order/detail(orderId) 取账单
+→ order/afterPay/creating(orderNo) → order/sync(orderNo, payType) → order/detail(orderId) 取账单
 
 旁路（2026-10-14 从胖乖 1.123.0 反编译补出）：
   order/list(page, pageSize) → ItemsList<OrderItemBean>      服务端账单历史（点单笔走 order/detail）
@@ -215,9 +215,23 @@ debug 包把只读与开水链路的响应原文落到 `filesDir/qiekj_debug/`�
 **会话关闭是第四种状态（2026-10-09 实测）**：设备侧点「结算」后平台关闭会话，`sync` 回
 `{"code":0,"msg":"成功","data":null}`——HTTP 200、业务成功、无数据；可能先出这一条、隔一拍
 再出 `status=5` 的收尾样本，也可能交替出现。**无 data 不是错误**：轮询要按「会话已结束」
-收尾，用最后已知单号继续 `order/afterPay/creating → order/detail` 读账单；把空 data 当
-致命错误，就是「未知错误（code: -1）+ 账单读不到」的来源。结算两步的响应也已进 debug
+收尾，用最后已知单号继续 `order/afterPay/creating → order/sync → order/detail` 读账单；把空 data 当
+致命错误，就是「未知错误（code: -1）+ 账单读不到」的来源。结算三步的响应也已进 debug
 落盘白名单。
+
+**设备侧结算后建单缺 `orderId`（2026-12 用户报障 + 参考实现核对）**：
+`order/afterPay/creating` 返回的是官方 AfterPay 实体 `{orderId, orderNo, orderStatus, payType}`；
+`goods/water/sync` 的 `identify` 只是建单凭据，不是最终订单号。设备侧已结算时平台可能已经建单，
+`creating` 会回非空 `data` 却不带 `orderId`（旧代码 `requireData().orderId ?: error("未获取到 orderId")`
+直接失败，且该步未包诊断，界面显示「失败步骤：未知」）。现行处理：
+- `orderNo` 以 `creating.orderNo` 为准，缺失才退回 `sync.identify` / `unlock.orderNo`；
+- 没有 `orderId` 就按候选单号（`creating.orderNo` → `identify` → `unlock.orderNo`）翻
+  `order/list`（3 轮 × 每轮最多 3 页、只读）找回服务端订单 `id`，再照常读 `order/detail`；
+  找回失败时隔 1 秒用同一 `orderNo` 重试一次 creating（共 2 轮），仍失败才报错
+  （步骤「正在创建后付订单」，诊断「订单信息暂未返回」）；
+- `creating.orderStatus` 不是 2 时补调 `order/sync { orderNo, payType }`（最多 4 次、
+  `data.code=="0"` 算确认；`payType` 取创建响应、缺省 15）——漏调会让订单停在待支付并挡住下次开水；
+- 建单 / 读明细 / 找回步骤都包 `diagnosed`，错误不再落到「失败步骤：未知」。
 
 **设备在线检测已删（2026-10-16）**：`trade/check_device_status` 的 `health` 实测恒为 true
 （2026-10-15/16 共 11 份样本，含「人不在寝室」时段），官方只当故障闸用、判不了在线；

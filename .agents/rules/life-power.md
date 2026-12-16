@@ -197,6 +197,21 @@
   一直回 2，仓库走不到建单那步，说结算是假话）。
   `QiekjModelsTest` 的「会话结束判定只认 status5」「手动结束_read到账单才结算」「远程结束_
   不支持机型不发注定被拒的请求」钉住口径。
+- **设备侧结算后 `afterPay/creating` 缺 `orderId`：按单号从 `order/list` 找回，别丢单**（2026-12 用户报障 + 参考实现核对）：
+  截图现象是「未获取到 orderId / 失败步骤：未知」，但水已经出了——设备侧点「结算」后平台可能
+  已经建单，`order/afterPay/creating` 回非空 `data` 却不带 `orderId`；旧代码
+  `requireData().orderId ?: error("未获取到 orderId")` 直接抛错，且建单/读明细没包 `diagnosed`，
+  步骤回退成「未知」。现在 `orderNo` 以 `creating.orderNo` 为准（缺失才退回 `sync.identify` /
+  `unlock.orderNo`）；没有 `orderId` 就按候选单号（正式单号 → identify → unlock.orderNo）翻
+  `order/list`（3 轮 × 每轮最多 3 页、只读）找回服务端订单 `id`，再读 `order/detail`；找回失败
+  时隔 1 秒用同一 `orderNo` 重试一次 creating（共 2 轮），仍失败才报
+  「订单信息暂未返回 / 正在创建后付订单」并引导去「历史订单 → 服务端账单」核对。
+  **`order/sync` 不能漏**：`creating.orderStatus` 不是 2 时用 `creating.orderNo` + `payType`
+  （缺省 15）调 `order/sync`，最多 4 次、`data.code=="0"` 算确认；漏调订单会一直挂「待支付」
+  并挡住下一次开水。`identify` 只是建单凭据，不是最终订单号，别拿它调 `order/sync` 或展示。
+  debug 落盘白名单已加 `order/sync`；纯逻辑由 `QiekjModelsTest` 的
+  「设备侧结算_按候选单号找回服务端订单」「orderSync_code字符串0与裸数字0都算成功」
+  「未获取到orderId_诊断给出订单信息暂未返回与找回路径」钉住。
 - **服务端账单历史**（2026-10-14，`order/list`，**待真机验证**）：开水页「历史订单」弹层分两段
   （沿用消费流水页的两段约定）——**本地快照**（最多 20 笔、含支付构成）+ **服务端账单**
   （`QiekjRepository.serverOrders()`，账号全部订单，进弹层按需拉一次；点单笔走

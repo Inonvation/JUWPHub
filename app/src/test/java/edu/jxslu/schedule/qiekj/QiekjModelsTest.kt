@@ -1,6 +1,7 @@
 package edu.jxslu.schedule.qiekj
 
 import edu.jxslu.schedule.data.qiekj.ApiEnvelope
+import edu.jxslu.schedule.data.qiekj.AfterPayCreatingData
 import edu.jxslu.schedule.data.qiekj.BalanceData
 import edu.jxslu.schedule.data.qiekj.GoodsDetailsData
 import edu.jxslu.schedule.data.qiekj.ItemsList
@@ -8,8 +9,10 @@ import edu.jxslu.schedule.data.qiekj.LoginData
 import edu.jxslu.schedule.data.qiekj.NoDataPollAction
 import edu.jxslu.schedule.data.qiekj.OrderDetailData
 import edu.jxslu.schedule.data.qiekj.OrderHistoryItem
+import edu.jxslu.schedule.data.qiekj.OrderSyncData
 import edu.jxslu.schedule.data.qiekj.QIEKJ_EMPTY_DATA_ABORT_STREAK
 import edu.jxslu.schedule.data.qiekj.QIEKJ_EMPTY_DATA_SETTLE_STREAK
+import edu.jxslu.schedule.data.qiekj.QiekjErrorDiagnosis
 import edu.jxslu.schedule.data.qiekj.QiekjJson
 import edu.jxslu.schedule.data.qiekj.SignInActivityData
 import edu.jxslu.schedule.data.qiekj.ServerOrderItem
@@ -18,6 +21,9 @@ import edu.jxslu.schedule.data.qiekj.TodaySignInData
 import edu.jxslu.schedule.data.qiekj.TokenExpiredException
 import edu.jxslu.schedule.data.qiekj.decodeObjectOrNull
 import edu.jxslu.schedule.data.qiekj.decodePrimitiveTextOrNull
+import edu.jxslu.schedule.data.qiekj.findOrderByOrderNos
+import edu.jxslu.schedule.data.qiekj.isOrderPaid
+import edu.jxslu.schedule.data.qiekj.isOrderSyncSucceeded
 import edu.jxslu.schedule.data.qiekj.isSessionFinished
 import edu.jxslu.schedule.data.qiekj.noDataPollAction
 import edu.jxslu.schedule.data.qiekj.shouldReportFlowFailure
@@ -294,6 +300,73 @@ class QiekjModelsTest {
         assertNull(loose.createTime)
     }
 
+    // ── 设备侧结算后建单/找回订单（2026-12） ──
+
+    @Test
+    fun afterPayCreating_正式订单号状态与渠道可解码() {
+        val data = QiekjJson.json.decodeFromString<ApiEnvelope<AfterPayCreatingData>>(
+            """{"code":0,"msg":"成功","data":{"orderId":9001,"orderNo":"0620261200000000000001","orderStatus":1,"payType":15}}""",
+        ).requireData()
+        assertEquals("9001", data.orderId)
+        assertEquals("0620261200000000000001", data.orderNo)
+        assertEquals("1", data.orderStatus)
+        assertEquals("15", data.payType)
+
+        val empty = QiekjJson.json.decodeFromString<ApiEnvelope<AfterPayCreatingData>>(
+            """{"code":0,"msg":"成功","data":{}}""",
+        ).requireData()
+        assertNull(empty.orderId)
+        assertNull(empty.orderNo)
+    }
+
+    @Test
+    fun orderSync_code字符串0与裸数字0都算成功() {
+        fun codeOf(raw: String): String? =
+            QiekjJson.json.decodeFromString<ApiEnvelope<OrderSyncData>>(raw).data?.code
+        assertTrue(isOrderSyncSucceeded(codeOf("""{"code":0,"data":{"code":"0"}}""")))
+        assertTrue(isOrderSyncSucceeded(codeOf("""{"code":0,"data":{"code":0}}""")))
+        assertFalse(isOrderSyncSucceeded(codeOf("""{"code":0,"data":{"code":"1"}}""")))
+        assertFalse(isOrderSyncSucceeded(codeOf("""{"code":0,"data":{}}""")))
+        assertFalse(isOrderSyncSucceeded(null))
+    }
+
+    @Test
+    fun 设备侧结算_按候选单号找回服务端订单() {
+        val items = listOf(
+            ServerOrderItem(id = "9002", orderNo = "NO-OTHER"),
+            ServerOrderItem(id = "9001", orderNo = "NO-IDENTIFY"),
+            ServerOrderItem(id = "9000", orderNo = "NO-REAL"),
+        )
+        // 候选按优先级：creating 返回的正式单号优先于 sync.identify
+        assertEquals("9000", findOrderByOrderNos(items, listOf("NO-REAL", "NO-IDENTIFY"))?.id)
+        // 反过来先传 identify 时命中 identify 那笔（候选顺序即优先级）
+        assertEquals("9001", findOrderByOrderNos(items, listOf("NO-IDENTIFY", "NO-REAL"))?.id)
+        // 正式单号不在列表里时退回 identify 命中的那笔
+        assertEquals("9001", findOrderByOrderNos(items, listOf("NO-MISSING", "NO-IDENTIFY"))?.id)
+        // 空候选、空白单号、缺 id 的条目都不能误配
+        assertNull(findOrderByOrderNos(items, listOf("", "  ")))
+        assertNull(findOrderByOrderNos(listOf(ServerOrderItem(id = "", orderNo = "NO-REAL")), listOf("NO-REAL")))
+    }
+
+    @Test
+    fun 订单已支付判据_只认2和3() {
+        assertTrue(isOrderPaid("2"))
+        assertTrue(isOrderPaid("3"))
+        assertFalse(isOrderPaid("0"))
+        assertFalse(isOrderPaid("1"))
+        assertFalse(isOrderPaid("4"))
+        assertFalse(isOrderPaid("5"))
+        assertFalse(isOrderPaid(null))
+    }
+
+    @Test
+    fun 未获取到orderId_诊断给出订单信息暂未返回与找回路径() {
+        val diagnosis = QiekjErrorDiagnosis.diagnose(null, "未获取到 orderId", "正在创建后付订单")
+        assertEquals("订单信息暂未返回", diagnosis.primaryReason)
+        assertEquals("正在创建后付订单", diagnosis.step)
+        assertTrue(diagnosis.suggestions.any { it.contains("服务端账单") })
+    }
+
     // ── 「结束用水」的收尾判定（2026-10-05） ──
 
     @Test
@@ -431,6 +504,7 @@ class QiekjModelsTest {
         assertEquals("0.09", detail.tradeOrderItem.first().originPrice)
         assertEquals("0.00", detail.tradeOrderItem.first().realPrice)
         assertEquals(4, detail.promotionList.first().promotionType)
+        assertEquals("2", detail.orderStatus)
     }
 
     // ── 账单口径（DESIGN §4.10，2026-09-21 修订：小票是余额支付，不是平台优惠） ──

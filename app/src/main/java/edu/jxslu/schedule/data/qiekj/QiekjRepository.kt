@@ -25,10 +25,12 @@ class NotLoggedInException(message: String = "请先登录") : Exception(message
 /**
  * 胖乖生活仓库：登录态、余额、历史设备、开水全流程与每日签到（DESIGN §4.10）。
  *
- * 开水调用链的顺序以参考实现 light-life unlockDevice 为准，**不可调整**：
+ * 开水调用链的顺序以参考实现 light-life unlockDevice 为准（2026-12 按官方行为补 order/sync），**不可调整**：
  * latestUsed → skus → sync(预检，可失败) → details(imei / 机型能力) → 积分风控 → 开后付 →
- * 位置风控 → unlock → 轮询 sync(等 workStatus 离开 2) → afterPay/creating → order/detail →
- * 写本地订单快照。前置步骤里风控/后付/位置任一失败都阻断；预检失败仅记录不阻断。
+ * 位置风控 → unlock → 轮询 sync(等 workStatus 离开 2) → afterPay/creating → order/sync →
+ * order/detail → 写本地订单快照。前置步骤里风控/后付/位置任一失败都阻断；预检失败仅记录不阻断。
+ * 设备侧结算后 afterPay/creating 偶发缺 orderId：按候选单号从 order/list 找回订单 id，
+ * 不把已出水的这一笔当失败丢掉（2026-12）。
  * 轮询遇到 sync 无 data（设备侧结算关闭会话，2026-10-09 实测）按「会话已结束」收尾，
  * 不当致命错误，见 [noDataPollAction]。
  *
@@ -410,14 +412,66 @@ class QiekjRepository(
             throw diagnosedOf(Exception("设备未启动或未响应，可能已离线"), "设备状态轮询")
         }
 
-        onStep("正在创建后付订单")
-        val finalOrderNo = lastStatus?.identify ?: orderNo
-        val orderId = api.createAfterPay(orderNo = finalOrderNo, token = token)
-            .requireData().orderId ?: error("未获取到 orderId")
+        val createStep = "正在创建后付订单"
+        onStep(createStep)
+        val identifyOrderNo = lastStatus?.identify?.takeIf { it.isNotBlank() }
+        val unlockOrderNo = orderNo.takeIf { it.isNotBlank() }
+        val initialOrderNo = identifyOrderNo ?: unlockOrderNo
+            ?: throw diagnosedOf(Exception("未获取到订单号"), createStep)
+        var created = requestAfterPay(token = token, orderNo = initialOrderNo, step = createStep)
+        var orderId = created.orderId
+        var realOrderNo = created.orderNo ?: initialOrderNo
+        var orderStatus = created.orderStatus
+        var payType = created.payType ?: DEFAULT_AFTER_PAY_TYPE
+
+        if (orderId == null) {
+            // 设备侧已结算时平台可能已经建单，creating 会回 data 但不带 orderId（2026-12 用户报障）。
+            // 水已经出了，不能把这一笔当失败丢掉：按候选单号到服务端账单里找回订单 id。
+            for (round in 0 until ORDER_CREATE_ATTEMPTS) {
+                onStep("正在查询服务端账单")
+                val candidates = listOfNotNull(created.orderNo, identifyOrderNo, unlockOrderNo).distinct()
+                val recovered = diagnosed(step = "正在查询服务端账单") {
+                    recoverOrderFromServer(token, candidates)
+                }
+                val recoveredId = recovered?.id?.trim().orEmpty()
+                if (recoveredId.isNotEmpty()) {
+                    orderId = recoveredId
+                    realOrderNo = recovered?.orderNo?.takeIf { it.isNotBlank() } ?: realOrderNo
+                    orderStatus = null
+                    break
+                }
+                if (round == ORDER_CREATE_ATTEMPTS - 1) break
+                // 平台异步建单：隔一拍用同一 orderNo 再试一次 creating（同一会话幂等）
+                delay(ORDER_CREATE_RETRY_MS)
+                onStep(createStep)
+                created = requestAfterPay(token = token, orderNo = initialOrderNo, step = createStep)
+                if (created.orderId != null) {
+                    orderId = created.orderId
+                    realOrderNo = created.orderNo ?: realOrderNo
+                    orderStatus = created.orderStatus
+                    payType = created.payType ?: payType
+                    break
+                }
+            }
+            if (orderId == null) {
+                val suffix = created.error?.takeIf { it.isNotBlank() }?.let { "：$it" }.orEmpty()
+                throw diagnosedOf(Exception("未获取到 orderId$suffix"), createStep)
+            }
+        }
+
+        if (!isOrderPaid(orderStatus)) {
+            onStep("正在完成支付")
+            syncOrderPayment(token = token, orderNo = realOrderNo, payType = payType)
+        }
 
         onStep("正在查询订单详情")
-        val detail = api.orderDetail(orderId = orderId, token = token).requireData()
-        val result = toUnlockResult(detail = detail, orderNo = finalOrderNo, orderId = orderId)
+        val finalOrderId = orderId!!
+        val detail = diagnosed(step = "正在查询订单详情") {
+            val resp = api.orderDetail(orderId = finalOrderId, token = token)
+            resp.throwIfFailed()
+            resp.requireData()
+        }
+        val result = toUnlockResult(detail = detail, orderNo = realOrderNo, orderId = finalOrderId)
         orderHistoryStore.add(
             OrderHistoryItem(
                 orderNo = result.orderNo,
@@ -434,6 +488,86 @@ class QiekjRepository(
             ),
         )
         result
+    }
+
+    /** `order/afterPay/creating` 一次调用及其业务错误；成功但缺 orderId 时由调用方走找回/重试。 */
+    private data class AfterPayAttempt(
+        val orderId: String?,
+        val orderNo: String?,
+        val orderStatus: String?,
+        val payType: String?,
+        val error: String?,
+    )
+
+    private suspend fun requestAfterPay(token: String, orderNo: String, step: String): AfterPayAttempt {
+        val envelope = diagnosed(step = step) {
+            api.createAfterPay(orderNo = orderNo, token = token)
+        }
+        var error: String? = null
+        val ok = try {
+            envelope.throwIfFailed()
+            true
+        } catch (e: TokenExpiredException) {
+            throw e
+        } catch (e: Throwable) {
+            error = e.message
+            false
+        }
+        val data = envelope.data
+        return AfterPayAttempt(
+            orderId = if (ok) data?.orderId?.takeIf { it.isNotBlank() } else null,
+            orderNo = data?.orderNo?.takeIf { it.isNotBlank() },
+            orderStatus = if (ok) data?.orderStatus else null,
+            payType = data?.payType?.takeIf { it.isNotBlank() },
+            error = error,
+        )
+    }
+
+    /**
+     * 后付确认（`order/sync`）：官方在 `afterPay/creating` 返回的 orderStatus 不是 2 时调用，
+     * 由它把订单从「待支付」推到已完成；漏调会让订单一直挂在待支付并挡住下一次开水。
+     * 失败不抛给主流程——账单以 `order/detail` 为准（短时用水时 sync 可能还没落定）。
+     */
+    private suspend fun syncOrderPayment(token: String, orderNo: String, payType: String) {
+        for (attempt in 0 until ORDER_SYNC_ATTEMPTS) {
+            val synced = try {
+                val resp = api.orderSync(orderNo = orderNo, payType = payType, token = token)
+                resp.throwIfFailed()
+                isOrderSyncSucceeded(resp.data?.code)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: TokenExpiredException) {
+                throw e
+            } catch (_: Throwable) {
+                false
+            }
+            if (synced) return
+            if (attempt < ORDER_SYNC_ATTEMPTS - 1) delay(ORDER_SYNC_RETRY_MS)
+        }
+    }
+
+    /**
+     * 设备侧结算后 `order/afterPay/creating` 可能回 data 却缺 orderId：按候选单号翻
+     * `order/list`（新的在前）找回服务端订单 id。只读、最多 [ORDER_LOOKUP_ATTEMPTS] 轮，
+     * 给平台异步建单留几秒；找不到返回 null，由调用方按原失败路径报错。
+     */
+    private suspend fun recoverOrderFromServer(token: String, orderNos: List<String>): ServerOrderItem? {
+        if (orderNos.isEmpty()) return null
+        repeat(ORDER_LOOKUP_ATTEMPTS) { attempt ->
+            for (page in 1..ORDER_LOOKUP_MAX_PAGES) {
+                val resp = api.orderList(
+                    page = page.toString(),
+                    pageSize = ORDER_LOOKUP_PAGE_SIZE.toString(),
+                    token = token,
+                )
+                resp.throwIfFailed()
+                val items = resp.data?.items ?: emptyList()
+                findOrderByOrderNos(items, orderNos)?.let { return it }
+                if (items.size < ORDER_LOOKUP_PAGE_SIZE) break
+            }
+            if (attempt < ORDER_LOOKUP_ATTEMPTS - 1) delay(ORDER_LOOKUP_RETRY_MS)
+        }
+        return null
     }
 
     /**
@@ -519,6 +653,23 @@ class QiekjRepository(
          * 机型不支持 / 平台拒绝的路不走这条超时（继续正常轮询等设备回报）。
          */
         const val REMOTE_END_WAIT_MS = 20_000L
+
+        /** 开水链路只登记了支付宝免密（`method=15`）；`afterPay/creating` 未回 payType 时兜底。 */
+        const val DEFAULT_AFTER_PAY_TYPE = "15"
+
+        /** `order/sync` 推进后付状态的次数与间隔（对齐官方 PayStateAct 的短轮询）。 */
+        const val ORDER_SYNC_ATTEMPTS = 4
+        const val ORDER_SYNC_RETRY_MS = 900L
+
+        /** 设备侧结算后建单缺 orderId：找回失败时用同一单号重试 creating 的总轮数（含首轮）与间隔。 */
+        const val ORDER_CREATE_ATTEMPTS = 2
+        const val ORDER_CREATE_RETRY_MS = 1_000L
+
+        /** 设备侧结算后按单号找订单：最多 3 轮 × 每轮最多 3 页（20 条/页），轮间等 1 秒。 */
+        const val ORDER_LOOKUP_ATTEMPTS = 3
+        const val ORDER_LOOKUP_MAX_PAGES = 3
+        const val ORDER_LOOKUP_PAGE_SIZE = 20
+        const val ORDER_LOOKUP_RETRY_MS = 1_000L
 
         /**
          * promotions 两套常量取自 light-life unlockDevice，字段原样保留：

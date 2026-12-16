@@ -58,6 +58,7 @@ private val QIEKJ_DUMP_PATHS = setOf(
     // 结算链路（2026-10-09 加）：设备侧「结算」关会话后 sync 回 data=null，收尾改走
     // 「建单读账单」——要确认这两步在会话关闭后的原始返回，只能把它们也落盘
     "order/afterPay/creating",
+    "order/sync",
     "order/detail",
     // 2026-10-14 反编译补出：远程结束用水的返回形态只有真机落盘才能确认
     // （2026-10-16 已取到样本：4072「结束失败，请在设备端操作结束」）。

@@ -797,6 +797,17 @@ Graph.kt                     增 qiekjRepository(context) 单例
    用最后已知单号走建单读账单），从未见到的等约 20 秒再报设备未响应；判定在 `noDataPollAction`
    （纯函数，`QiekjModelsTest` 钉住）。旧行为（`requireData` 把空 data 当致命错误）会产生
    「未知错误（code: -1）」且账单读不到，别再退回。
+   **设备侧结算后 `orderId` 缺失（2026-12 用户报障）**：`order/afterPay/creating` 可能返回非空
+   `data` 但不带 `orderId`（旧代码直接 `error("未获取到 orderId")`，且该步未包诊断，界面显示
+   「失败步骤：未知」）。现在 `orderNo` 以 `creating` 返回的正式单号为准（缺失才退回
+   `sync.identify` / `unlock.orderNo`）；若没有 `orderId`，按候选单号（正式单号 → identify →
+   unlock.orderNo）翻 `order/list` 找回服务端订单 `id` 再读 `order/detail`（3 轮 × 每轮最多
+   3 页、只读，给平台异步建单留时间）；找回失败时隔 1 秒用同一 `orderNo` 重试一次 creating
+   （共 2 轮），仍失败才按原错误上报（步骤「正在创建后付订单」，
+   诊断「订单信息暂未返回」）。`creating` 的 `orderStatus` 不是 2 时还要调
+   `order/sync { orderNo, payType }`（最多 4 次、`data.code=="0"` 算确认），漏调订单会停在
+   待支付并挡住下次开水；`payType` 取创建响应、缺省 15。建单 / 读明细 / 找回步骤都包进
+   `diagnosed`，不再落到「失败步骤：未知」。
 6. **网络层**：复用工程 Retrofit 2.11 + OkHttp 4.12；`HttpLoggingInterceptor` BASIC 级（不打 header，
    token/sign 不进日志）；共享单例 client（20s 超时）。
 7. **2026-10-14 补三个端点**（从胖乖 1.123.0 反编译挖出，主接口仍是 SHA-256 单签，与现有
@@ -830,8 +841,11 @@ goods/latestUsed(categoryCode=5) 取设备
    └─ 用户点「结束用水」→ 只置 UnlockStopSignal（面板层同时停计时、清登记、收面板；
       开水页 / 服务卡转 stopping 等回报）→ 机型支持才发 goods/endWater(goodsId)（best-effort）
       → 继续等 status==5
-→ order/afterPay/creating(orderNo)  创建后付订单（orderNo 取 sync.identify ?: unlock.orderNo）
-→ order/detail(orderId)             取真实账单（字段语义见下方「账单口径」，2026-09-20 实测回填）
+→ order/afterPay/creating(orderNo)  创建后付订单（orderNo 取 sync.identify ?: unlock.orderNo；
+   返回 orderId / orderNo / orderStatus / payType；缺 orderId 时按候选单号翻 order/list 找回）
+→ order/sync(orderNo, payType)      推进后付到已完成（orderStatus != 2 时；data.code=="0" 算确认）
+→ order/detail(orderId)             取真实账单（orderId 用 creating 返回或 order/list 找回的 id；
+   字段语义见下方「账单口径」，2026-09-20 实测回填）
 → 写本地订单快照 OrderHistoryStore
 
 旁路（2026-10-14 补，见关键技术决策 7）：

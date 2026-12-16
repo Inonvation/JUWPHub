@@ -83,6 +83,13 @@ object QiekjErrorDiagnosis {
                     "检查积分余额，或在开水时关闭「使用积分抵扣」",
                 )
 
+            // 结算收尾：设备侧已结算但平台暂未返回订单标识（2026-12 报障：未获取到 orderId）
+            msg.contains("orderid") || msg.contains("未获取到订单号") || msg.contains("订单信息") ->
+                "订单信息暂未返回" to listOf(
+                    "水已停，实际用量以胖乖平台账单为准",
+                    "稍后在开水页「历史订单 → 服务端账单」核对这笔订单",
+                )
+
             else -> null to emptyList()
         }
 

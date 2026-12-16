@@ -7,7 +7,8 @@ import retrofit2.http.POST
 
 /**
  * 胖乖生活 Retrofit 接口：开水链路与参考实现 light-life DeviceApi.kt 一致（DESIGN 4.5）；
- * 签到端点取自 1.123.0 反编译（2026-10-23）。全部 Form POST；
+ * 2026-12 补 `order/sync`（对齐官方 PayStateAct 的收尾确认）；签到端点取自 1.123.0
+ * 反编译（2026-10-23）。全部 Form POST；
  * 调用顺序约束见 QiekjRepository.unlockDevice / runDailySignIn 注释，禁止调整。
  */
 interface QiekjApi {
@@ -142,6 +143,18 @@ interface QiekjApi {
         @Field("orderId") orderId: String,
         @Field("token") token: String,
     ): ApiEnvelope<OrderDetailData>
+
+    /**
+     * 推进后付订单到已完成（2026-12 补）：`orderNo` 必须用 `afterPay/creating` 返回的
+     * 正式订单号，`payType` 取同一响应（缺省 15）。`data.code == "0"` 才算支付确认成功。
+     */
+    @FormUrlEncoded
+    @POST("order/sync")
+    suspend fun orderSync(
+        @Field("orderNo") orderNo: String,
+        @Field("payType") payType: String,
+        @Field("token") token: String,
+    ): ApiEnvelope<OrderSyncData>
 
     /**
      * 服务端账单历史（2026-10-14 反编译补出）：`{ page, pageSize }` → `ItemsList<OrderItemBean>`。
