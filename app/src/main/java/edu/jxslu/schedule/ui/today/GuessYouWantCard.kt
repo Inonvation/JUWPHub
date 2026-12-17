@@ -1,6 +1,8 @@
 package edu.jxslu.schedule.ui.today
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,6 +29,7 @@ import edu.jxslu.schedule.domain.GuessTarget
 import edu.jxslu.schedule.ui.common.AppCard
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.ChevronRight
+import me.rerere.hugeicons.stroke.QrCodeScan
 
 /**
  * 今日页「猜你想用」推荐卡（DESIGN §3.33 / §4.51）。
@@ -57,14 +60,33 @@ fun GuessYouWantCard(
         modifier = modifier.padding(horizontal = 16.dp, vertical = 4.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            // 品牌位图自带彩色底（与侧栏同一套 ic_brand_*），不要再套色块
-            Image(
-                painter = painterResource(pick.target.brandIcon()),
-                contentDescription = null,
-                modifier = Modifier
-                    .size(30.dp)
-                    .clip(RoundedCornerShape(8.dp)),
-            )
+            val brandIcon = pick.target.brandIcon()
+            if (brandIcon != null) {
+                // 品牌位图自带彩色底（与侧栏同一套 ic_brand_*），不要再套色块
+                Image(
+                    painter = painterResource(brandIcon),
+                    contentDescription = null,
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(RoundedCornerShape(8.dp)),
+                )
+            } else {
+                // 付款码没有品牌位图：沿用侧栏入口的主色 QR 图标 + 10% 主色底
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(primary.copy(alpha = 0.10f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = HugeIcons.QrCodeScan,
+                        contentDescription = null,
+                        tint = primary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
@@ -125,6 +147,7 @@ private fun GuessTarget.label(): String = when (this) {
     GuessTarget.QZXY -> "趣智校园"
     GuessTarget.UJING -> "U净"
     GuessTarget.WENQU -> "问渠"
+    GuessTarget.PAY_CODE -> "出示付款码"
 }
 
 /** 非习惯 / 非上课来源时的一句固定短句：说清这个入口能干什么，不冒充「为你猜的」。 */
@@ -134,13 +157,15 @@ private fun GuessTarget.defaultReason(): String = when (this) {
     GuessTarget.QZXY -> "回宿舍洗个热水澡"
     GuessTarget.UJING -> "看看洗衣房有没有空机"
     GuessTarget.WENQU -> "看看有没有新的志愿活动"
+    GuessTarget.PAY_CODE -> "饭点到了，用校园卡付款"
 }
 
-/** 品牌图标：与侧栏同一套位图（2026-10-21 用户口径）。 */
-private fun GuessTarget.brandIcon(): Int = when (this) {
+/** 品牌图标：与侧栏同一套位图（2026-10-21 用户口径）；付款码走 HugeIcons，无位图。 */
+private fun GuessTarget.brandIcon(): Int? = when (this) {
     GuessTarget.QIEKJ -> R.drawable.ic_brand_pangguai
     GuessTarget.KVCX -> R.drawable.ic_brand_kqcx
     GuessTarget.QZXY -> R.drawable.ic_brand_qzxy
     GuessTarget.UJING -> R.drawable.ic_brand_ujing
     GuessTarget.WENQU -> R.drawable.ic_brand_wenqu
+    GuessTarget.PAY_CODE -> null
 }

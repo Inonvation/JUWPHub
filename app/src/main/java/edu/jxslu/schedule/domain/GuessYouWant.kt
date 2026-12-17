@@ -21,6 +21,9 @@ enum class GuessTarget(val id: String) {
 
     /** 问渠（志愿服务 / 劳动教育）。 */
     WENQU("wenqu"),
+
+    /** 校园卡付款码（出示付款码，仅平日饭点时段推荐）。 */
+    PAY_CODE("pay_code"),
     ;
 
     companion object {
@@ -40,7 +43,7 @@ enum class GuessSource {
     /** 周日中午固定问渠。 */
     SUNDAY_NOON,
 
-    /** 平日时段表命中。 */
+    /** 时段表命中。 */
     SCHEDULE,
 
     /** 周末先验命中（胖乖 / 快趣 / U净）。 */
@@ -103,14 +106,14 @@ data class GuessWindow(
  * 三层结构，顺序不可换：
  * 1. **上课信号**：一票决定快趣（周末有课也算）；
  * 2. **周日中午**：固定问渠；
- * 3. **时段表 / 周末先验 + 习惯权重**：加权抽样，每 30 分钟槽一次。
+ * 3. **时段表 / 周末先验 + 习惯权重**：加权抽样，每 30 分钟槽一次；饭点时段跨槽时按时段起点重判。
  *
  * 习惯只认订单事件（[GuessUsage]），不认页面打开；卡片自身不会训练模型。
  * 所有常量都在本对象里，改口径只动这里，不动 UI / 数据层。
  */
 object GuessRules {
 
-    /** 学习与抽样的时间粒度（分钟）。所有推荐时段分界都在它的整数倍上。 */
+    /** 习惯统计与槽内抽样的时间粒度（分钟）。时段表边界可落在任意分钟（如 11:50）。 */
     const val BUCKET_MINUTES = 30
 
     /** 一天多少个槽。 */
@@ -169,16 +172,22 @@ object GuessRules {
     const val SUNDAY_NOON_END_MINUTE = 13 * 60
 
     /**
-     * 平日时段表。**半开区间**、连续覆盖 06:00–23:00，空档不在表里
+     * 平日时段表。**半开区间**、按时间升序且互不重叠，空档不在表里
      * （08:30–11:00 / 14:00–16:30 / 23:00–06:00 即「默认不推荐」）。
+     *
+     * 饭点两段（11:50–12:20 / 17:20–17:50）从原快趣时段中切出，边界不落在 30 分钟槽上。
      */
     val weekdayWindows: List<GuessWindow> = listOf(
         GuessWindow(6 * 60, 7 * 60 + 30, GuessTarget.QIEKJ),
         GuessWindow(7 * 60 + 30, 8 * 60 + 30, GuessTarget.KVCX),
-        GuessWindow(11 * 60, 12 * 60 + 30, GuessTarget.KVCX),
+        GuessWindow(11 * 60, 11 * 60 + 50, GuessTarget.KVCX),
+        GuessWindow(11 * 60 + 50, 12 * 60 + 20, GuessTarget.PAY_CODE),
+        GuessWindow(12 * 60 + 20, 12 * 60 + 30, GuessTarget.KVCX),
         GuessWindow(12 * 60 + 30, 13 * 60, GuessTarget.QIEKJ),
         GuessWindow(13 * 60, 14 * 60, GuessTarget.KVCX),
-        GuessWindow(16 * 60 + 30, 18 * 60, GuessTarget.KVCX),
+        GuessWindow(16 * 60 + 30, 17 * 60 + 20, GuessTarget.KVCX),
+        GuessWindow(17 * 60 + 20, 17 * 60 + 50, GuessTarget.PAY_CODE),
+        GuessWindow(17 * 60 + 50, 18 * 60, GuessTarget.KVCX),
         GuessWindow(18 * 60, 18 * 60 + 30, GuessTarget.QIEKJ),
         GuessWindow(18 * 60 + 30, 19 * 60 + 30, GuessTarget.KVCX),
         GuessWindow(19 * 60 + 30, 23 * 60, GuessTarget.QZXY),
@@ -203,6 +212,19 @@ object GuessRules {
     /** 平日时段表命中项；空档 / 表外返回 null。 */
     fun windowAt(minuteOfDay: Int): GuessWindow? =
         weekdayWindows.firstOrNull { minuteOfDay >= it.startMinute && minuteOfDay < it.endMinute }
+
+    /**
+     * 槽内稳定器的时间键：30 分钟槽 + 平日生效时段的起点。
+     *
+     * 饭点时段不从整点 / 半点开始，也不在半点结束：若 key 只有槽号，11:30 缓存的快趣会
+     * 留到 12:00，12:20 结束后付款码也会继续显示到 12:30。把时段起点并进 key，
+     * 才能在 11:50 / 12:20 / 17:20 / 17:50 这些非槽边界重新判定。
+     */
+    fun stabilizerTimeKey(dayOfWeek: Int, minuteOfDay: Int): String {
+        val slot = slotOf(minuteOfDay)
+        val windowStart = if (dayOfWeek in 1..5) windowAt(minuteOfDay)?.startMinute else null
+        return "$slot|${windowStart ?: "-"}"
+    }
 
     /** 每个功能的证据门槛：低频动作（问渠报名 / U净 洗衣）用 [LOW_FREQUENCY_GATE]。 */
     fun evidenceGate(target: GuessTarget): Int = when (target) {
@@ -400,9 +422,10 @@ object GuessRules {
  *
  * 为什么需要它：页面每 30 秒 tick 一次、订单落库也会让习惯流重新发射；如果每次都重抽，
  * 用户会看到卡片自己换功能。稳定器把「什么时候重抽」收成一个 key：
- * `日期|槽|上课信号类型|是否有在案骑行` 不变就沿用旧结果（null 也缓存，空档不会因一次 tick
- * 突然出卡）。骑行状态进 key 是因为它决定快趣是否被排除（[GuessRules.decide] 的 `blocked`），
- * 骑行开始 / 结束时卡片该跟着换。
+ * `日期|槽|时段起点|上课信号类型|是否有在案骑行` 不变就沿用旧结果（null 也缓存，空档不会因
+ * 一次 tick 突然出卡）。时段起点由 [GuessRules.stabilizerTimeKey] 生成，用来卡住不落在
+ * 30 分钟槽边界上的饭点时段。骑行状态进 key 是因为它决定快趣是否被排除
+ * （[GuessRules.decide] 的 `blocked`），骑行开始 / 结束时卡片该跟着换。
  *
  * 开关关闭 / 打开时必须 [reset]：重新开启要求「清空习惯、重新开始」。
  */

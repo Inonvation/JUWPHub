@@ -1,6 +1,7 @@
 package edu.jxslu.schedule.domain
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -40,6 +41,10 @@ class GuessYouWantTest {
             8 * 60 + 30 to null,
             10 * 60 + 59 to null,
             11 * 60 to GuessTarget.KVCX,
+            11 * 60 + 49 to GuessTarget.KVCX,
+            11 * 60 + 50 to GuessTarget.PAY_CODE,
+            12 * 60 + 19 to GuessTarget.PAY_CODE,
+            12 * 60 + 20 to GuessTarget.KVCX,
             12 * 60 + 29 to GuessTarget.KVCX,
             12 * 60 + 30 to GuessTarget.QIEKJ,
             12 * 60 + 59 to GuessTarget.QIEKJ,
@@ -48,6 +53,10 @@ class GuessYouWantTest {
             14 * 60 to null,
             16 * 60 + 29 to null,
             16 * 60 + 30 to GuessTarget.KVCX,
+            17 * 60 + 19 to GuessTarget.KVCX,
+            17 * 60 + 20 to GuessTarget.PAY_CODE,
+            17 * 60 + 49 to GuessTarget.PAY_CODE,
+            17 * 60 + 50 to GuessTarget.KVCX,
             17 * 60 + 59 to GuessTarget.KVCX,
             18 * 60 to GuessTarget.QIEKJ,
             18 * 60 + 29 to GuessTarget.QIEKJ,
@@ -92,6 +101,54 @@ class GuessYouWantTest {
     @Test
     fun `平日空档没有习惯就不出卡`() {
         assertNull(decide(day = 2, minute = 10 * 60))
+    }
+
+    @Test
+    fun `平日两个饭点推荐出示付款码`() {
+        listOf(11 * 60 + 50, 12 * 60 + 19, 17 * 60 + 20, 17 * 60 + 49).forEach { minute ->
+            val pick = decide(day = 2, minute = minute, roll = 0.99)
+            assertEquals("$minute 应推荐付款码", GuessTarget.PAY_CODE, pick?.target)
+            assertEquals(GuessSource.SCHEDULE, pick?.source)
+        }
+    }
+
+    @Test
+    fun `饭点时段按半开区间切换`() {
+        assertEquals(GuessTarget.KVCX, GuessRules.windowAt(11 * 60 + 49)?.target)
+        assertEquals(GuessTarget.PAY_CODE, GuessRules.windowAt(11 * 60 + 50)?.target)
+        assertEquals(GuessTarget.PAY_CODE, GuessRules.windowAt(12 * 60 + 19)?.target)
+        assertEquals(GuessTarget.KVCX, GuessRules.windowAt(12 * 60 + 20)?.target)
+        assertEquals(GuessTarget.KVCX, GuessRules.windowAt(17 * 60 + 19)?.target)
+        assertEquals(GuessTarget.PAY_CODE, GuessRules.windowAt(17 * 60 + 20)?.target)
+        assertEquals(GuessTarget.PAY_CODE, GuessRules.windowAt(17 * 60 + 49)?.target)
+        assertEquals(GuessTarget.KVCX, GuessRules.windowAt(17 * 60 + 50)?.target)
+    }
+
+    @Test
+    fun `周末饭点仍走周末推荐`() {
+        listOf(12 * 60, 17 * 60 + 30).forEach { minute ->
+            val pick = decide(day = 6, minute = minute)
+            assertEquals(GuessTarget.QIEKJ, pick?.target)
+            assertEquals(GuessSource.WEEKEND_DEFAULT, pick?.source)
+        }
+    }
+
+    @Test
+    fun `饭点边界改变稳定器时间键`() {
+        // 11:50 在 11:30 槽中间开始、12:20 在 12:00 槽中间结束：只带槽号会把旧卡缓存过界
+        val beforeLunch = GuessRules.stabilizerTimeKey(2, 11 * 60 + 49)
+        val lunchStart = GuessRules.stabilizerTimeKey(2, 11 * 60 + 50)
+        val lunchSameSlot = GuessRules.stabilizerTimeKey(2, 11 * 60 + 59)
+        val lunchEnd = GuessRules.stabilizerTimeKey(2, 12 * 60 + 20)
+        assertNotEquals(beforeLunch, lunchStart)
+        assertEquals(lunchStart, lunchSameSlot)
+        assertNotEquals(lunchStart, lunchEnd)
+
+        val beforeDinner = GuessRules.stabilizerTimeKey(2, 17 * 60 + 19)
+        val dinnerStart = GuessRules.stabilizerTimeKey(2, 17 * 60 + 20)
+        val dinnerEnd = GuessRules.stabilizerTimeKey(2, 17 * 60 + 50)
+        assertNotEquals(beforeDinner, dinnerStart)
+        assertNotEquals(dinnerStart, dinnerEnd)
     }
 
     // ---------- 上课 / 下课信号 ----------

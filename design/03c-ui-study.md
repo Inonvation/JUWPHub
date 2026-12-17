@@ -1455,12 +1455,15 @@ stretch 回弹由原生 `RenderNode` 实现，回弹期间内容每帧重新录�
 ```
 
 - 品牌图标 30dp / 8dp 圆角，复用侧栏 `ic_brand_pangguai / kqcx / qzxy / ujing / wenqu`；
-  位图自带彩色底，不再套色块。
+  位图自带彩色底，不再套色块。「出示付款码」没有品牌位图，用侧栏同款 `HugeIcons.QrCodeScan`
+  主色图标 + 10% 主色底，仍占 30dp / 8dp 圆角位。
 - 「猜你想用」`labelSmall` 主色 70%；功能名 `titleSmall` 半粗；理由 `bodySmall` 55%
   单行省略；上课来源的理由用主色。
 - 整卡可点，触感 / 涟漪由 `AppCard` 统一给；副文案由 `GuessSource` 决定：
   上课 / 下课带实时分钟数，习惯是「你常在这个时间用」，其余是每个功能的固定短句。
 - **不设**「换一个 / 不感兴趣」；不按在案服务过滤；不按登录态隐藏。
+- **出示付款码**：平日 11:50–12:20、17:20–17:50 命中时段表时推荐，文案
+  「饭点到了，用校园卡付款」；它不记订单、不参与习惯学习，周末仍走原周末规则。
 
 **落点**：
 
@@ -1471,6 +1474,7 @@ stretch 回弹由原生 `RenderNode` 实现，回弹期间内容每帧重新录�
 | U净 | 现有 `UjingEntrySheet` |
 | 快趣出行 | `SubpageScreen.RIDE` |
 | 问渠 | `SubpageScreen.WENQU`（TodayScreen 的 `onOpenWenqu`） |
+| 出示付款码 | `SubpageScreen.PAY_CODE`（TodayScreen 的 `onOpenPayCode`） |
 
 **开关**：设置 → 应用 → 外观与交互 → 「今日页」节。默认开；关闭后不出卡、不再记录订单；
 关闭再打开清空习惯数据，并提示「已清空使用习惯记录」。

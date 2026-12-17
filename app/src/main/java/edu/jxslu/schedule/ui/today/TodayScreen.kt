@@ -198,6 +198,8 @@ fun TodayScreen(
     onOpenQzxy: () -> Unit = {},
     /** 「猜你想用」推荐问渠：进入问渠 · 志愿服务页（2026-11-17，DESIGN §3.33） */
     onOpenWenqu: () -> Unit = {},
+    /** 「猜你想用」推荐出示付款码：打开校园卡付款码页（2026-12-17，DESIGN §3.33） */
+    onOpenPayCode: () -> Unit = {},
     /** 趣智校园「诊断与调试」页：开水面板失败态「详情」的出口，带当前设备地址 */
     onOpenQzxyDebug: (String?) -> Unit = {},
     /** 快趣出行 · 骑行页（DESIGN §3.9，SubpageActivity 独立窗口；地图 + 抽屉三态） */
@@ -253,7 +255,7 @@ fun TodayScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
         // 顶栏天气提示（DESIGN §3.29）：功能关着 / 取不到数据时是 null，顶栏不占位
         val weatherLine by viewModel.weatherLine.collectAsStateWithLifecycle()
-    // 「猜你想用」（DESIGN §3.33/§4.51）：每个 30 分钟槽一次的推荐；null = 当前不出卡
+    // 「猜你想用」（DESIGN §3.33/§4.51）：每 30 分钟槽推荐一次，饭点按时段边界重判；null = 当前不出卡
     val guessPick by viewModel.guessPick.collectAsStateWithLifecycle()
     // 开水面板（WaterEntrySheet）的实时状态：弹窗打开时逐帧跟随流程态，
     // 不能用打开瞬间的快照（Working 计时不会动）
@@ -367,7 +369,7 @@ fun TodayScreen(
     var showUjingSheet by remember { mutableStateOf(false) }
 
     // 「猜你想用」点击分发（2026-11-17，DESIGN §3.33）：胖乖 / 趣智 / U净 走现有入口弹窗，
-    // 快趣 / 问渠 进二级页。弹层依赖的 ViewModel 缺失时退回整页——卡片不能点不动。
+    // 快趣 / 问渠 / 付款码 进二级页。弹层依赖的 ViewModel 缺失时退回整页——卡片不能点不动。
     val openGuess: (GuessPick) -> Unit = { pick ->
         when (pick.target) {
             GuessTarget.QIEKJ -> if (waterViewModel != null) {
@@ -385,6 +387,7 @@ fun TodayScreen(
             GuessTarget.UJING -> showUjingSheet = true
             GuessTarget.KVCX -> onOpenEbike()
             GuessTarget.WENQU -> onOpenWenqu()
+            GuessTarget.PAY_CODE -> onOpenPayCode()
         }
     }
     // 节流时刻放 ViewModel 不放 remember（2026-12-12，R3）：切 Tab 会重建组合，

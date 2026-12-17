@@ -290,7 +290,8 @@
   **不要**塞进收件箱卡内部，它推荐的是功能入口，不是一条消息。加载态不出卡；无候选整项不渲染。
 - **习惯只认真实订单**：胖乖确认出水、快趣建单、趣智开阀、U净下单受理、问渠报名成功，
   各记一条 `GuessUsage`。打开页面 / 弹层**不记**（上一版设计已作废）；卡片自身也不会训练模型。
-  唯一写入口是 `Graph.recordGuessOrder`，别在页面 / 导航处另写。
+  「出示付款码」是纯时段入口，不记订单，打开付款码页也不写 `GuessUsage`。唯一写入口是
+  `Graph.recordGuessOrder`，别在页面 / 导航处另写。
 - 五个记录点别挪：`WaterViewModel` 的 `sessionRegistered` 块、`KvcxRideController.unlock` 的
   `Unlocked` / `Unconfirmed`（动作开始时无在案订单才算新单）、`QzxyViewModel` 的 `Outcome.Opened`、
   `UjingViewModel.createAndPay` 的 `createOrder` 成功之后、`WenquRepository.patchAfterApply`
@@ -305,12 +306,18 @@
   周末先验先按「历史下过单」过滤，一个都没用过才退回胖乖 → 快趣 → U净 的原顺序。
 - 有在案骑行时把 `blocked = setOf(KVCX)` 传进 `decide`：服务卡就在推荐卡上方，别把同一件事
   说两遍。骑行状态必须进稳定器 key，否则开骑 / 还车时卡片不换。
+- **出示付款码**只进平日时段表：11:50–12:20、17:20–17:50 两段从原快趣窗口切出（半开区间），
+  周末仍走周末先验 / 习惯。卡片落点是 `SubpageScreen.PAY_CODE`（`TodayScreen.onOpenPayCode`），
+  图标用 `HugeIcons.QrCodeScan`，不新增品牌位图。付款码没有订单钩子，命中时只有表的基础权重 10。
 - 平日时段表、周末先验、周日中午 11:00–13:00 问渠、证据门槛 / 权重 / 上限全在
   `domain/GuessYouWant.kt` 的常量里；改口径只动那里，别在 UI 或 prefs 里写第二份。
-- 抽样**每 30 分钟槽一次**：`GuessPickStabilizer` 的 key = `日期|槽|上课信号类型`；tick、
-  订单落库、页面返回都不换卡。开关关闭时 `reset()`；关 → 开由 store 清空习惯 JSON。
+- 抽样 key 由 `GuessRules.stabilizerTimeKey` 生成 `槽|时段起点`，完整 key =
+  `日期|槽|时段起点|上课信号类型|是否骑行`；tick、订单落库、页面返回都不换卡，槽 / 时段起点 /
+  信号类型 / 骑行状态变化或开关重置才重抽。**时段起点不能删**：饭点边界 11:50 / 12:20 /
+  17:20 / 17:50 不在 30 分钟槽上，只带槽号会让旧卡跨边界缓存。开关关闭时 `reset()`；
+  关 → 开由 store 清空习惯 JSON。
 - 不按在案服务过滤、不按登录态隐藏、不做「换一个」；弹层 ViewModel 缺失时退回整页。
-- 验证：`domain/GuessYouWantTest`（时段边界、7 天信号、周末、门槛、概率、稳定器）
+- 验证：`domain/GuessYouWantTest`（含饭点半开边界与稳定器时间键、7 天信号、周末、门槛、概率、稳定器）
   + `data/GuessUsageCodecTest`（坏数据只丢单条）+ `KvcxRideControllerTest`（建单只记一次）。
 
 ## 课程配色

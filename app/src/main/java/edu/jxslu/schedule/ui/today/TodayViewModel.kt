@@ -296,8 +296,9 @@ class TodayViewModel(
     )
 
     /**
-     * 「猜你想用」的槽内稳定器（DESIGN §4.51）：key = `日期|槽|上课信号类型`。
-     * 页面每 30 秒 tick、订单落库也会让习惯流重新发射；稳定器保证这两类变化都不换卡。
+     * 「猜你想用」的槽内稳定器（DESIGN §4.51）：key = `日期|槽|时段起点|上课信号类型|骑行`。
+     * 页面每 30 秒 tick、订单落库也会让习惯流重新发射；稳定器保证这两类变化都不换卡，
+     * 但饭点时段从槽中间开始 / 结束，时段起点变化时必须重判（见 [GuessRules.stabilizerTimeKey]）。
      */
     private val guessStabilizer = GuessPickStabilizer()
 
@@ -310,7 +311,8 @@ class TodayViewModel(
      * 三步：
      * 1. 开关关 / 页面还在加载 → 清缓存、不出卡；
      * 2. 上课信号一票决定快趣（周末有课同样生效；骑行中快趣被排除，信号作废）；
-     * 3. 其余走 [GuessRules.decide] 的时段表 / 周末先验 / 习惯权重，**每个 30 分钟槽只抽一次**。
+     * 3. 其余走 [GuessRules.decide] 的时段表 / 周末先验 / 习惯权重；同一槽与同一时段内只抽一次
+     *    （饭点时段从槽中间开始 / 结束时按新时段重判）。
      *
      * 上课信号的分钟数每 tick 用实时值覆盖（缓存里存的是抽样时的旧值，不能直接上屏）。
      *
@@ -339,9 +341,10 @@ class TodayViewModel(
             minutesToNext = state.minutesToNext,
             minutesSincePrevEnd = state.minutesSinceLastEnd,
         )
-        val slot = GuessRules.slotOf(minuteOfDay)
-        // 骑行状态进 key：它决定快趣是否被排除，开骑 / 还车时卡片该跟着换
-        val key = "${now.toLocalDate()}|$slot|${signal?.kind?.name ?: "none"}|$riding"
+        // 骑行状态进 key：它决定快趣是否被排除，开骑 / 还车时卡片该跟着换。
+        // 时段起点也进 key：11:50–12:20 / 17:20–17:50 不落在 30 分钟槽边界上。
+        val timeKey = GuessRules.stabilizerTimeKey(now.dayOfWeek.value, minuteOfDay)
+        val key = "${now.toLocalDate()}|$timeKey|${signal?.kind?.name ?: "none"}|$riding"
         val stable = guessStabilizer.resolve(key) {
             GuessRules.decide(
                 dayOfWeek = now.dayOfWeek.value,

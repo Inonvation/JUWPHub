@@ -1667,6 +1667,8 @@ internal fun JuwApp(
                             onOpenQzxy = { SubpageActivity.start(context, SubpageScreen.QZXY) },
                             // 「猜你想用」推荐问渠（DESIGN §3.33）：进问渠 · 志愿服务页
                             onOpenWenqu = { SubpageActivity.start(context, SubpageScreen.WENQU) },
+                            // 「猜你想用」推荐出示付款码：直达校园卡付款码页（DESIGN §3.33）
+                            onOpenPayCode = { SubpageActivity.start(context, SubpageScreen.PAY_CODE) },
                             // 开水面板失败态「详情」的出口（DESIGN §3.18）：
                             // 带当前设备地址过去，诊断页据此选中同一台
                             onOpenQzxyDebug = { address ->
