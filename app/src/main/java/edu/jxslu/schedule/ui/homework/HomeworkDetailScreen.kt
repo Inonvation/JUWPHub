@@ -1,4 +1,5 @@
 package edu.jxslu.schedule.ui.homework
+import edu.jxslu.schedule.ui.common.AppTopBar
 
 import android.content.Intent
 import android.net.Uri
@@ -344,32 +345,14 @@ fun HomeworkDetailScreen(
     Scaffold(
         snackbarHost = { AppSnackbarHost(snackbar) },
         topBar = {
-            TopAppBar(
+            AppTopBar(
+                title = courseName,
+                subtitle = "作业 · 截止 $dueText",
+                onBack = { if (dirty) showDiscard = true else onBack() },
                 windowInsets = pinnedStatusBars(),
-                title = {
-                    Column {
-                        Text(
-                            text = courseName,
-                            style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = "作业 · 截止 $dueText",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                },
-                navigationIcon = {
-                    IconButton(
-                        onClick = { if (dirty) showDiscard = true else onBack() },
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
+                titleStyle = MaterialTheme.typography.titleMedium,
+                subtitleStyle = MaterialTheme.typography.labelSmall,
+                subtitleColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
                 actions = {
                     if (editing) {
                         IconButton(

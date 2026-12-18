@@ -1,4 +1,5 @@
 package edu.jxslu.schedule.ui.timetable
+import edu.jxslu.schedule.ui.common.AppTopBar
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,7 +22,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -51,6 +51,7 @@ import edu.jxslu.schedule.domain.scheduleApplySummary
 import edu.jxslu.schedule.ui.common.AppCard
 import edu.jxslu.schedule.ui.common.AppConfirmDialog
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
+import edu.jxslu.schedule.ui.common.AppSwitch
 import edu.jxslu.schedule.ui.common.ScheduleChangeGroupCard
 import edu.jxslu.schedule.ui.common.WheelValueDialog
 import edu.jxslu.schedule.ui.common.rememberAppHaptics
@@ -253,13 +254,10 @@ fun ScheduleChangesScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("变动检测", style = MaterialTheme.typography.titleMedium) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
+            AppTopBar(
+                title = "变动检测",
+                onBack = onBack,
+                titleStyle = MaterialTheme.typography.titleMedium,
                 actions = {
                     IconButton(onClick = onOpenHistory) {
                         Icon(HugeIcons.History, contentDescription = "调课记录")
@@ -462,7 +460,7 @@ private fun AlertSwitchRow(
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                 )
             }
-            Switch(checked = checked, onCheckedChange = { value ->
+            AppSwitch(checked = checked, onCheckedChange = { value ->
                 scope.launch {
                     prefs.setScheduleAlertEnabled(value)
                     // 两个方向都重排周期任务：开 → 本开关立即生效（清检查时刻后当场评估
@@ -481,4 +479,3 @@ private fun AlertSwitchRow(
  * 差异卡片已抽到 `ui/common`：普通差异 [edu.jxslu.schedule.ui.common.ScheduleChangeCard]
  * （2026-10-06），单周调课 [edu.jxslu.schedule.ui.common.ScheduleChangeGroupCard]（2026-10-21）。
  */
-

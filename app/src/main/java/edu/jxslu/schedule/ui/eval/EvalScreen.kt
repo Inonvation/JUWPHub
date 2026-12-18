@@ -1,4 +1,5 @@
 package edu.jxslu.schedule.ui.eval
+import edu.jxslu.schedule.ui.common.AppTopBar
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
@@ -127,13 +128,10 @@ fun EvalScreen(onBack: () -> Unit) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("学生评教", style = MaterialTheme.typography.titleMedium) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
+            AppTopBar(
+                title = "学生评教",
+                onBack = onBack,
+                titleStyle = MaterialTheme.typography.titleMedium,
                 actions = {
                     // 网页核对：与其它教务页同一枚图标（JwWebActionButton 用的 ExternalLink）。
                     // 不能直接复用那个组件——它要求静态 URL，评教平台要先取 token 才能进。

@@ -43,4 +43,13 @@ object RepoMirror {
      * 路径由调用方以白名单校验后的值拼接（本对象不做校验）。
      */
     fun urls(path: String): List<String> = SOURCE_PREFIXES.map { "$it/$path" }
+
+    /**
+     * 不能接受旧内容的文件（如「检查更新」版本清单）专用源表。
+     *
+     * 排除 jsDelivr 家族：它们按分支缓存数小时，旧清单会把新版本判成已是最新。
+     * 只留即时加速源与 raw；代价是少两个兜底，所以更新检查本身用并发对冲抢时间。
+     */
+    fun freshUrls(path: String): List<String> =
+        SOURCE_PREFIXES.filterNot { it.contains("jsdelivr.net") }.map { "$it/$path" }
 }

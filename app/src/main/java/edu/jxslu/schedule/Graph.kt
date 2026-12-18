@@ -68,6 +68,8 @@ import edu.jxslu.schedule.data.repo.ScheduleTermImport
 import kotlinx.coroutines.sync.Mutex
 import edu.jxslu.schedule.data.repo.ScholarProgressRepository
 import edu.jxslu.schedule.data.repo.ScholarProgressSync
+import edu.jxslu.schedule.data.repo.UpdateCenter
+import edu.jxslu.schedule.data.repo.UpdateCheckClient
 import edu.jxslu.schedule.data.repo.CurriculumRepository
 import edu.jxslu.schedule.data.repo.CurriculumSync
 import edu.jxslu.schedule.data.repo.DormRepairStore
@@ -134,6 +136,9 @@ object Graph {
 
     @Volatile
     private var prefsStore: DisplayPrefsStore? = null
+
+    @Volatile
+    private var updateCenter: UpdateCenter? = null
 
     @Volatile
     private var qiekjRepository: QiekjRepository? = null
@@ -327,6 +332,16 @@ object Graph {
     fun displayPrefs(context: Context): DisplayPrefsStore =
         prefsStore ?: synchronized(this) {
             prefsStore ?: DisplayPrefsStore(context.applicationContext).also { prefsStore = it }
+        }
+
+    /** 自动检查更新单例：前台检查、今日页卡片与关于页手动检查共用同一份状态。 */
+    fun updateCenter(context: Context): UpdateCenter =
+        updateCenter ?: synchronized(this) {
+            updateCenter ?: UpdateCenter(
+                scope = appScope,
+                client = UpdateCheckClient(),
+                prefs = displayPrefs(context),
+            ).also { updateCenter = it }
         }
 
     /**

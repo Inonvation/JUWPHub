@@ -1,4 +1,5 @@
 package edu.jxslu.schedule.ui.campus
+import edu.jxslu.schedule.ui.common.AppTopBar
 
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
@@ -202,13 +203,9 @@ fun XgFormScreen(form: XgForm, onBack: () -> Unit) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text(form.title) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
+            AppTopBar(
+                title = form.title,
+                onBack = onBack,
                 actions = {
                     // 刷新：页面断网/服务端 5xx 时的第一出口。之前只有「回首页」，
                     // 出错就只剩退出重进一条路（2026-11-08 审查）。

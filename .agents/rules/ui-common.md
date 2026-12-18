@@ -298,7 +298,7 @@
   `FooterDisclaimer` 都走 `ui/common/EmphasisText.kt` 的 `emphasizedText`；只支持成对标记，
   未闭合的 `**` 原样保留，别当成完整 Markdown。
 - **「给人读」的声明 / 信息类弹窗正文比常规 +1 档**（2026-10-14）：更新日志
-  （`UpdateAvailableDialog`）、充值免责声明（`RechargeDisclaimerDialog`）、免责声明 /
+  （`UpdateDetailsSheet`）、充值免责声明（`RechargeDisclaimerDialog`）、免责声明 /
   用户须知 / 充值风险只读（`NoticeDialog`）、开源许可（`LicensesDialog`）、U净 使用须知
   （`UjingScreen.UjingNoticeDialog`）这几处的正文——`bodySmall` 处写 `bodyMedium`、
   `bodyMedium` 处写 `bodyLarge`、脚注 `labelSmall` 处写 `bodySmall`。字号仍取

@@ -20,6 +20,7 @@ import edu.jxslu.schedule.domain.SemesterConfig
 import edu.jxslu.schedule.domain.StartPage
 import edu.jxslu.schedule.domain.ThemeMode
 import edu.jxslu.schedule.domain.ThemePalette
+import edu.jxslu.schedule.domain.ThemeStyle
 import edu.jxslu.schedule.domain.TimeSlot
 import edu.jxslu.schedule.domain.TimeSlotRules
 import edu.jxslu.schedule.domain.Timetable
@@ -440,6 +441,11 @@ class MeViewModel(private val repo: ScheduleRepository) : ViewModel() {
             // 推送点先例：写完立即重渲染（LifeWidgetSync 零网络重跑快照），桌面马上换色
             runCatching { LifeWidgetSync.onThemePaletteChanged(Graph.appContext) }
         }
+    }
+
+    /** 主题风格（默认原 Material3 / 苹果风）。即时生效，由 JuwRoot 统一应用到全部窗口。 */
+    fun setThemeStyle(value: ThemeStyle) {
+        viewModelScope.launch { repo.setThemeStyle(value) }
     }
 
     /** 悬浮导航栏（DESIGN §4.22）。 */

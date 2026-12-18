@@ -1,4 +1,5 @@
 package edu.jxslu.schedule.ui.inbox
+import edu.jxslu.schedule.ui.common.AppTopBar
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -116,13 +117,9 @@ fun InboxScreen(onBack: () -> Unit) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("收件箱") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
+            AppTopBar(
+                title = "收件箱",
+                onBack = onBack,
                 actions = {
                     if (selection != null) {
                         IconButton(onClick = { selection = null }) {

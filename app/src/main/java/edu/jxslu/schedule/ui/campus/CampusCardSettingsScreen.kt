@@ -1,4 +1,5 @@
 package edu.jxslu.schedule.ui.campus
+import edu.jxslu.schedule.ui.common.AppTopBar
 
 import android.Manifest
 import android.content.pm.PackageManager
@@ -238,14 +239,10 @@ fun CampusCardSettingsScreen(
         // 与其余二级页同口径：M3 默认 inset（本页跑在 SubpageActivity 独立窗口里，无外层垫 inset）
         snackbarHost = { AppSnackbarHost(snackbar) },
         topBar = {
-            TopAppBar(
+            AppTopBar(
+                title = "水宝宝一卡通",
+                onBack = onBack,
                 windowInsets = pinnedStatusBars(),
-                title = { Text("水宝宝一卡通") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
             )
         },
     ) { padding ->

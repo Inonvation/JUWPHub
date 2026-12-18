@@ -1,4 +1,5 @@
 package edu.jxslu.schedule.ui.timetable
+import edu.jxslu.schedule.ui.common.AppTopBar
 
 import android.app.Application
 import androidx.compose.foundation.background
@@ -251,14 +252,7 @@ fun TimetableManageScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("课表管理") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
-            )
+            AppTopBar(title = "课表管理", onBack = onBack)
         },
         snackbarHost = { AppSnackbarHost(snackbar) },
     ) { padding ->

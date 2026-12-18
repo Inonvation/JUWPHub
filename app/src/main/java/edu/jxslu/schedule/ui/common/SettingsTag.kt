@@ -8,6 +8,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
 
 /**
  * 设置行标题旁的「作用域 / 生效时机」标签（我的改版 2026-09-28）。
@@ -19,13 +20,22 @@ import androidx.compose.ui.unit.dp
  */
 @Composable
 fun SettingsTag(text: String, modifier: Modifier = Modifier) {
+    val apple = LocalAppleStyle.current
     Text(
         text = text,
         style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
+        color = if (apple) {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        } else {
+            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+        },
         modifier = modifier
             .background(
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                if (apple) {
+                    MaterialTheme.colorScheme.surfaceVariant
+                } else {
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                },
                 RoundedCornerShape(5.dp),
             )
             .padding(horizontal = 6.dp, vertical = 2.dp),

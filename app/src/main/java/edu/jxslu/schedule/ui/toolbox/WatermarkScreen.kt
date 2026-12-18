@@ -1,4 +1,5 @@
 package edu.jxslu.schedule.ui.toolbox
+import edu.jxslu.schedule.ui.common.AppTopBar
 
 import android.graphics.Bitmap
 import android.net.Uri
@@ -215,14 +216,10 @@ fun WatermarkScreen(onBack: () -> Unit) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
+                title = "图片水印",
+                onBack = requestBack,
                 windowInsets = pinnedStatusBars(),
-                title = { Text("图片水印") },
-                navigationIcon = {
-                    IconButton(onClick = requestBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
             )
         },
         // 出口按钮冻结在底部（DESIGN §4.47）：还没选图时是「选图」，选好后是「分享 / 保存到相册」

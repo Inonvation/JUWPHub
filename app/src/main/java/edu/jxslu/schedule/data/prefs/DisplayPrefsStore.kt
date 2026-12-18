@@ -35,7 +35,9 @@ import edu.jxslu.schedule.domain.Shortcuts
 import edu.jxslu.schedule.domain.StartPage
 import edu.jxslu.schedule.domain.ThemeMode
 import edu.jxslu.schedule.domain.ThemePalette
+import edu.jxslu.schedule.domain.ThemeStyle
 import edu.jxslu.schedule.domain.TimetablePrefs
+import edu.jxslu.schedule.domain.UpdateSnooze
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -138,6 +140,11 @@ class DisplayPrefsStore(internal val context: Context) {
     /** 内置主题配色。全局项，默认晴空蓝；动态取色开着时忽略本项。 */
     val themePalette: Flow<ThemePalette> = context.displayDataStore.data.map { p ->
         ThemePalette.fromId(p[KEY_THEME_PALETTE])
+    }
+
+    /** 主题风格。全局项，默认 [ThemeStyle.Default]（原 Material3 观感）。 */
+    val themeStyle: Flow<ThemeStyle> = context.displayDataStore.data.map { p ->
+        ThemeStyle.fromId(p[KEY_THEME_STYLE])
     }
 
     /** 悬浮导航栏（DESIGN §4.22）。默认关：不透明底栏是既有观感，用户显式开启才改。 */
@@ -769,28 +776,34 @@ class DisplayPrefsStore(internal val context: Context) {
         QuietWindows.decode(p[KEY_QUIET_HOURS_JSON])
     }
 
-    // ---- 启动自动检查更新（DESIGN §3.3，2026-10-08）：开关 + 已忽略的版本号。
-    // 独立单流（combine 已满员，口径同上）；消费方 = 冷启动检查链与关于页开关。
+    // ---- 自动检查更新（DESIGN §3.3）：开关 + 「稍后更新」限时延后。
+    // 独立单流（combine 已满员，口径同上）；消费方 = UpdateCenter 与关于页开关。
 
     /**
-     * 启动自动检查更新开关，**默认开**：更新是用户要的事实、检查静默无打扰
-     * （发现新版本才弹窗，且可「忽略此次更新」）；不想让 App 每次冷启动联网
-     * 的用户显式关。关 = 冷启动检查链零网络空跑，手动「检查更新」不受影响。
+     * 自动检查更新开关，**默认开**：发现新版本只在今日页顶部出橙色更新卡；
+     * 不想让 App 在后台自动联网的用户显式关。关 = 自动检查零网络空跑，
+     * 手动「检查更新」不受影响。
      */
     val autoUpdateCheckEnabled: Flow<Boolean> = context.displayDataStore.data.map { p ->
         p[KEY_AUTO_UPDATE_CHECK_ENABLED] ?: true
     }
 
     /**
-     * 「已忽略的版本号」（启动弹窗点「忽略此次更新」写入）。自动检查读到与清单
-     * 版本相等就不再弹；出现更高版本恢复。**手动检查不读它**——关于页点
-     * 「检查更新」永远能弹出。空 = 没有忽略。
+     * 「稍后更新」记录：版本号 + 截止时刻。只压住同一版本的自动更新卡，
+     * 到期恢复；期间出现更高版本立即提示。**手动检查不读它**。
      */
-    suspend fun ignoredUpdateVersion(): String =
-        context.displayDataStore.data.first()[KEY_IGNORED_UPDATE_VERSION].orEmpty()
+    suspend fun updateSnooze(): UpdateSnooze? {
+        val p = context.displayDataStore.data.first()
+        val version = p[KEY_SNOOZED_UPDATE_VERSION]?.takeIf { it.isNotBlank() } ?: return null
+        val until = p[KEY_SNOOZED_UPDATE_UNTIL] ?: return null
+        return UpdateSnooze(version, until)
+    }
 
-    suspend fun setIgnoredUpdateVersion(value: String) {
-        context.displayDataStore.edit { p -> p[KEY_IGNORED_UPDATE_VERSION] = value }
+    suspend fun setUpdateSnooze(version: String, untilWallMillis: Long) {
+        context.displayDataStore.edit { p ->
+            p[KEY_SNOOZED_UPDATE_VERSION] = version
+            p[KEY_SNOOZED_UPDATE_UNTIL] = untilWallMillis
+        }
     }
 
     // ---- AI 调课（DESIGN §4.39，2026-10-06）：服务地址 / 模型名 / 脱敏 / 隐私确认。
@@ -1408,6 +1421,10 @@ class DisplayPrefsStore(internal val context: Context) {
         context.displayDataStore.edit { it[KEY_THEME_PALETTE] = value.id }
     }
 
+    suspend fun setThemeStyle(value: ThemeStyle) {
+        context.displayDataStore.edit { it[KEY_THEME_STYLE] = value.id }
+    }
+
     suspend fun setFloatingNavBar(value: Boolean) = put(KEY_FLOATING_NAV_BAR, value)
 
     suspend fun setToolboxEnabled(value: Boolean) = put(KEY_TOOLBOX_ENABLED, value)
@@ -1452,7 +1469,7 @@ class DisplayPrefsStore(internal val context: Context) {
         context.displayDataStore.edit { it[KEY_QUIET_HOURS_JSON] = QuietWindows.encode(windows) }
     }
 
-    /** 启动自动检查更新开关（语义见 [autoUpdateCheckEnabled]）。 */
+    /** 自动检查更新开关（语义见 [autoUpdateCheckEnabled]）。 */
     suspend fun setAutoUpdateCheckEnabled(value: Boolean) = put(KEY_AUTO_UPDATE_CHECK_ENABLED, value)
 
     /** 教务 WebView 电脑版预览开关（语义见 [jwDesktopMode]）。 */

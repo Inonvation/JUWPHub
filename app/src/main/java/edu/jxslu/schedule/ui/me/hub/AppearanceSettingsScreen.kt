@@ -47,8 +47,10 @@ import edu.jxslu.schedule.Graph
 import edu.jxslu.schedule.domain.StartPage
 import edu.jxslu.schedule.domain.ThemeMode
 import edu.jxslu.schedule.domain.ThemePalette
+import edu.jxslu.schedule.domain.ThemeStyle
 import edu.jxslu.schedule.ui.common.AppNoticeVisuals
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
+import edu.jxslu.schedule.ui.common.AppTopBar
 import edu.jxslu.schedule.ui.common.ImeAwareModalBottomSheet
 import edu.jxslu.schedule.ui.common.NoticeTone
 import edu.jxslu.schedule.ui.common.SettingChoiceRow
@@ -86,6 +88,7 @@ fun AppearanceSettingsScreen(
     ),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val appleStyle = state.displayPrefs.themeStyle == ThemeStyle.Apple
     // 「猜你想用」开关（DESIGN §4.51）：单独一条流，不掺进 displayPrefs 合并模型
     val guessEnabled by viewModel.guessYouWantEnabled.collectAsStateWithLifecycle()
     val haptics = rememberAppHaptics()
@@ -100,14 +103,7 @@ fun AppearanceSettingsScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("外观与交互") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
-            )
+            AppTopBar(title = "外观与交互", onBack = onBack)
         },
         snackbarHost = { AppSnackbarHost(snackbar) },
     ) { padding ->
@@ -130,16 +126,28 @@ fun AppearanceSettingsScreen(
                         viewModel.setThemeMode(ThemeMode.entries[index])
                     },
                 )
+                SettingChoiceRow(
+                    title = "主题风格",
+                    titleTag = "实验",
+                    subtitle = "全应用启用苹果风配色与公共组件，默认主题保持原样",
+                    icon = HugeIcons.Blur,
+                    options = ThemeStyle.entries.map { it.label },
+                    selectedIndex = ThemeStyle.entries.indexOf(state.displayPrefs.themeStyle),
+                    onSelect = { index ->
+                        haptics.toggle()
+                        viewModel.setThemeStyle(ThemeStyle.entries[index])
+                    },
+                )
                 SettingItem(
                     title = "主题配色",
-                    subtitle = if (state.displayPrefs.dynamicColor) {
-                        "关闭动态取色后生效"
-                    } else {
-                        "内置配色，选中即实时生效"
+                    subtitle = when {
+                        appleStyle -> "苹果风固定使用 iOS 系统色"
+                        state.displayPrefs.dynamicColor -> "关闭动态取色后生效"
+                        else -> "内置配色，选中即实时生效"
                     },
                     icon = HugeIcons.SwatchBook,
-                    value = state.displayPrefs.themePalette.label,
-                    enabled = !state.displayPrefs.dynamicColor,
+                    value = if (appleStyle) "系统色" else state.displayPrefs.themePalette.label,
+                    enabled = !state.displayPrefs.dynamicColor && !appleStyle,
                     onClick = { showPaletteSheet = true },
                 )
                 SettingSwitchRow(
@@ -150,10 +158,15 @@ fun AppearanceSettingsScreen(
                 )
                 SettingSwitchRow(
                     title = "动态取色",
-                    subtitle = "跟随壁纸配色（Material You）",
+                    subtitle = if (appleStyle) {
+                        "苹果风下由 iOS 系统色接管"
+                    } else {
+                        "跟随壁纸配色（Material You）"
+                    },
                     checked = state.displayPrefs.dynamicColor,
                     onCheckedChange = viewModel::setDynamicColor,
                     icon = HugeIcons.ColorPicker,
+                    enabled = !appleStyle,
                 )
                 SettingSwitchRow(
                     title = "固定字体大小",

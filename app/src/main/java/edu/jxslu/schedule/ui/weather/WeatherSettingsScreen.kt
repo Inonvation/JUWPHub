@@ -1,4 +1,5 @@
 package edu.jxslu.schedule.ui.weather
+import edu.jxslu.schedule.ui.common.AppTopBar
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -54,14 +55,7 @@ fun WeatherSettingsScreen(
     val enabled by viewModel.weatherEnabled.collectAsStateWithLifecycle()
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("天气") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
-            )
+            AppTopBar(title = "天气", onBack = onBack)
         },
     ) { padding ->
         Column(

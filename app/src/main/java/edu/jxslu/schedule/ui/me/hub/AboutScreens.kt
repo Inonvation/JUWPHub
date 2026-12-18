@@ -46,7 +46,6 @@ import edu.jxslu.schedule.Graph
 import edu.jxslu.schedule.data.prefs.NoticeConsentRecord
 import edu.jxslu.schedule.data.repo.AppCacheCleaner
 import edu.jxslu.schedule.data.repo.CrashReporter
-import edu.jxslu.schedule.data.repo.UpdateCheckClient
 import edu.jxslu.schedule.data.repo.UpdateCheckResult
 import edu.jxslu.schedule.domain.FirstRunNotice
 import edu.jxslu.schedule.domain.FirstRunNotices
@@ -57,6 +56,7 @@ import edu.jxslu.schedule.startActivityOutsideApp
 import edu.jxslu.schedule.ui.common.AppConfirmDialog
 import edu.jxslu.schedule.ui.common.AppNoticeVisuals
 import edu.jxslu.schedule.ui.common.AppPermissions
+import edu.jxslu.schedule.ui.common.AppTopBar
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
 import edu.jxslu.schedule.ui.common.DisclaimerDialog
 import edu.jxslu.schedule.ui.common.LicensesDialog
@@ -116,7 +116,7 @@ fun AboutUpdateScreen(
         }
     }
 
-    val updateClient = remember { UpdateCheckClient() }
+    val updateCenter = remember { Graph.updateCenter(context) }
     var updateChecking by remember { mutableStateOf(false) }
     var updateAvailable by remember { mutableStateOf<UpdateManifest?>(null) }
     var showUpdateDialog by remember { mutableStateOf(false) }
@@ -125,7 +125,7 @@ fun AboutUpdateScreen(
         updateChecking = true
         updateAvailable = null
         scope.launch {
-            val result = updateClient.check()
+            val result = updateCenter.checkNow()
             updateChecking = false
             when (result) {
                 is UpdateCheckResult.UpdateAvailable -> {
@@ -147,14 +147,10 @@ fun AboutUpdateScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
+                title = "关于与更新",
+                onBack = onBack,
                 windowInsets = WindowInsets.statusBars,
-                title = { Text("关于与更新") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
             )
         },
         snackbarHost = { AppSnackbarHost(snackbar) },
@@ -194,7 +190,7 @@ fun AboutUpdateScreen(
                 autoUpdateCheck?.let { checked ->
                     SettingSwitchRow(
                         title = "自动检查更新",
-                        subtitle = "启动时静默检查新版本；发现更新弹窗提醒，可忽略此版本",
+                        subtitle = "回到前台时静默检查；发现更新在今日页顶部显示",
                         checked = checked,
                         onCheckedChange = { value ->
                             scope.launch { repo.setAutoUpdateCheckEnabled(value) }
@@ -226,16 +222,15 @@ fun AboutUpdateScreen(
     }
     if (showUpdateDialog) {
         updateAvailable?.let { manifest ->
-            UpdateAvailableDialog(
+            UpdateDetailsSheet(
                 manifest = manifest,
                 onDismiss = { showUpdateDialog = false },
-                onIgnore = {
-                    showUpdateDialog = false
-                    scope.launch { repo.setIgnoredUpdateVersion(manifest.version) }
+                onSnooze = {
+                    updateCenter.snooze(manifest.version)
                     scope.launch {
                         snackbar.showNotice(
                             AppNoticeVisuals(
-                                "已忽略该版本，启动时不再自动提醒",
+                                "已设为稍后更新，24 小时内不再自动提醒",
                                 tone = NoticeTone.Success,
                             ),
                         )
@@ -417,14 +412,10 @@ fun PermissionsStorageScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
+                title = "权限与存储",
+                onBack = onBack,
                 windowInsets = pinnedStatusBars(),
-                title = { Text("权限与存储") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
             )
         },
         snackbarHost = { AppSnackbarHost(snackbar) },
@@ -602,14 +593,10 @@ fun TermsDeclarationsScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
+                title = "条款与声明",
+                onBack = onBack,
                 windowInsets = WindowInsets.statusBars,
-                title = { Text("条款与声明") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
             )
         },
     ) { padding ->

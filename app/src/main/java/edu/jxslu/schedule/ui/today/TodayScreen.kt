@@ -28,9 +28,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -59,8 +61,14 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -112,13 +120,16 @@ import edu.jxslu.schedule.domain.sectionRange
 import edu.jxslu.schedule.domain.sectionShortLabel
 import edu.jxslu.schedule.domain.TimeSlot
 import edu.jxslu.schedule.domain.UnlockFlowState
+import edu.jxslu.schedule.domain.UpdateManifest
 import edu.jxslu.schedule.data.qiekj.QiekjWateringSession
 import edu.jxslu.schedule.ui.common.ResumedTickerEffect
 import edu.jxslu.schedule.ui.common.AppCardRow
 import edu.jxslu.schedule.ui.common.AppCardDefaults
+import edu.jxslu.schedule.ui.common.AppHaptics
 import edu.jxslu.schedule.ui.common.AppConfirmDialog
 import edu.jxslu.schedule.ui.common.AppNoticeVisuals
 import edu.jxslu.schedule.ui.jwvw.JwImportOutcomeEffect
+import edu.jxslu.schedule.ui.me.hub.UpdateDetailsSheet
 import edu.jxslu.schedule.ui.common.LocalBottomBarClearance
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
 import edu.jxslu.schedule.ui.common.CourseDetailSheet
@@ -138,6 +149,8 @@ import edu.jxslu.schedule.ui.water.WaterEvent
 import edu.jxslu.schedule.ui.water.WaterUiState
 import edu.jxslu.schedule.ui.water.WaterViewModel
 import edu.jxslu.schedule.ui.theme.Motion
+import edu.jxslu.schedule.ui.theme.apple.AppleStyle
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -359,6 +372,14 @@ fun TodayScreen(
     var editing by remember { mutableStateOf<Course?>(null) }
     var editorOpen by remember { mutableStateOf(false) }
     var detailCourse by remember { mutableStateOf<Course?>(null) }
+    // 更新卡的数据来自进程级 UpdateCenter；点开时把当时的清单交给弹层，避免
+    // 「稍后更新」收起卡片时把正在退场的弹层内容一起抽空。
+    val updateCenter = remember(context) { Graph.updateCenter(context) }
+    val availableUpdate by updateCenter.available.collectAsStateWithLifecycle()
+    var updateDetailsManifest by remember { mutableStateOf<UpdateManifest?>(null) }
+    val openUpdateDetails: () -> Unit = {
+        availableUpdate?.let { updateDetailsManifest = it }
+    }
     var pendingDelete by remember { mutableStateOf<Course?>(null) }
     val snackbar = remember { SnackbarHostState() }
 
@@ -587,108 +608,107 @@ fun TodayScreen(
     }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         // 顶部 inset 由外层消费（防顶栏双倍空白）；底部导航栏 inset 已由外层底栏
         // 高度提供，内层 contentWindowInsets 归零防底部双倍空白。
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            TopAppBar(
-                // 顶部 inset 自取（DESIGN §4.22）：外层 JuwApp Scaffold 的 contentWindowInsets 已归零，
-                // 不再垫状态栏高度——课表页要把背景图铺到状态栏，顶部就只能由各页自己让位。
-                // 这里取 statusBars 后顶栏总高与改动前一致，不会出现双倍空白。
-                // 用钉住版：今日页的快捷方式会拉起外部应用，过渡期间系统栏瞬时归零的
-                // insets 不落地（2026-09-26 修「顶栏跳动」，见 pinnedStatusBars 的 KDoc）。
-                windowInsets = pinnedStatusBars(),
-                navigationIcon = {
-                    IconButton(onClick = onOpenDrawer) {
-                        Icon(
-                            imageVector = HugeIcons.Menu01,
-                            contentDescription = "打开生活侧栏",
-                        )
-                    }
-                },
-                title = {
-                    Column {
-                        Text(stringResource(R.string.tab_today))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = buildString {
-                                    // 日期用 M/d 短式（2026-10-20）：同一行还要放提示句，
-                                    // 「10月20日」在 360dp 上会先被挤掉周次
-                                    append("${state.date.monthValue}/${state.date.dayOfMonth}")
-                                    append(" 周${dayLabel(state.day)}")
-                                    if (state.week > 0) append(" · 第 ${state.week} 周")
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-                                // 日期**恒为内容宽、不参与让位**（2026-10-20 反转了 2026-10-12 的口径）：
-                                // 早先提示行先拿满整行、日期只分剩余宽度，结果是日期被压成「10月…」，
-                                // 而 24 字的提示自己仍然截断——两头都没救。日期是定位信息，
-                                // 提示是锦上添花；现在提示拿剩余宽度、超了省略，日期始终可读。
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            // 天气 / 课表提示（DESIGN §3.29）：**接在次标题同一行的后面**，
-                            // emoji + 一句话（18:00 前讲今天、之后讲明天）。
-                            // 天气句点它进天气详情页，课表句进课表页（2026-10-20 按 kind 分流）。
-                            //
-                            // 为什么不做成顶栏里的第三行：M3 的 TopAppBar 高度是固定的 64dp，
-                            // 标题区塞三行、用户又关掉「固定字体大小」时会被裁掉底边
-                            // （现有标题两行合计 44sp，加上第三行 16sp 已到 60sp，没有余量）。
-                            // 同一行渲染则任何字号下都只是省略号收尾，不会裁字。
-                            //
-                            // 2026-10-12 加动画：轮换时**交叉淡入淡出**（不硬切）；首次出现
-                            // （打开软件 / 数据刚到）额外加一点上浮，避免突然蹦出来。
-                            // 空态（功能关着 / 取不到数据）渲染零尺寸占位，不占位也不闪。
-                            AnimatedContent(
-                                targetState = weatherLine,
-                                transitionSpec = {
-                                    if (initialState == null) {
-                                        // 入场：淡入 + 轻微上浮
-                                        (fadeIn(Motion.page()) +
-                                            slideInVertically(Motion.page()) { it / 3 }) togetherWith
-                                            fadeOut(Motion.state())
-                                    } else {
-                                        // 轮换：交叉淡入淡出
-                                        fadeIn(Motion.page()) togetherWith fadeOut(Motion.page())
-                                    }
-                                },
-                                contentAlignment = Alignment.CenterStart,
-                                // 只拿日期之外剩下的宽度（日期先量），超了省略
-                                modifier = Modifier.weight(1f),
-                                label = "todayWeatherTip",
-                            ) { line ->
-                                if (line == null) {
-                                    // 首帧 / 无数据：零尺寸占位
-                                    Box(Modifier)
-                                } else {
-                                    Text(
-                                        text = line.text,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .clickable {
-                                                quickHaptics.tap()
-                                                when (line.kind) {
-                                                    TodayTip.Kind.Weather -> onOpenWeather()
-                                                    TodayTip.Kind.Schedule -> onOpenWeek()
-                                                }
-                                            }
-                                            // 竖向 4dp 是把命中区从一行字（约 14dp）撑到约 22dp，
-                                            // 标题区三行合计 62dp 仍在 TopAppBar 的 64dp 之内；
-                                            // 再加大就会顶出顶栏被裁，别动这个数
-                                            .padding(start = 6.dp, top = 4.dp, bottom = 4.dp),
+            if (LocalAppleStyle.current) {
+                // 苹果风大标题顶栏：状态栏避让仍走钉住的 pinnedStatusBars()，
+                // 菜单圆钮与标题同一行，日期 / 天气行与标题左缘对齐。
+                val appleDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+                val menuTop = if (appleDark) {
+                    Color(0xFF48484A).copy(alpha = 0.88f)
+                } else {
+                    Color.White.copy(alpha = 0.92f)
+                }
+                val menuBottom = if (appleDark) {
+                    Color(0xFF2C2C2E).copy(alpha = 0.88f)
+                } else {
+                    Color(0xFFE5E5EA).copy(alpha = 0.82f)
+                }
+                val menuRim = if (appleDark) Color.White.copy(alpha = 0.42f) else Color.White.copy(alpha = 0.95f)
+                val menuShade = if (appleDark) Color.Black.copy(alpha = 0.35f) else Color.Black.copy(alpha = 0.12f)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.background)
+                        .windowInsetsPadding(pinnedStatusBars())
+                        .padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 8.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .drawBehind {
+                                    drawCircle(brush = Brush.verticalGradient(listOf(menuTop, menuBottom)))
+                                    val stroke = 1.dp.toPx()
+                                    drawCircle(
+                                        brush = Brush.verticalGradient(
+                                            listOf(menuRim, Color.Transparent, menuShade),
+                                        ),
+                                        radius = size.minDimension / 2f - stroke / 2f,
+                                        style = Stroke(width = stroke),
                                     )
-                                }
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            IconButton(
+                                onClick = onOpenDrawer,
+                                modifier = Modifier.fillMaxSize(),
+                            ) {
+                                Icon(
+                                    imageVector = HugeIcons.Menu01,
+                                    contentDescription = "打开生活侧栏",
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(18.dp),
+                                )
                             }
                         }
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            text = stringResource(R.string.tab_today),
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = MaterialTheme.colorScheme.onBackground,
+                        )
                     }
-                },
-                // 顶栏不再挂快捷入口（2026-10-22 用户口径）：扫一扫 / 付款码 / 百宝箱
-                // 在左侧栏都有，顶栏那枚「+」是重复入口；收件箱入口在页面上的收件箱卡。
-            )
+                    Spacer(Modifier.height(1.dp))
+                    TodayHeaderSubtitle(
+                        state = state,
+                        weatherLine = weatherLine,
+                        onOpenWeather = onOpenWeather,
+                        onOpenWeek = onOpenWeek,
+                        quickHaptics = quickHaptics,
+                        modifier = Modifier.padding(start = 46.dp),
+                    )
+                }
+            } else {
+                TopAppBar(
+                    windowInsets = pinnedStatusBars(),
+                    navigationIcon = {
+                        IconButton(onClick = onOpenDrawer) {
+                            Icon(
+                                imageVector = HugeIcons.Menu01,
+                                contentDescription = "打开生活侧栏",
+                            )
+                        }
+                    },
+                    title = {
+                        Column {
+                            Text(stringResource(R.string.tab_today))
+                            TodayHeaderSubtitle(
+                                state = state,
+                                weatherLine = weatherLine,
+                                onOpenWeather = onOpenWeather,
+                                onOpenWeek = onOpenWeek,
+                                quickHaptics = quickHaptics,
+                                modifier = Modifier,
+                            )
+                        }
+                    },
+                )
+            }
         },
         snackbarHost = { AppSnackbarHost(snackbar) },
     ) { padding ->
@@ -747,7 +767,10 @@ fun TodayScreen(
                 ),
         ) {
             when {
-                state.loading -> TodayLoadingContent()
+                state.loading -> TodayLoadingContent(
+                    updateManifest = availableUpdate,
+                    onOpenUpdate = openUpdateDetails,
+                )
 
                 // 学期已配好、但今天已过最后一周：多半是切到了旧学期的课表。
                 // 这里**不能**再报「尚未开学或未配置学期」——学期明明配好了，那句是假话
@@ -776,6 +799,8 @@ fun TodayScreen(
                         repair = dormRepair,
                         guessPick = guessPick,
                         onOpenGuess = openGuess,
+                        updateManifest = availableUpdate,
+                        onOpenUpdate = openUpdateDetails,
                     )
                 }
 
@@ -789,6 +814,8 @@ fun TodayScreen(
                     repair = dormRepair,
                     guessPick = guessPick,
                     onOpenGuess = openGuess,
+                    updateManifest = availableUpdate,
+                    onOpenUpdate = openUpdateDetails,
                 )
 
                 state.totalCourseCount == 0 -> TodayEmptyContent(
@@ -801,6 +828,8 @@ fun TodayScreen(
                     repair = dormRepair,
                     guessPick = guessPick,
                     onOpenGuess = openGuess,
+                    updateManifest = availableUpdate,
+                    onOpenUpdate = openUpdateDetails,
                 )
 
                 else -> TodayContent(
@@ -814,6 +843,8 @@ fun TodayScreen(
                     repair = dormRepair,
                     guessPick = guessPick,
                     onOpenGuess = openGuess,
+                    updateManifest = availableUpdate,
+                    onOpenUpdate = openUpdateDetails,
                     kvcxRideState = kvcxRideState?.takeIf { kvcxInAppRide && kvcxLoggedIn },
                     // 卡片位置判据（2026-11-12）：**只认同步状态**（快趣单例的 state + 登录态）。
                     // `ebikeUseMode` 是 DataStore 冷流，新组合的第一帧恒是 `Default`（小程序方式，
@@ -864,6 +895,15 @@ fun TodayScreen(
                 threshold = TodayPullRefreshThreshold,
             )
         }
+    }
+
+    // 顶部更新卡点开：详情已随清单取回，直接展示；「稍后更新」走退场后再写延后。
+    updateDetailsManifest?.let { manifest ->
+        UpdateDetailsSheet(
+            manifest = manifest,
+            onDismiss = { updateDetailsManifest = null },
+            onSnooze = { updateCenter.snooze(manifest.version) },
+        )
     }
 
     // 只读详情（与课表页同口径）：编辑/删除是详情里的二级动作；
@@ -962,6 +1002,97 @@ fun TodayScreen(
         )
     }
 }
+
+/**
+ * 今日页顶栏副标题：日期 + 天气 / 课表提示。默认主题与苹果风共用同一份内容；
+ * 苹果风下日期改用系统灰、字号由外层 [edu.jxslu.schedule.ui.theme.apple.AppleTheme] 提供。
+ */
+@Composable
+private fun TodayHeaderSubtitle(
+    state: TodayState,
+    weatherLine: TodayTip?,
+    onOpenWeather: () -> Unit,
+    onOpenWeek: () -> Unit,
+    quickHaptics: AppHaptics,
+    modifier: Modifier = Modifier,
+) {
+    val apple = LocalAppleStyle.current
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = buildString {
+                // 日期用 M/d 短式（2026-10-20）：同一行还要放提示句，
+                // 「10月20日」在 360dp 上会先被挤掉周次
+                append("${state.date.monthValue}/${state.date.dayOfMonth}")
+                append(" 周${dayLabel(state.day)}")
+                if (state.week > 0) append(" · 第 ${state.week} 周")
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = if (apple) {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            } else {
+                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+            },
+            // 日期**恒为内容宽、不参与让位**（2026-10-20 反转了 2026-10-12 的口径）：
+            // 早先提示行先拿满整行、日期只分剩余宽度，结果是日期被压成「10月…」，
+            // 而 24 字的提示自己仍然截断——两头都没救。日期是定位信息，
+            // 提示是锦上添花；现在提示拿剩余宽度、超了省略，日期始终可读。
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        // 天气 / 课表提示（DESIGN §3.29）：**接在次标题同一行的后面**，
+        // emoji + 一句话（18:00 前讲今天、之后讲明天）。
+        // 天气句点它进天气详情页，课表句进课表页（2026-10-20 按 kind 分流）。
+        //
+        // 2026-10-12 加动画：轮换时**交叉淡入淡出**（不硬切）；首次出现
+        // （打开软件 / 数据刚到）额外加一点上浮，避免突然蹦出来。
+        // 空态（功能关着 / 取不到数据）渲染零尺寸占位，不占位也不闪。
+        AnimatedContent(
+            targetState = weatherLine,
+            transitionSpec = {
+                if (initialState == null) {
+                    // 入场：淡入 + 轻微上浮
+                    (fadeIn(Motion.page()) +
+                        slideInVertically(Motion.page()) { it / 3 }) togetherWith
+                        fadeOut(Motion.state())
+                } else {
+                    // 轮换：交叉淡入淡出
+                    fadeIn(Motion.page()) togetherWith fadeOut(Motion.page())
+                }
+            },
+            contentAlignment = Alignment.CenterStart,
+            // 只拿日期之外剩下的宽度（日期先量），超了省略
+            modifier = Modifier.weight(1f),
+            label = "todayWeatherTip",
+        ) { line ->
+            if (line == null) {
+                // 首帧 / 无数据：零尺寸占位
+                Box(Modifier)
+            } else {
+                Text(
+                    text = line.text,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable {
+                            quickHaptics.tap()
+                            when (line.kind) {
+                                TodayTip.Kind.Weather -> onOpenWeather()
+                                TodayTip.Kind.Schedule -> onOpenWeek()
+                            }
+                        }
+                        .padding(start = 6.dp, top = 4.dp, bottom = 4.dp),
+                )
+            }
+        }
+    }
+}
+
 /**
  * 开水面板宿主（2026-11-18）：**状态在这里收**，不在今日页根上收。
  *
@@ -1018,6 +1149,8 @@ private fun QzxyEntrySheetHost(
  */
 @Composable
 private fun TodayCenteredShell(
+    /** 顶部更新卡：有可更新版本时压在居中提示之上，空态 / 加载态也保持今日页第一项。 */
+    topContent: (@Composable () -> Unit)? = null,
     /** 贴底常驻内容（收件箱卡，含报修状态行）：空态也要有（余额预警不依赖学期）。 */
     bottomContent: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
@@ -1032,6 +1165,7 @@ private fun TodayCenteredShell(
             .fillMaxSize()
             .padding(bottom = clearance),
     ) {
+        topContent?.invoke()
         // fillMaxWidth 必须带：Box 默认 wrap 内容、crossAxis 左对齐，
         // 少了它整个居中态贴左（旧版加载态左偏的根因）。
         Box(
@@ -1048,8 +1182,15 @@ private fun TodayCenteredShell(
 
 /** 加载态：水滴呼吸居中（DESIGN §3.2），底部固定区照常在位（DESIGN §3.3「加载中不留白屏」）。 */
 @Composable
-private fun TodayLoadingContent() {
-    TodayCenteredShell {
+private fun TodayLoadingContent(
+    updateManifest: UpdateManifest?,
+    onOpenUpdate: () -> Unit,
+) {
+    TodayCenteredShell(
+        topContent = updateManifest?.let { manifest ->
+            { UpdateTodayCard(version = manifest.version, onClick = onOpenUpdate) }
+        },
+    ) {
         LoadingHint("正在读取本机课表")
     }
 }
@@ -1073,6 +1214,8 @@ private fun TodayEmptyContent(
     /** 「猜你想用」推荐（DESIGN §3.33）；null = 当前时段不出卡。 */
     guessPick: GuessPick? = null,
     onOpenGuess: (GuessPick) -> Unit = {},
+    updateManifest: UpdateManifest? = null,
+    onOpenUpdate: () -> Unit = {},
 ) {
     val bottom: @Composable () -> Unit = {
         Column {
@@ -1087,7 +1230,12 @@ private fun TodayEmptyContent(
             )
         }
     }
-    TodayCenteredShell(bottomContent = bottom) {
+    TodayCenteredShell(
+        topContent = updateManifest?.let { manifest ->
+            { UpdateTodayCard(version = manifest.version, onClick = onOpenUpdate) }
+        },
+        bottomContent = bottom,
+    ) {
         EmptyHint(title, body, actionLabel, onAction)
     }
 }
@@ -1097,6 +1245,9 @@ private fun TodayContent(
     state: TodayState,
     homework: PendingHomework,
     textbookTitles: Map<String, List<String>>,
+    /** 有可更新版本时的顶部橙色矮卡；始终排在今日页所有卡片之前。 */
+    updateManifest: UpdateManifest? = null,
+    onOpenUpdate: () -> Unit = {},
     onOpenCourse: (Course) -> Unit,
     onOpenHomeworkTodo: () -> Unit,
     onOpenInbox: () -> Unit = {},
@@ -1221,6 +1372,15 @@ private fun TodayContent(
             modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(bottom = 16.dp + clearance),
         ) {
+            // 更新卡固定为今日页第一项：先于进行中服务卡与课程区，随列表滚动。
+            updateManifest?.let { manifest ->
+                item(key = "app-update") {
+                    UpdateTodayCard(
+                        version = manifest.version,
+                        onClick = onOpenUpdate,
+                    )
+                }
+            }
             // 在案骑行：服务卡置顶（见上面 rideInProgress 的说明）。无骑行时它在作业卡之后。
             if (rideInProgress) {
                 item(key = "active-services") { activeServicesCard(Modifier.animateItem()) }
@@ -1346,8 +1506,10 @@ private fun rememberSectionColumnWidth(courses: List<Course>): Dp {
 /**
  * 今日页统一课程卡（2026-10-13）：一列到底，三种形态**就地**切换。
  *
- * - **未上**：课程色 16% 底 + 左列节次/时间 + 竖分隔 + 课名（+ 教材）/ 地点·教师（+ 备注）
- * - **正在上 / 下一节**：现版焦点卡形态——主色 8% 底 + 左缘主色竖条 + 状态行（含倒计时）
+ * 默认主题：沿用 2026-10-13 的描边卡（课程色 16% 底 / 焦点主色 8% 底 + 左缘主色竖条）。
+ * 苹果主题（[LocalAppleStyle] = true）：surface 白卡 + 22dp 圆角 + 轻阴影，左缘用课程色条保留课程身份。
+ * - **未上**：surface 底 + 左缘课程色条 + 左列节次/时间 + 竖分隔 + 课名（+ 教材）/ 地点·教师（+ 备注）
+ * - **正在上 / 下一节**：主色 12% 混 surface 底 + 左缘主色条 + 状态行（含倒计时）
  *   + 进度条（仅正在上）；左列节次/时间收起（宽度与透明度过渡）
  * - **已上完**：整卡置灰 + 右端「已下课」
  *
@@ -1374,12 +1536,23 @@ private fun TodayCourseCard(
     val accent = courseColor(course.colorIndex)
     val focused = ongoing || isNext
     val haptics = rememberAppHaptics()
+    val apple = LocalAppleStyle.current
+    val cardSurface = MaterialTheme.colorScheme.surface
+    val cardShape = if (apple) AppleStyle.CardShape else AppCardDefaults.Shape
 
     val background by animateColorAsState(
-        targetValue = when {
-            focused -> primary.copy(alpha = 0.08f)
-            done -> onSurface.copy(alpha = 0.04f)
-            else -> accent.copy(alpha = 0.16f)
+        targetValue = if (apple) {
+            when {
+                focused -> lerp(cardSurface, primary, 0.12f)
+                done -> lerp(cardSurface, onSurface, 0.05f)
+                else -> cardSurface
+            }
+        } else {
+            when {
+                focused -> primary.copy(alpha = 0.08f)
+                done -> onSurface.copy(alpha = 0.04f)
+                else -> accent.copy(alpha = 0.16f)
+            }
         },
         animationSpec = Motion.page(),
         label = "todayCourseBg",
@@ -1390,9 +1563,19 @@ private fun TodayCourseCard(
         animationSpec = Motion.page(),
         label = "todayCourseFaded",
     )
-    // 左缘主色竖条：仅焦点态显示，走透明度过渡（避免切换时竖条突然出现 / 消失）
+    // 默认主题：焦点态才显示左缘主色竖条（透明度过渡）
     val barAlpha by animateFloatAsState(
         targetValue = if (focused) 1f else 0f,
+        animationSpec = Motion.page(),
+        label = "todayCourseBarAlpha",
+    )
+    // 苹果主题：左缘色条始终显示，课程色标识课程，焦点态切主色，已上完淡出
+    val barColor by animateColorAsState(
+        targetValue = when {
+            focused -> primary
+            done -> onSurface.copy(alpha = 0.22f)
+            else -> accent
+        },
         animationSpec = Motion.page(),
         label = "todayCourseBar",
     )
@@ -1419,13 +1602,22 @@ private fun TodayCourseCard(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp)
-            .clip(AppCardDefaults.Shape)
+            .padding(horizontal = 16.dp, vertical = if (apple) 5.dp else 4.dp)
+            .clip(cardShape)
             .background(background)
-            // 左缘主色竖条用绘制而不是子节点：无界高度下 fillMaxHeight 是 no-op，
+            // 左缘竖条用绘制而不是子节点：无界高度下 fillMaxHeight 是 no-op，
             // 而 IntrinsicSize.Min 与 AnimatedVisibility 的固有尺寸测量不兼容，故画出来。
             .drawBehind {
-                if (barAlpha > 0f) {
+                if (apple) {
+                    val inset = 13.dp.toPx()
+                    val barWidth = 4.dp.toPx()
+                    drawRoundRect(
+                        color = barColor,
+                        topLeft = Offset(0f, inset),
+                        size = Size(barWidth, (size.height - inset * 2).coerceAtLeast(0f)),
+                        cornerRadius = CornerRadius(barWidth / 2f),
+                    )
+                } else if (barAlpha > 0f) {
                     val inset = 11.dp.toPx()
                     drawRect(
                         color = primary.copy(alpha = barAlpha),
@@ -1438,9 +1630,11 @@ private fun TodayCourseCard(
                 haptics.tap()
                 onClick()
             }
-            // 卡内统一内缩（与 AppCardDefaults.Padding 同档）：左列节次/时间与课名都从这里起，
-            // 不再让节次贴住卡片左缘（2026-10-13 真机反馈「节数和课程都偏左」）
-            .padding(horizontal = 14.dp, vertical = 11.dp),
+            // 苹果风内缩 16/13dp；默认主题保持原 14/11dp。
+            .padding(
+                horizontal = if (apple) 16.dp else 14.dp,
+                vertical = if (apple) 13.dp else 11.dp,
+            ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // 左列：节次 + 起始时刻。焦点态宽度收成 0（外框裁剪，内容不压缩）

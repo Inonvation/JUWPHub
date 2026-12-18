@@ -1,4 +1,5 @@
 package edu.jxslu.schedule.ui.toolbox
+import edu.jxslu.schedule.ui.common.AppTopBar
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -107,15 +108,10 @@ fun CainiaoQueryScreen(onBack: () -> Unit) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                // 钉住版 insets：本页会拉起菜鸟（外部应用），口径同其余工具页
+            AppTopBar(
+                title = "菜鸟批量查",
+                onBack = onBack,
                 windowInsets = pinnedStatusBars(),
-                title = { Text("菜鸟批量查") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
             )
         },
         // 主操作冻结在底部（DESIGN §4.47）：输入框与计数行留在内容里

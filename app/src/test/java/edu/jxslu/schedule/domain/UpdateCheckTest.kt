@@ -76,27 +76,56 @@ class UpdateCheckTest {
         assertFalse(UpdateCheck.isNewer("2.3.0", "bad"))
     }
 
-    // ---------- 自动检查的忽略过滤（shouldAutoPrompt） ----------
+    // ---------- 自动检查节流 / 失败退避 ----------
 
     @Test
-    fun `没忽略过任何版本时自动弹`() {
-        assertTrue(UpdateCheck.shouldAutoPrompt("2.3.0", ""))
+    fun `首次自动检查立即执行_十分钟内不重复_到点恢复`() {
+        val interval = UpdateCheck.AUTO_CHECK_INTERVAL_MILLIS
+        assertTrue(UpdateCheck.shouldAutoCheck(nowElapsedMillis = 5_000L, lastAttemptElapsedMillis = 0L))
+        assertFalse(UpdateCheck.shouldAutoCheck(nowElapsedMillis = 10_000L + interval - 1, lastAttemptElapsedMillis = 10_000L))
+        assertTrue(UpdateCheck.shouldAutoCheck(nowElapsedMillis = 10_000L + interval, lastAttemptElapsedMillis = 10_000L))
+        // 时钟回拨不能让自动检查无限停摆
+        assertTrue(UpdateCheck.shouldAutoCheck(nowElapsedMillis = 9_000L, lastAttemptElapsedMillis = 10_000L))
     }
 
     @Test
-    fun `空白忽略值视为未忽略`() {
-        assertTrue(UpdateCheck.shouldAutoPrompt("2.3.0", "   "))
+    fun `连续失败按指数退避且封顶三十分钟`() {
+        assertEquals(30_000L, UpdateCheck.retryDelayMillis(1))
+        assertEquals(60_000L, UpdateCheck.retryDelayMillis(2))
+        assertEquals(120_000L, UpdateCheck.retryDelayMillis(3))
+        assertEquals(30L * 60L * 1000L, UpdateCheck.retryDelayMillis(20))
+    }
+
+    // ---------- 「稍后更新」限时延后 ----------
+
+    @Test
+    fun `稍后更新只压住同版本二十四小时`() {
+        val now = 1_000_000L
+        val until = UpdateCheck.snoozeUntil(now)
+        assertEquals(now + 24L * 60L * 60L * 1000L, until)
+
+        assertFalse(
+            UpdateCheck.shouldShowUpdateCard("2.3.0", "2.2.0", "2.3.0", until, now + 1),
+        )
+        // 截止时刻一到立即恢复（半开窗口 [now, until)）
+        assertTrue(
+            UpdateCheck.shouldShowUpdateCard("2.3.0", "2.2.0", "2.3.0", until, until),
+        )
     }
 
     @Test
-    fun `忽略的版本不再自动弹`() {
-        assertFalse(UpdateCheck.shouldAutoPrompt("2.3.0", "2.3.0"))
-    }
-
-    @Test
-    fun `出现不同版本恢复自动弹`() {
-        // 忽略的是旧版本、清单已到更高版本：恢复弹（手动检查本来就不经过这里）
-        assertTrue(UpdateCheck.shouldAutoPrompt("2.4.0", "2.3.0"))
+    fun `延后期间出现更高版本立即提示_非新版本不显示`() {
+        val now = 1_000_000L
+        val until = UpdateCheck.snoozeUntil(now)
+        assertTrue(
+            UpdateCheck.shouldShowUpdateCard("2.4.0", "2.2.0", "2.3.0", until, now + 1),
+        )
+        assertTrue(
+            UpdateCheck.shouldShowUpdateCard("2.3.0", "2.2.0", "", 0L, now),
+        )
+        assertFalse(
+            UpdateCheck.shouldShowUpdateCard("2.2.0", "2.2.0", "", 0L, now),
+        )
     }
 
     // ---------- 下载链接 ----------

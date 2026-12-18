@@ -31,6 +31,7 @@ import edu.jxslu.schedule.R
 import edu.jxslu.schedule.SubpageScreen
 import edu.jxslu.schedule.ui.common.LoadingHint
 import edu.jxslu.schedule.ui.common.LocalBottomBarClearance
+import edu.jxslu.schedule.ui.common.AppTopBar
 import edu.jxslu.schedule.ui.common.SettingItem
 import edu.jxslu.schedule.ui.common.SettingSwitchRow
 import edu.jxslu.schedule.ui.common.SettingsSection
@@ -81,16 +82,11 @@ fun SettingsScreen(
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            TopAppBar(
+            AppTopBar(
+                title = stringResource(R.string.settings_title),
+                onBack = onBack,
                 windowInsets = WindowInsets.statusBars,
-                navigationIcon = {
-                    if (onBack != null) {
-                        IconButton(onClick = onBack) {
-                            Icon(HugeIcons.ArrowLeft01, contentDescription = "返回")
-                        }
-                    }
-                },
-                title = { Text(stringResource(R.string.settings_title)) },
+                backIcon = HugeIcons.ArrowLeft01,
             )
         },
     ) { padding ->

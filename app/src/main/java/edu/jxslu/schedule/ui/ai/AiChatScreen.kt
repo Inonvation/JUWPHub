@@ -1,4 +1,5 @@
 package edu.jxslu.schedule.ui.ai
+import edu.jxslu.schedule.ui.common.AppTopBar
 
 import android.content.ClipboardManager
 import android.content.Context
@@ -187,13 +188,10 @@ fun AiChatScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("智能调课", style = MaterialTheme.typography.titleMedium) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
+            AppTopBar(
+                title = "智能调课",
+                onBack = onBack,
+                titleStyle = MaterialTheme.typography.titleMedium,
                 actions = {
                     IconButton(onClick = onOpenHistory) {
                         Icon(HugeIcons.History, contentDescription = "调课记录")

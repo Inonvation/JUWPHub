@@ -403,6 +403,7 @@ action/category：小组件点击与通知跳板都不带，它们该正常起�
 | 色块质感 | 对齐 WakeUp：实色粉彩 + **按底色亮度自动取文字色**（onCourseColor；2026-10-18 修正：16 色粉彩配白字实测 2.07–3.45:1，全部低于 WCAG AA 大字下限 3:1，配深色字为 5.05–8.39:1）、**白色虚线描边可关（默认关）**、内容顶部起排（课名 → @地点）、教师沉到块底、色块四周只留 1dp（几乎填满格子）、无左侧强调条。此前居中排版让多行课名的块上下留白不均、教师位置漂移；现居中/顶部起排均可在显示设置切换（默认居中） |
 | 深色 | 跟随系统 + 手动覆盖 |
 | 字体 | 系统字体栈（**不内置字体**，release 包约 5.5MB）；排版表全角色显式钉死在 `ui/theme/Type.kt`（数值 = material3 1.3.0 生效值，防依赖升级漂移）。**字体缩放锁定**（「固定字体大小」，2026-10-09，默认开）：全 App 文字按固定倍率渲染、不随系统「字体大小」缩放——**0.9×**（2026-10-09 真机核定：1.0× 观感偏大，收到 0.9×；倍率定义在 `domain/FontScalePolicy.LockedScale`，是观感基准，要改想清楚）。落点唯一——`JuwRoot` 覆盖 `LocalDensity.fontScale`；只覆盖 fontScale，密度（dp/px）与一切按 dp 的几何不受影响。字号按列宽分档见「课表字号」行 |
+| 苹果风主题（2026-12-17 实验，底栏按 iOS 26 液态玻璃重做） | 主题风格由 `ThemeStyle` 选择（`DisplayPrefs.themeStyle`，默认 `Default` 原 Material3；`Apple` 为实验苹果风，入口「设置 → 外观与交互 → 主题风格」）。苹果风代码独立在 `ui/theme/apple/`：`AppleTheme.kt` 以中性色为主（浅色底 `F2F2F7` / 白卡、深色底 `000000` / `1C1C1E` 卡，M3 `primary` / `secondary` / `tertiary` 全为石墨灰阶，浅色主色 `1C1C1E`、深色主色 `F2F2F7`），系统蓝只通过 `AppleStyle.accent` 用于底栏选中强调色与 `AppCard` 高亮边框，`AppSwitch` 苹果分支用系统绿 `34C759` / `30D158` 的开启轨和白色拇指；`primary` 不再充当全局蓝，正文、图标、TextButton、Checkbox、Slider 等默认随之回到中性，默认主题不受影响。沿用默认 `JuwTypography` 字号（不放大）、22dp 圆角无描边无投影 grouped 卡片；`JuwRoot` 在 `themeStyle == Apple` 时统一包住全部 Activity；`LocalAppleStyle` 让 `AppCard` / `SectionHeader` / `InboxTodayCard`、设置分组 `SettingsSection` 与设置副标题全局切换为苹果风。设置行图标底座默认主题保持 34dp 浅蓝底描边图标，苹果风改为 34dp 系统灰底（`surfaceVariant`）+ 灰色描边图标（`onSurfaceVariant`），不再整页图标同染一个蓝；`SettingChoiceRow` 分段控件切为白 / 灰 iOS 样式；苹果风下「主题配色」「动态取色」置灰并由 iOS 系统色接管。全应用所有使用 Material `TopAppBar` 的页面（设置、教务、成绩、选课、作业、笔记、天气、水务、问渠、百宝箱等）都改走 `AppTopBar`：苹果分支为 44dp（带副标题时 52dp）、onSurface 返回箭头、16sp 半粗标题的 `ApplePageTopBar`，默认主题仍走原 M3 `TopAppBar`。今日页与教务主页继续用自己的大标题顶栏。今日页顶栏 36dp 玻璃菜单圆钮 + 24sp 标题，教务顶栏透明大标题。`AppleTabBar.kt` + `AppleDockGeometry.kt` + `AppleDockDrag.kt` 按手机上酷安 16.6.5 的 iOS 26 风格重写（2026-12-18 第三次）：底层移植 Kyant0/AndroidLiquidGlass 的 backdrop（`com.kyant.backdrop`，Apache-2.0，源码在 app/src/main/java/com/kyant/backdrop，许可证 third_party/kyant-backdrop/LICENSE；1.0.6 源码针对本项目 Compose 1.7.4 / Kotlin 2.1.21 的 5 处本地适配见 `.agents/rules/nav-window.md`）。底栏为悬浮玻璃胶囊：左右各 42dp、最大宽 340dp（411dp 手机上约 327.4dp）、高 56dp，内缩 4dp 放 48dp 高的一排图标+标签（图标 28dp、标签 10sp/12sp、间距 2dp）；2026-12-18 用户反馈原 21dp 铺满屏的宽度太长，按 Kyant 示例的 36dp 水平留白收窄，深色叠 `#121212@40%`、浅色叠 `#FAFAFA@40%`。玻璃胶囊常驻 vibrancy + blur(8dp) + lens(24dp, 24dp)。选中项是一块 48dp 高、宽 = 一格的玻璃透镜：静置叠白/黑 10%（深色白、浅色黑）作选中托片；按下进度 0→1 时折射 10dp / 弯折 14dp 并开启色散；宽度 ×78/56 ≈ 1.393，高度单独 ×`AppleDockPressedHeightScale = 1.56`（48dp → 74.88dp，比 56dp 胶囊上下各探出约 9.4dp；同倍只有 66.9dp，1.65 的 79.2dp 又过高）；出现高光/投影/内阴影并叠 3% 黑。按住期间可见行选中色关闭（`lensPressed = pressProgress >= 0.2f`），只有透镜遮住的强调色副本在胶囊内透出蓝色。透镜采样「页面 `LayerBackdrop` + 隐藏的 accent 色图标副本 `tabsBackdrop`」的合成，因此透镜里透出被放大（按下时 1.2×）并染成选中色的导航栏图标与文字；模糊与折射都由 backdrop 完成，苹果分支不再用 Haze、不再手动录 GraphicsLayer。运动：位置 spring(1,1000)、速度 spring(.5,300)、按压 spring(1,1000)、缩放 X spring(.6,250)/Y spring(.7,250)，速度驱动两轴反向的果冻形变，整条底栏随拖动最多平移 4dp；整条底栏最上层透明手势层在 Initial 阶段消费，按下任意格透镜立即浮起并滑到该格、拖动按触点绝对位置跟手、松手吸附最近格（外部切页仍走 press→滑→release）。`AppBottomBar` 在苹果风下不论「悬浮导航栏」开关都走同一副悬浮形态；主页面内容铺到底栏后方（今日列表 `contentPadding`、课表页扣网格净空 + 底部 `Spacer`），默认主题仍走原 M3 分支 |
 | 课表字号 | 网格行高按可用高度算死（11 行约 45–50dp），格子里的文字却是 sp，极端字号下会顶出色块，因此网格内**单独定字号**：无极滑块，单位是**课名目标字号（dp），范围 8–14dp**（真机确认 12dp 起课名开始明显截断，上限收到 14），网格内其余文字按同一倍率等比缩放；未调过时跟随**当前生效的字体缩放**（`FontScalePolicy`，锁定开启 = 0.9× → 课名基准 × 0.9；关掉锁定则跟随系统，仍按基准 × 系统倍率夹取）；用户拖动后即为权威值（绝对 dp，不随系统/列数漂移），可一键还原。「跟随」槽措辞跟着锁定态走：锁定显示「默认」，未锁定显示「跟随系统」。存储键 `grid_font_dp`；旧倍率键 `grid_font_scale` 仅作读路径折算迁移（×11sp 基准） |
 | 图标 | HugeIcons stroke 2px；禁止 emoji 当功能图标 |
 | 加载态（2026-09-20 统一） | 全屏/整页级加载统一 `ui/common/LoadingHint`：**水滴呼吸动画**（`Droplet` 主色 34dp，scale 1→1.12 + alpha 0.72→1，700ms 往复）+ 主文案（bodyMedium）+ 可选副文案（bodySmall 55%），内容双居中。替代裸 `CircularProgressIndicator`（无品牌感）与「`EmptyHint` 文字版当加载态」（不居中、无加载感）。**行内小 spinner 不收编**（按钮内、行尾的 16–24dp 进度指示保持 M3 默认）。居中陷阱：外层容器在 Column 里用 `weight(1f)` 占位时必须同时 `fillMaxWidth()`——Box 默认 wrap 内容、crossAxis 左对齐，今日页加载态左偏即此根因 |
@@ -425,6 +426,16 @@ action/category：小组件点击与通知跳板都不带，它们该正常起�
 ### 3.3 关键屏交互要点
 
 **今日**
+
+> **更新卡（2026-12-18）**：自动检查发现新版本后**不再自动弹窗**，今日页顶栏下第一项
+> 出橙色矮卡（`UpdateTodayCard`，约 48dp 高：更新图标 +「发现新版本 vX.Y.Z」+ 右箭头，
+> 底色取 `semanticColors.warning` 的 16% 透明容器色，浅/深主题自动适配）。它排在
+> 进行中服务卡与今日课程之前，正常内容随列表滚动；加载 / 空课表状态也固定在顶部。
+> 整卡点击打开 `UpdateDetailsSheet`：更新日志、SHA-256、镜像 / GitHub 下载与「稍后更新」。
+> 「稍后更新」仅压住**同版本 24 小时**，到期恢复；期间出现更高版本立即提示；手动检查
+> 不读延后。旧的「忽略此版本」永久忽略逻辑已删。自动检查在回到前台时立即发起（IO，
+> 不占首帧），10 分钟内不重复；三个即时源并发对冲（900ms 未回启备用，首个合法响应胜出，
+> 整轮 6 秒封顶），失败 30 秒起指数退避、最长 30 分钟，成功或手动成功清零。
 
 > **2026-10-13 改版：今日课程改为「单列列表 + 就地焦点卡」。** 下面 351–412 行那套
 > 「焦点卡置顶 + 单时间轴 + 下方列表」已被取代，口径如下：

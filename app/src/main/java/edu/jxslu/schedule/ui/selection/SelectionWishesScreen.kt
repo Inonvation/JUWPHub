@@ -1,4 +1,5 @@
 package edu.jxslu.schedule.ui.selection
+import edu.jxslu.schedule.ui.common.AppTopBar
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -176,13 +177,10 @@ fun SelectionWishesScreen(onBack: () -> Unit) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("预选清单", style = MaterialTheme.typography.titleMedium) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
+            AppTopBar(
+                title = "预选清单",
+                onBack = onBack,
+                titleStyle = MaterialTheme.typography.titleMedium,
                 actions = {
                     IconButton(
                         onClick = { loadHits() },

@@ -1,4 +1,5 @@
 package edu.jxslu.schedule.ui.ai
+import edu.jxslu.schedule.ui.common.AppTopBar
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -96,13 +97,10 @@ fun AiHistoryScreen(onBack: () -> Unit) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("调课记录", style = MaterialTheme.typography.titleMedium) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
+            AppTopBar(
+                title = "调课记录",
+                onBack = onBack,
+                titleStyle = MaterialTheme.typography.titleMedium,
             )
         },
         snackbarHost = { AppSnackbarHost(snackbar) },

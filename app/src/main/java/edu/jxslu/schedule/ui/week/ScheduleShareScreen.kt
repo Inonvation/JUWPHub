@@ -1,4 +1,5 @@
 package edu.jxslu.schedule.ui.week
+import edu.jxslu.schedule.ui.common.AppTopBar
 
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
@@ -281,13 +282,9 @@ fun ScheduleShareScreen(
         Scaffold(
             modifier = Modifier.fillMaxSize(),
             topBar = {
-                TopAppBar(
-                    title = { Text("导出为图片") },
-                    navigationIcon = {
-                        IconButton(onClick = { if (!busy) onBack() }) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                        }
-                    },
+                AppTopBar(
+                    title = "导出为图片",
+                    onBack = { if (!busy) onBack() },
                 )
             },
             snackbarHost = { AppSnackbarHost(snackbar) },

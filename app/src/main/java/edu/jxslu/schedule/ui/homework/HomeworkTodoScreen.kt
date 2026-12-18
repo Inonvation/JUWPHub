@@ -1,4 +1,5 @@
 package edu.jxslu.schedule.ui.homework
+import edu.jxslu.schedule.ui.common.AppTopBar
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -87,14 +88,7 @@ fun HomeworkTodoScreen(
     Scaffold(
         snackbarHost = { AppSnackbarHost(snackbar) },
         topBar = {
-            TopAppBar(
-                title = { Text("作业") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
-            )
+            AppTopBar(title = "作业", onBack = onBack)
         },
     ) { padding ->
         val summary = pending

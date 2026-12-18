@@ -1,4 +1,5 @@
 package edu.jxslu.schedule.ui.ujing
+import edu.jxslu.schedule.ui.common.AppTopBar
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
@@ -89,14 +90,7 @@ fun UjingOrderScreen(onBack: () -> Unit = {}) {
     val draft by draftStore.draft.collectAsStateWithLifecycle()
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("确认下单") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
-            )
+            AppTopBar(title = "确认下单", onBack = onBack)
         },
     ) { padding ->
         val current = draft

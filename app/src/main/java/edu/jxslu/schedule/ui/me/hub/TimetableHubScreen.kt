@@ -49,6 +49,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import edu.jxslu.schedule.Graph
 import edu.jxslu.schedule.data.DefaultData
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
+import edu.jxslu.schedule.ui.common.AppTopBar
 import edu.jxslu.schedule.ui.common.SettingItem
 import edu.jxslu.schedule.ui.common.SettingsSection
 import edu.jxslu.schedule.ui.common.SettingsTag
@@ -105,14 +106,7 @@ fun TimetableHubScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("课表") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
-            )
+            AppTopBar(title = "课表", onBack = onBack)
         },
         snackbarHost = { AppSnackbarHost(snackbar) },
     ) { padding ->

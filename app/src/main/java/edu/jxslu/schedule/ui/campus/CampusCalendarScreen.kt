@@ -1,4 +1,5 @@
 package edu.jxslu.schedule.ui.campus
+import edu.jxslu.schedule.ui.common.AppTopBar
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -80,13 +81,10 @@ fun CampusCalendarScreen(onBack: () -> Unit) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("校历") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(HugeIcons.ArrowLeft01, contentDescription = "返回")
-                    }
-                },
+            AppTopBar(
+                title = "校历",
+                onBack = onBack,
+                backIcon = HugeIcons.ArrowLeft01,
                 actions = {
                     IconButton(
                         onClick = {

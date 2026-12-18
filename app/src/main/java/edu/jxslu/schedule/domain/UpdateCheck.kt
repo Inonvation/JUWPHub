@@ -8,8 +8,8 @@ import kotlinx.serialization.json.Json
  *
  * 数据源 = 开发者仓库镜像 `docs-public/update/latest.json`（同校历 §4.34 的公开仓库
  * 镜像模式），**不请求 api.github.com**——GitHub API 域名国内直连经常不通。清单走
- * [RepoMirror] 的多源轮询（gh-proxy 加速 → jsdelivr → raw 兜底）后第一个可达的源
- * 就能给出版本、日志与直链；直链本身由发版口径推出（tag = versionName、资产名
+ * [RepoMirror.freshUrls] 的即时源（两个加速源 + raw，排除有小时级缓存的 jsDelivr），
+ * 由客户端并发对冲取首个合法响应；直链本身由发版口径推出（tag = versionName、资产名
  * `JUWPHub-<版本>.apk`，见 `.agents/skills/publish-release/SKILL.md`），
  * 不需要查 API。
  *
@@ -26,8 +26,23 @@ object UpdateCheck {
     /** 清单在仓库内的相对路径（多源完整地址由 [RepoMirror] 拼出）。 */
     private const val MANIFEST_PATH = "docs-public/update/latest.json"
 
-    /** App 侧按顺序轮询的清单地址（第一个成功即用；源顺序见 [RepoMirror]）。 */
-    val LIST_URLS: List<String> = RepoMirror.urls(MANIFEST_PATH)
+    /**
+     * App 侧并发对冲的清单地址（首个合法响应即用）。
+     *
+     * 版本判断不能吃 jsDelivr 的小时级分支缓存：旧清单会把新版本误判成「已是最新」，
+     * 所以更新检查只用即时源，不走 [RepoMirror.urls] 的完整 CDN 列表。
+     */
+    val LIST_URLS: List<String> = RepoMirror.freshUrls(MANIFEST_PATH)
+
+    /** 同一进程里两次自动检查的最小间隔；回前台更频繁时不重复发请求。 */
+    const val AUTO_CHECK_INTERVAL_MILLIS: Long = 10L * 60L * 1000L
+
+    /** 「稍后更新」的延后时长：只压住同一版本的自动提醒，不做永久忽略。 */
+    const val SNOOZE_DURATION_MILLIS: Long = 24L * 60L * 60L * 1000L
+
+    /** 自动检查失败后的首次重试间隔；连续失败按指数增长，封顶 [RETRY_MAX_MILLIS]。 */
+    const val RETRY_BASE_MILLIS: Long = 30L * 1000L
+    const val RETRY_MAX_MILLIS: Long = 30L * 60L * 1000L
 
     /** GitHub 直链前缀：`releases/download/<版本>/<资产名>`。 */
     private const val DOWNLOAD_BASE: String =
@@ -99,13 +114,38 @@ object UpdateCheck {
         return false
     }
 
+    /** 距上次自动检查是否已过最小间隔；时钟回拨时重查，避免无限等待。 */
+    fun shouldAutoCheck(nowElapsedMillis: Long, lastAttemptElapsedMillis: Long): Boolean =
+        lastAttemptElapsedMillis <= 0L ||
+            nowElapsedMillis < lastAttemptElapsedMillis ||
+            nowElapsedMillis - lastAttemptElapsedMillis >= AUTO_CHECK_INTERVAL_MILLIS
+
+    /** 连续失败后的重试间隔：30s、60s、120s… 最长 30 分钟。 */
+    fun retryDelayMillis(consecutiveFailures: Int): Long {
+        val exponent = (consecutiveFailures - 1).coerceIn(0, 10)
+        return minOf(RETRY_MAX_MILLIS, RETRY_BASE_MILLIS * (1L shl exponent))
+    }
+
+    /** 「稍后更新」写入的截止时刻。 */
+    fun snoozeUntil(nowWallMillis: Long): Long = nowWallMillis + SNOOZE_DURATION_MILLIS
+
     /**
-     * 自动检查（冷启动）是否应弹「发现新版本」：忽略过这个版本就不再弹，
-     * 出现更高版本恢复。**手动检查不经过这里**——关于页点「检查更新」永远弹。
-     * 空白视为未忽略（偏好缺省 / 脏值）。
+     * 今日页是否显示更新卡：确实有更高版本，且不在同版本的「稍后更新」窗口内。
+     *
+     * 延后只认同一版本；窗口内发布更高版本立即重新提示。手动检查不读这个判定。
      */
-    fun shouldAutoPrompt(latestVersion: String, ignoredVersion: String): Boolean =
-        ignoredVersion.isBlank() || latestVersion != ignoredVersion
+    fun shouldShowUpdateCard(
+        latestVersion: String,
+        currentVersionName: String,
+        snoozedVersion: String,
+        snoozedUntilWallMillis: Long,
+        nowWallMillis: Long,
+    ): Boolean {
+        if (!isNewer(latestVersion, currentVersionName)) return false
+        val sameVersionSnoozed = snoozedVersion == latestVersion &&
+            snoozedUntilWallMillis > nowWallMillis
+        return !sameVersionSnoozed
+    }
 
     /** GitHub Releases 直链（tag 与资产名都是发版口径的确定性值，不用查 API）。 */
     fun githubDownloadUrl(manifest: UpdateManifest): String =
@@ -141,4 +181,10 @@ data class UpdateManifest(
     val notes: String,
     /** 镜像下载前缀（gh-proxy 类，`https://` 开头）；空 = 镜像通道不可用。 */
     val mirrorPrefix: String,
+)
+
+/** 一次「稍后更新」：同一版本到 [untilWallMillis] 前不自动展示更新卡。 */
+data class UpdateSnooze(
+    val version: String,
+    val untilWallMillis: Long,
 )

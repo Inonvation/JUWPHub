@@ -1,4 +1,5 @@
 package edu.jxslu.schedule.ui.notes
+import edu.jxslu.schedule.ui.common.AppTopBar
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -95,14 +96,7 @@ fun NoteLibraryScreen(
     /** 展开时只补足下方缺的空间（与作业库同款）。 */
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("笔记·课件") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
-            )
+            AppTopBar(title = "笔记·课件", onBack = onBack)
         },
     ) { padding ->
         val groups = groupsState

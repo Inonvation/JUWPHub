@@ -1,4 +1,5 @@
 package edu.jxslu.schedule.ui.jwvw
+import edu.jxslu.schedule.ui.common.AppTopBar
 
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
@@ -1125,39 +1126,24 @@ fun JwImportScreen(
     // 此前为「嵌在外层 Scaffold 里」做的双 inset 规避已随窗口拆分一起移除。
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(
-                            when (mode) {
-                                JwImportMode.Scores -> "成绩导入 · 统一认证"
-                                JwImportMode.Selection -> "选课 · 统一认证"
-                                JwImportMode.TeachingEval -> "学生评教 · 统一认证"
-                                JwImportMode.Schedule -> "教务导入 · 统一认证"
-                                JwImportMode.Browse -> browseTitle.ifBlank { "网页核对" }
-                            },
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                        Text(
-                            if (mode == JwImportMode.Browse) {
-                                "网页核对 · 以网页数据为准"
-                            } else {
-                                pageTitle
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
-                        )
-                    }
+            AppTopBar(
+                title = when (mode) {
+                    JwImportMode.Scores -> "成绩导入 · 统一认证"
+                    JwImportMode.Selection -> "选课 · 统一认证"
+                    JwImportMode.TeachingEval -> "学生评教 · 统一认证"
+                    JwImportMode.Schedule -> "教务导入 · 统一认证"
+                    JwImportMode.Browse -> browseTitle.ifBlank { "网页核对" }
                 },
-                navigationIcon = {
-                    // 左上角箭头 = **直接退出窗口**（用户口径 2026-10-08）：它管"离开这个窗口"，
-                    // 逐页回退 / 先关弹层那套交给系统返回（见 backOrClose），两边语义分开。
-                    IconButton(onClick = { onBack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "退出")
-                    }
+                subtitle = if (mode == JwImportMode.Browse) {
+                    "网页核对 · 以网页数据为准"
+                } else {
+                    pageTitle
                 },
+                onBack = { onBack() },
+                titleStyle = MaterialTheme.typography.titleMedium,
+                subtitleStyle = MaterialTheme.typography.bodySmall,
+                subtitleColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
+                backContentDescription = "退出",
                 actions = {
                     // 电脑版 / 手机版（DESIGN §4.4）：效果就在眼前，所以开关放在这里而不是设置页。
                     // 顶栏空间有限，用纯文字 chip（骑行页使用方式同款形态）而不是再加一枚图标。

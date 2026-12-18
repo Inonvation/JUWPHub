@@ -8,6 +8,7 @@ import edu.jxslu.schedule.domain.EbikeUseMode
 import edu.jxslu.schedule.domain.StartPage
 import edu.jxslu.schedule.domain.ThemeMode
 import edu.jxslu.schedule.domain.ThemePalette
+import edu.jxslu.schedule.domain.ThemeStyle
 import edu.jxslu.schedule.domain.TimetablePrefs
 
 /** 上课提醒的「已发键」类别（DESIGN §3.7）：提前量通知与上课开始通知各自独立去重。 */
@@ -36,6 +37,12 @@ data class DisplayPrefs(
     val dynamicColor: Boolean = false,
     /** 内置主题配色（DESIGN §3.3）。全局项；动态取色开着时被忽略。默认晴空蓝。 */
     val themePalette: ThemePalette = ThemePalette.SkyBlue,
+    /**
+     * 主题风格（2026-12-17）。全局项，默认 [ThemeStyle.Default] = 原 Material3 观感；
+     * [ThemeStyle.Apple] 由 `JuwRoot` 统一应用到全部窗口，公共卡片 / 设置分组 / 二级页顶栏 /
+     * 底栏走苹果风，其余页面先继承苹果配色与圆角。
+     */
+    val themeStyle: ThemeStyle = ThemeStyle.Default,
     /**
      * 悬浮导航栏（DESIGN §4.22）。全局项，**默认关**：底栏半透明磨砂，
      * 课表页背景图透到屏幕底部。关 = 保持原样（不透明底栏）。

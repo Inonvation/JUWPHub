@@ -1,4 +1,5 @@
 package edu.jxslu.schedule.ui.ebike
+import edu.jxslu.schedule.ui.common.AppTopBar
 
 import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -849,14 +850,11 @@ fun RideScreen(
         // 页面自己吃掉窗口底：动作条底色要一直铺到屏幕底边
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            TopAppBar(
+            AppTopBar(
+                title = "快趣出行",
+                onBack = onBack,
                 windowInsets = pinnedStatusBars(),
-                title = { Text("快趣出行") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(HugeIcons.ArrowLeft01, contentDescription = "返回")
-                    }
-                },
+                backIcon = HugeIcons.ArrowLeft01,
                 actions = {
                     RideModeChip(
                         mode = useMode,

@@ -1,4 +1,5 @@
 package edu.jxslu.schedule.ui.ujing
+import edu.jxslu.schedule.ui.common.AppTopBar
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
@@ -70,13 +71,9 @@ fun UjingHistoryScreen(onBack: () -> Unit = {}) {
     var confirmClear by remember { mutableStateOf(false) }
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("历史账单") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
+            AppTopBar(
+                title = "历史账单",
+                onBack = onBack,
                 actions = {
                     if (entries.isNotEmpty()) {
                         TextButton(onClick = { confirmClear = true }) { Text("清空") }

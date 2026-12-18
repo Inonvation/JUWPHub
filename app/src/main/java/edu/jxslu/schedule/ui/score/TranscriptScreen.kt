@@ -1,4 +1,5 @@
 package edu.jxslu.schedule.ui.score
+import edu.jxslu.schedule.ui.common.AppTopBar
 
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
@@ -241,13 +242,10 @@ fun TranscriptScreen(onBack: () -> Unit) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("导出成绩单", style = MaterialTheme.typography.titleMedium) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
+            AppTopBar(
+                title = "导出成绩单",
+                onBack = onBack,
+                titleStyle = MaterialTheme.typography.titleMedium,
                 actions = {
                     IconButton(
                         onClick = { SubpageActivity.start(context, SubpageScreen.TRANSCRIPTS) },

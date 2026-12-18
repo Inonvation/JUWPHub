@@ -1,42 +1,46 @@
 package edu.jxslu.schedule.data.repo
 
+import android.os.SystemClock
 import android.util.Log
 import edu.jxslu.schedule.BuildConfig
 import edu.jxslu.schedule.data.net.AppHttp
 import edu.jxslu.schedule.domain.UpdateCheck
 import edu.jxslu.schedule.domain.UpdateManifest
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 /**
- * 检查更新的网络执行（DESIGN §3.3）：拉仓库镜像 latest.json → 解析 → 比对版本。
+ * 检查更新的网络执行：拉版本清单、解析、比对版本。
  *
- * 两个触发点（2026-10-08）：关于页「检查更新」行（手动）与冷启动自动检查
- * （默认开、可关、可在弹窗上「忽略此次更新」——忽略按版本号存偏好，见
- * `DisplayPrefsStore.ignoredUpdateVersion`）。本身无状态、不落盘、没有
- * 「上次检查时刻」闸门——自动检查就是每次冷启动一次。无凭证、无日志拦截器
- * （清单是公开仓库文件，不含任何用户数据，但纪律一致）。
+ * 取数采用「对冲请求」：主源立即发，[HEDGE_DELAY_MILLIS] 内没有合法响应就并行启动备用源；
+ * 首个合法清单胜出并取消其余请求，整轮 [OVERALL_TIMEOUT_MILLIS] 封顶。此前逐源串行、
+ * 每源最多 10 秒，前一个源卡住就要白等 10 秒，最坏会超过 50 秒。
  *
- * 多源顺序见 [edu.jxslu.schedule.domain.RepoMirror]（gh-proxy 加速 → jsdelivr → raw
- * 兜底）：逐源尝试、首个成功即用；单源失败只记日志换下一源，全挂才返回失败。
+ * 调度、退避与「稍后更新」在 [UpdateCenter]；本类只负责一次网络检查，不落盘。
  */
 class UpdateCheckClient(private val currentVersionName: String) {
 
     constructor() : this(BuildConfig.VERSION_NAME)
 
-    // 每源一个总上限：正常源 ~1s 命中；被静默丢包的源最多烧满 10s 就换下一源
-    // （base 的 15s connect / 20s read 对「点完等着看结果」太宽，收紧到 8s/10s）
-    private val http: OkHttpClient = AppHttp.withCallTimeout(10).newBuilder()
-        .connectTimeout(8, TimeUnit.SECONDS)
+    // 清单只有几 KB，4 秒足够覆盖一次正常 TLS + 下载；慢尾交给备用源，不拖整轮。
+    private val http: OkHttpClient = AppHttp.base.newBuilder()
+        .callTimeout(ATTEMPT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        .connectTimeout(2, TimeUnit.SECONDS)
+        .readTimeout(3, TimeUnit.SECONDS)
         .build()
 
     /**
-     * 执行一次检查。逐源轮询（第一个成功即用），**任何失败都不抛**——
-     * 返回 [UpdateCheckResult.Failed] 由 UI 给提示。
+     * 执行一次检查。**任何失败都不抛**：全源失败返回 [UpdateCheckResult.Failed]，
+     * 由调用方决定静默、短退避重试或给手动检查提示。
      */
     suspend fun check(): UpdateCheckResult = withContext(Dispatchers.IO) {
         val latest = fetchFirstAvailableManifest()
@@ -47,48 +51,125 @@ class UpdateCheckClient(private val currentVersionName: String) {
         }
     }
 
-    /** 逐源拉清单；单源不可达 / 非 2xx / 脏清单都换下一源，全挂返回 null。 */
-    private fun fetchFirstAvailableManifest(): UpdateManifest? {
-        for (url in UpdateCheck.LIST_URLS) {
-            val manifest = fetchManifest(url)
-            if (manifest != null) return manifest
+    /**
+     * 并发对冲取首个合法清单。
+     *
+     * 最多同时挂两个请求；任一个失败立刻补下一个源，任一个成功立刻返回并取消其余
+     * 正在飞的 OkHttp Call。用 `enqueue` 而不是阻塞 `execute()`，取消能真正落到连接上。
+     */
+    private suspend fun fetchFirstAvailableManifest(): UpdateManifest? {
+        val results = Channel<SourceAttempt>(Channel.UNLIMITED)
+        val calls = mutableMapOf<Int, Call>()
+        var next = 0
+        var inFlight = 0
+
+        fun launchNext() {
+            val index = next++
+            val url = UpdateCheck.LIST_URLS[index]
+            val call = http.newCall(
+                Request.Builder()
+                    .url(url)
+                    // 提醒中间代理别把旧版本清单当成新内容；jsDelivr 那类长缓存源已不在表里。
+                    .header("Cache-Control", "no-cache")
+                    .build(),
+            )
+            calls[index] = call
+            inFlight++
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    // 对冲胜出后取消的落败请求是正常收尾，不记成源不可达。
+                    if (call.isCanceled()) return
+                    Log.w(TAG, "manifest source unreachable: $url", e)
+                    results.trySend(SourceAttempt(null))
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    val manifest = try {
+                        response.use { resp ->
+                            if (!resp.isSuccessful) {
+                                null
+                            } else {
+                                resp.body?.string()?.let(UpdateCheck::parseManifest)
+                            }
+                        }
+                    } catch (e: IOException) {
+                        Log.w(TAG, "manifest source read failed: $url", e)
+                        null
+                    }
+                    results.trySend(SourceAttempt(manifest))
+                }
+            })
         }
-        return null
+
+        val startedAt = SystemClock.elapsedRealtime()
+        var lastLaunchAt = startedAt
+        return try {
+            launchNext()
+            while (inFlight > 0) {
+                val now = SystemClock.elapsedRealtime()
+                val remaining = OVERALL_TIMEOUT_MILLIS - (now - startedAt)
+                if (remaining <= 0L) break
+
+                val canHedge = next < UpdateCheck.LIST_URLS.size && inFlight < MAX_IN_FLIGHT
+                val untilHedge = if (canHedge) {
+                    (HEDGE_DELAY_MILLIS - (now - lastLaunchAt)).coerceAtLeast(0L)
+                } else {
+                    Long.MAX_VALUE
+                }
+                val waitMillis = minOf(remaining, untilHedge)
+                val attempt = if (waitMillis == 0L) {
+                    null
+                } else {
+                    withTimeoutOrNull(waitMillis) { results.receive() }
+                }
+
+                if (attempt != null) {
+                    inFlight--
+                    if (attempt.manifest != null) return attempt.manifest
+                    // 失败（网络错 / 非 2xx / 脏清单）立刻补下一个源。
+                    if (next < UpdateCheck.LIST_URLS.size) {
+                        launchNext()
+                        lastLaunchAt = SystemClock.elapsedRealtime()
+                    }
+                } else {
+                    if (SystemClock.elapsedRealtime() - startedAt >= OVERALL_TIMEOUT_MILLIS) break
+                    if (canHedge) {
+                        launchNext()
+                        lastLaunchAt = SystemClock.elapsedRealtime()
+                    }
+                }
+            }
+            null
+        } finally {
+            calls.values.forEach { it.cancel() }
+            results.close()
+        }
     }
 
-    /** 拉单个清单地址并过校验；网络失败记日志后返回 null（交调用方换源）。 */
-    private fun fetchManifest(url: String): UpdateManifest? {
-        val text = try {
-            http.newCall(Request.Builder().url(url).build())
-                .execute().use { resp ->
-                    if (!resp.isSuccessful) return null
-                    resp.body?.string()
-                }
-        } catch (e: IOException) {
-            Log.w(TAG, "manifest source unreachable: $url", e)
-            return null
-        } ?: return null
-        return UpdateCheck.parseManifest(text)
-    }
+    private data class SourceAttempt(val manifest: UpdateManifest?)
 
     private companion object {
-        private const val TAG = "UpdateCheck"
+        const val TAG = "UpdateCheck"
+        const val HEDGE_DELAY_MILLIS = 900L
+        const val OVERALL_TIMEOUT_MILLIS = 6_000L
+        const val ATTEMPT_TIMEOUT_SECONDS = 4L
+        const val MAX_IN_FLIGHT = 2
     }
 }
 
-/** 一次检查的结论（UI 按此给提示与弹窗）。 */
+/** 一次检查的结论（UI 按此给提示与详情弹层）。 */
 sealed interface UpdateCheckResult {
 
-    /** 已是最新（含解析到的清单，弹窗/Snackbar 可展示「当前 vX.Y.Z 已是最新」）。 */
+    /** 已是最新（含解析到的清单，供手动检查给结果文案）。 */
     data class UpToDate(val latest: UpdateManifest) : UpdateCheckResult
 
-    /** 有新版本：UI 据此弹「双通道下载」弹窗。 */
+    /** 有新版本：自动路径交今日页更新卡，手动路径打开详情弹层。 */
     data class UpdateAvailable(val latest: UpdateManifest) : UpdateCheckResult
 
     /** 检查失败。 */
     data class Failed(val reason: FailReason) : UpdateCheckResult
 
-    /** 失败原因细分（文案由 UI 出；当前实际只有网络一类——清单源至少两个域名）。 */
+    /** 失败原因细分（文案由 UI 出；当前实际只有网络一类）。 */
     enum class FailReason {
         /** 所有清单源都不可达 / 内容不合法。 */
         Network,

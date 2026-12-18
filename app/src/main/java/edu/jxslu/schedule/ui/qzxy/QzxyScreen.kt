@@ -1,4 +1,5 @@
 package edu.jxslu.schedule.ui.qzxy
+import edu.jxslu.schedule.ui.common.AppTopBar
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.BackHandler
@@ -258,16 +259,7 @@ fun QzxyScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("趣智校园") },
-                navigationIcon = {
-                    IconButton(onClick = requestBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
-                // 退出登录已挪到页尾（2026-11-05 改版）：同一个危险动作不再出现两次
-                actions = {},
-            )
+            AppTopBar(title = "趣智校园", onBack = requestBack)
         },
         snackbarHost = { AppSnackbarHost(snackbar) },
     ) { padding ->

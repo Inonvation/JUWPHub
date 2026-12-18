@@ -1,4 +1,5 @@
 package edu.jxslu.schedule.ui.toolbox
+import edu.jxslu.schedule.ui.common.AppTopBar
 
 import android.graphics.Bitmap
 import android.net.Uri
@@ -279,14 +280,10 @@ fun StitchScreen(onBack: () -> Unit) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
+                title = "图片拼接",
+                onBack = requestBack,
                 windowInsets = pinnedStatusBars(),
-                title = { Text("图片拼接") },
-                navigationIcon = {
-                    IconButton(onClick = requestBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
             )
         },
         // 主操作冻结在底部（DESIGN §4.47）：随状态切换「添加图片 / 开始拼接 / 保存·分享」

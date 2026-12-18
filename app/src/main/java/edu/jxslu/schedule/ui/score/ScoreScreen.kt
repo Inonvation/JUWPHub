@@ -1,4 +1,5 @@
 package edu.jxslu.schedule.ui.score
+import edu.jxslu.schedule.ui.common.AppTopBar
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
@@ -193,13 +194,10 @@ fun ScoreScreen(onBack: () -> Unit) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("成绩查询", style = MaterialTheme.typography.titleMedium) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
+            AppTopBar(
+                title = "成绩查询",
+                onBack = onBack,
+                titleStyle = MaterialTheme.typography.titleMedium,
                 actions = {
                     IconButton(onClick = {
                         JwImportActivity.start(context, JwImportMode.Scores)
@@ -832,4 +830,3 @@ private fun trimNum(v: Double?): String {
     s = s.trimEnd('0').trimEnd('.')
     return s.ifEmpty { "0" }
 }
-

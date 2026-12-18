@@ -1,4 +1,5 @@
 package edu.jxslu.schedule.ui.life
+import edu.jxslu.schedule.ui.common.AppTopBar
 
 import android.annotation.SuppressLint
 import android.content.Context
@@ -126,18 +127,12 @@ fun PowerBankPayScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
+                title = "电费支付",
+                onBack = onClose,
                 windowInsets = pinnedStatusBars(),
-                // 标题固定「电费支付」：页面自身选的支付方式不由 App 决定（2026-11-06 起
-                // 农行缴电费专用 / 校园卡 / 电子帐户都在那一页里），标题再写「农行支付」会
-                // 让选校园卡的人以为走错了。页面自身的 <title> 是主机名（老形状实测
-                // `mobile.abchina.com/`）或「聚合支付」，拿来当标题只会让人以为进了浏览器。
-                title = { Text("电费支付", maxLines = 1) },
-                navigationIcon = {
-                    IconButton(onClick = onClose) {
-                        Icon(HugeIcons.ArrowLeft01, contentDescription = "关闭")
-                    }
-                },
+                backIcon = HugeIcons.ArrowLeft01,
+                backContentDescription = "关闭",
                 actions = {
                     // 结果面板出来之后不再给「刷新 / 用浏览器打开」：那时支付流程已经结束，
                     // 再动网页只会把用户带回收银台

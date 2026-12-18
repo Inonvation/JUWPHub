@@ -1,4 +1,5 @@
 package edu.jxslu.schedule.ui.selection
+import edu.jxslu.schedule.ui.common.AppTopBar
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -146,13 +147,10 @@ fun SelectionRecordsScreen(onBack: () -> Unit) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("已选课程", style = MaterialTheme.typography.titleMedium) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
+            AppTopBar(
+                title = "已选课程",
+                onBack = onBack,
+                titleStyle = MaterialTheme.typography.titleMedium,
                 actions = {
                     IconButton(onClick = { refresh(force = true) }, enabled = !refreshing) {
                         Icon(Icons.Filled.Refresh, contentDescription = "更新")

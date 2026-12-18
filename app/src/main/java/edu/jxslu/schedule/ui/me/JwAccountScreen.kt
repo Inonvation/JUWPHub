@@ -46,6 +46,7 @@ import edu.jxslu.schedule.data.session.WebViewCookieBridge
 import edu.jxslu.schedule.ui.common.AccountCard
 import edu.jxslu.schedule.ui.common.AppConfirmDialog
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
+import edu.jxslu.schedule.ui.common.AppTopBar
 import edu.jxslu.schedule.ui.common.SettingItem
 import edu.jxslu.schedule.ui.common.SettingsSection
 import edu.jxslu.schedule.ui.common.rememberResumeTick
@@ -108,14 +109,10 @@ fun JwAccountScreen(onBack: () -> Unit) {
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            TopAppBar(
+            AppTopBar(
+                title = "学校统一认证",
+                onBack = onBack,
                 windowInsets = WindowInsets.statusBars,
-                title = { Text("学校统一认证") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
             )
         },
         // 本页 contentWindowInsets 归零，Scaffold 不替提示条让开手势条，这里自己垫

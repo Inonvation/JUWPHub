@@ -1,4 +1,5 @@
 package edu.jxslu.schedule.ui.wenqu
+import edu.jxslu.schedule.ui.common.AppTopBar
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -118,13 +119,10 @@ fun WenquSettingsScreen(onBack: () -> Unit, onOpenRecords: () -> Unit) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("问渠设置", style = MaterialTheme.typography.titleMedium) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
+            AppTopBar(
+                title = "问渠设置",
+                onBack = onBack,
+                titleStyle = MaterialTheme.typography.titleMedium,
             )
         },
         snackbarHost = { AppSnackbarHost(snackbar) },

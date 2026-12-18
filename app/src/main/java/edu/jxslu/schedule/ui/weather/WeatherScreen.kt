@@ -1,4 +1,5 @@
 package edu.jxslu.schedule.ui.weather
+import edu.jxslu.schedule.ui.common.AppTopBar
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -103,22 +104,12 @@ fun WeatherScreen(
     val pullState = rememberPullToRefreshState()
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text("天气")
-                        Text(
-                            text = WeatherApi.CAMPUS_LABEL,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-                        )
-                    }
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
+            AppTopBar(
+                title = "天气",
+                subtitle = WeatherApi.CAMPUS_LABEL,
+                onBack = onBack,
+                subtitleStyle = MaterialTheme.typography.bodySmall,
+                subtitleColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
             )
         },
     ) { padding ->

@@ -21,8 +21,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import edu.jxslu.schedule.ui.theme.Motion
+import edu.jxslu.schedule.ui.theme.apple.AppleStyle
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
 
 /**
  * 全 App「描边卡片」的唯一规格出处（DESIGN §3.2）。
@@ -66,6 +69,9 @@ object AppCardDefaults {
  *
  * [highlightedFill] = false 时只换描边、不抬底色（2026-10-22）：卡片本身就是页面底色里的
  * 一块，抬高底色会把「卡边高亮」又变成一层卡片。默认 true 保持既有调用点的观感。
+ *
+ * [LocalAppleStyle] 为 true 时（苹果风主题）改为无描边、无投影的 grouped surface 卡 +
+ * 22dp 圆角，靠卡片与页面底色分层；默认仍走原规格，其它页面不受影响。
  */
 @Composable
 fun AppCard(
@@ -84,6 +90,9 @@ fun AppCard(
 ) {
     // 触感实例在这里取（与列表行同口径：每行一份 AppHaptics，内部按开关短路）
     val haptics = rememberAppHaptics()
+    val apple = LocalAppleStyle.current
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val shape = if (apple) AppleStyle.CardShape else AppCardDefaults.Shape
     val containerColor by animateColorAsState(
         targetValue = if (highlighted && highlightedFill) {
             MaterialTheme.colorScheme.surfaceContainerHigh
@@ -95,7 +104,8 @@ fun AppCard(
     )
     val borderColor by animateColorAsState(
         targetValue = if (highlighted) {
-            MaterialTheme.colorScheme.primary
+            // 高亮属于“被选中”的状态，苹果风保留系统蓝；普通强调色已全部中性化。
+            if (apple) AppleStyle.accent(dark) else MaterialTheme.colorScheme.primary
         } else {
             MaterialTheme.colorScheme.outlineVariant
         },
@@ -105,6 +115,8 @@ fun AppCard(
     val borderWidth by animateDpAsState(
         targetValue = if (highlighted) {
             AppCardDefaults.HighlightedBorderWidth
+        } else if (apple) {
+            0.dp
         } else {
             AppCardDefaults.NormalBorderWidth
         },
@@ -114,12 +126,18 @@ fun AppCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(AppCardDefaults.Shape)
+            .clip(shape)
             .background(containerColor)
-            .border(
-                width = borderWidth,
-                color = borderColor,
-                shape = AppCardDefaults.Shape,
+            .then(
+                if (borderWidth > 0.dp) {
+                    Modifier.border(
+                        width = borderWidth,
+                        color = borderColor,
+                        shape = shape,
+                    )
+                } else {
+                    Modifier
+                },
             )
             .then(
                 if (onClick == null && onLongClick == null) {

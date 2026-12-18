@@ -39,6 +39,7 @@ import edu.jxslu.schedule.Graph
 import edu.jxslu.schedule.ui.common.AppConfirmDialog
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
 import edu.jxslu.schedule.ui.common.ImportTargetDialogHost
+import edu.jxslu.schedule.ui.common.AppTopBar
 import edu.jxslu.schedule.ui.common.SettingsSection
 import edu.jxslu.schedule.ui.common.importPreviewNote
 import edu.jxslu.schedule.ui.common.showNotice
@@ -95,14 +96,7 @@ fun DataSettingsScreen(
     // 现走 M3 默认——TopAppBar 自行消费状态栏，contentWindowInsets 管住手势条。
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("课表数据") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
-            )
+            AppTopBar(title = "课表数据", onBack = onBack)
         },
         snackbarHost = { AppSnackbarHost(snackbar) },
     ) { padding ->

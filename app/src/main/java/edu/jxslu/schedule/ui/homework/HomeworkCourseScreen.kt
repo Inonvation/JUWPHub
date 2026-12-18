@@ -1,4 +1,5 @@
 package edu.jxslu.schedule.ui.homework
+import edu.jxslu.schedule.ui.common.AppTopBar
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -73,13 +74,9 @@ fun HomeworkCourseScreen(
     Scaffold(
         snackbarHost = { AppSnackbarHost(snackbar) },
         topBar = {
-            TopAppBar(
-                title = { Text(courseName, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
+            AppTopBar(
+                title = courseName,
+                onBack = onBack,
                 actions = {
                     // 新建：进入详情页的「新建」形态（itemId = 0）
                     IconButton(onClick = { onOpenHomework(0L, false) }) {

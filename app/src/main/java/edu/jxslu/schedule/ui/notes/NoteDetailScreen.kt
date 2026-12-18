@@ -1,4 +1,5 @@
 package edu.jxslu.schedule.ui.notes
+import edu.jxslu.schedule.ui.common.AppTopBar
 
 import android.content.Intent
 import android.net.Uri
@@ -249,33 +250,13 @@ fun NoteDetailScreen(
     Scaffold(
         snackbarHost = { AppSnackbarHost(snackbar) },
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(
-                            text = courseName,
-                            style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = topSubtitle,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                },
-                navigationIcon = {
-                    IconButton(
-                        onClick = {
-                            if (dirty) showDiscard = true else onBack()
-                        },
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
+            AppTopBar(
+                title = courseName,
+                subtitle = topSubtitle,
+                onBack = { if (dirty) showDiscard = true else onBack() },
+                titleStyle = MaterialTheme.typography.titleMedium,
+                subtitleStyle = MaterialTheme.typography.labelSmall,
+                subtitleColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
                 actions = {
                     if (editing) {
                         // 「预览」在顶栏：此前是内容里的分段按钮，正文一长就得滚回顶部才够得着

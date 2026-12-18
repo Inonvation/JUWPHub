@@ -1,4 +1,5 @@
 package edu.jxslu.schedule.ui.life
+import edu.jxslu.schedule.ui.common.AppTopBar
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -131,14 +132,11 @@ fun PowerBillScreen(
     Scaffold(
         snackbarHost = { AppSnackbarHost(snackbar) },
         topBar = {
-            TopAppBar(
+            AppTopBar(
+                title = "缴费账单",
+                onBack = onBack,
                 windowInsets = pinnedStatusBars(),
-                title = { Text("缴费账单") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(HugeIcons.ArrowLeft01, contentDescription = "返回")
-                    }
-                },
+                backIcon = HugeIcons.ArrowLeft01,
             )
         },
     ) { padding ->

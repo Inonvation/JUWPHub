@@ -1,4 +1,5 @@
 package edu.jxslu.schedule.ui.score
+import edu.jxslu.schedule.ui.common.AppTopBar
 
 import android.Manifest
 import android.content.pm.PackageManager
@@ -26,7 +27,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -45,6 +45,7 @@ import edu.jxslu.schedule.domain.ScoreAlertDefaults
 import edu.jxslu.schedule.domain.ScoreSortMode
 import edu.jxslu.schedule.ui.common.AppConfirmDialog
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
+import edu.jxslu.schedule.ui.common.AppSwitch
 import edu.jxslu.schedule.ui.common.SettingItem
 import edu.jxslu.schedule.ui.common.SettingsNote
 import edu.jxslu.schedule.ui.common.SettingsSection
@@ -98,13 +99,10 @@ fun ScoreSettingsScreen(onBack: () -> Unit) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("成绩设置", style = MaterialTheme.typography.titleMedium) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
+            AppTopBar(
+                title = "成绩设置",
+                onBack = onBack,
+                titleStyle = MaterialTheme.typography.titleMedium,
             )
         },
         snackbarHost = { AppSnackbarHost(snackbar) },
@@ -148,7 +146,7 @@ fun ScoreSettingsScreen(onBack: () -> Unit) {
                     title = "任选课计入统计",
                     subtitle = "默认排除：本校综测也不计；影响加权平均分与平均绩点",
                     trailing = {
-                        Switch(
+                        AppSwitch(
                             checked = includeFreeElectives,
                             onCheckedChange = { scope.launch { prefs.setScoreIncludeFreeElectives(it) } },
                         )
@@ -165,7 +163,7 @@ fun ScoreSettingsScreen(onBack: () -> Unit) {
                     title = "出分提醒",
                     subtitle = "新出成绩或复查改分时通知；打开应用也会检查一次",
                     trailing = {
-                        Switch(
+                        AppSwitch(
                             checked = scoreAlertEnabled,
                             onCheckedChange = { want ->
                                 scope.launch { prefs.setScoreAlertEnabled(want) }

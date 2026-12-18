@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -24,6 +23,7 @@ import edu.jxslu.schedule.domain.UnlockResult
 import edu.jxslu.schedule.domain.calculateActualCost
 import edu.jxslu.schedule.domain.cashPaidAmount
 import edu.jxslu.schedule.domain.ticketPaidAmount
+import edu.jxslu.schedule.ui.common.AppSwitch
 import java.math.BigDecimal
 
 /**
@@ -66,7 +66,7 @@ internal fun WaterIdleBlock(
                 )
             }
         }
-        Switch(checked = usePoints, onCheckedChange = { onToggleUsePoints() })
+        AppSwitch(checked = usePoints, onCheckedChange = { onToggleUsePoints() })
     }
 }
 

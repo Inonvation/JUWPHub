@@ -1,4 +1,5 @@
 package edu.jxslu.schedule.ui.notes
+import edu.jxslu.schedule.ui.common.AppTopBar
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -55,15 +56,9 @@ fun NoteCourseScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(courseName, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
+            AppTopBar(
+                title = courseName,
+                onBack = onBack,
                 actions = {
                     IconButton(onClick = { onOpenNote(0L, false) }) {
                         Icon(HugeIcons.Add01, contentDescription = "新建笔记")

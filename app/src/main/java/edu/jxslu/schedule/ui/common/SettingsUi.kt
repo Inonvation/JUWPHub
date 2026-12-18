@@ -23,7 +23,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -31,8 +30,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import edu.jxslu.schedule.ui.theme.apple.AppleStyle
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.ArrowRight01
 
@@ -56,6 +60,17 @@ private val SettingsRowVerticalPadding = 4.dp
 /** 简单行（开关 / 跳转 / 纯展示）的统一高度：48 + 2×4 = 56dp。 */
 private val SettingsRowMinHeight = SettingsRowContentMinHeight + SettingsRowVerticalPadding * 2
 
+/** 设置行副标题：苹果风用系统 secondaryLabel 色，默认主题沿用 onSurface 55%。 */
+@Composable
+private fun secondarySettingColor(): Color {
+    val apple = LocalAppleStyle.current
+    return if (apple) {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    } else {
+        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+    }
+}
+
 /**
  * 设置分区卡：标题 + 副标题 + 若干行。
  *
@@ -65,6 +80,9 @@ private val SettingsRowMinHeight = SettingsRowContentMinHeight + SettingsRowVert
  * - 行与行之间不画分割线，靠 12dp 垂直留白分组（分割线只出现在分区之间）；
  * - 卡内简单行统一 [SettingsRowMinHeight]（见上：开关的 48dp 交互区不再把行撑高）；
  *   带分段控件的 [SettingChoiceRow] 标题块同高、控件条另起一块（三选一塞不进标题行尾部）。
+ *
+ * 苹果风（[LocalAppleStyle]）下改为 iOS 式 inset grouped：灰色小标题在卡片外，
+ * 白色 22dp 圆角卡只装行，标题用 13sp 半粗 secondaryLabel，行内边距收紧到 16/6dp。
  */
 @Composable
 fun SettingsSection(
@@ -75,6 +93,43 @@ fun SettingsSection(
     titleTag: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val apple = LocalAppleStyle.current
+    if (apple) {
+        Column(modifier = modifier.fillMaxWidth()) {
+            Column(Modifier.padding(horizontal = 4.dp, vertical = 0.dp)) {
+                TaggedTitle(
+                    title = title,
+                    tag = titleTag,
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (subtitle != null) {
+                    Text(
+                        subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = secondarySettingColor(),
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
+            }
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp),
+                shape = AppleStyle.CardShape,
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                ),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+            ) {
+                Column(
+                    Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                    content = content,
+                )
+            }
+        }
+        return
+    }
     Card(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
@@ -89,7 +144,7 @@ fun SettingsSection(
                 Text(
                     subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+                    color = secondarySettingColor(),
                     modifier = Modifier.padding(top = 2.dp),
                 )
             }
@@ -110,7 +165,7 @@ fun SettingsNote(text: String, modifier: Modifier = Modifier) {
     Text(
         text,
         style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+        color = secondarySettingColor(),
         modifier = modifier.padding(top = 2.dp, bottom = SettingsRowVerticalPadding),
     )
 }
@@ -121,12 +176,18 @@ fun SettingsNote(text: String, modifier: Modifier = Modifier) {
  * 小屏不会溢出，标签整体折到下一行）。
  */
 @Composable
-private fun TaggedTitle(title: String, tag: String?) {
+private fun TaggedTitle(
+    title: String,
+    tag: String?,
+    style: TextStyle? = null,
+    color: Color = Color.Unspecified,
+) {
+    val textStyle = style ?: MaterialTheme.typography.bodyLarge
     if (tag == null) {
-        Text(title, style = MaterialTheme.typography.bodyLarge)
+        Text(title, style = textStyle, color = color)
     } else {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(title, style = textStyle, color = color)
             Spacer(Modifier.width(6.dp))
             SettingsTag(tag)
         }
@@ -154,6 +215,7 @@ fun SettingItem(
     titleTag: String? = null,
 ) {
     val haptics = rememberAppHaptics()
+    val apple = LocalAppleStyle.current
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -181,7 +243,7 @@ fun SettingItem(
             Text(
                 subtitle,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+                color = secondarySettingColor(),
                 modifier = Modifier.padding(top = 2.dp),
             )
         }
@@ -189,7 +251,11 @@ fun SettingItem(
             Text(
                 value,
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
+                color = if (apple) {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                } else {
+                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+                },
             )
         }
         when {
@@ -197,7 +263,11 @@ fun SettingItem(
             showArrow -> Icon(
                 HugeIcons.ArrowRight01,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f),
+                tint = if (apple) {
+                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                } else {
+                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f)
+                },
                 modifier = Modifier.size(18.dp),
             )
         }
@@ -206,23 +276,33 @@ fun SettingItem(
 
 /**
  * 行首图标底座：34dp 圆角块，统一所有设置行的视觉起点。
- * 不做彩色 tint 背景（贴纸感），只用主色描一个轮廓图标。
+ * 默认主题沿用主色淡底 + 主色轮廓；苹果风改为系统灰底 + 次级文字灰图标，
+ * 避免整页设置项被同一个强调蓝淹没。
  */
 @Composable
 fun SettingsIconBadge(icon: ImageVector) {
+    val apple = LocalAppleStyle.current
     Box(
         modifier = Modifier
             .size(34.dp)
             .clip(RoundedCornerShape(9.dp))
             .background(
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
+                if (apple) {
+                    MaterialTheme.colorScheme.surfaceVariant
+                } else {
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
+                },
             ),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             icon,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
+            tint = if (apple) {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            } else {
+                MaterialTheme.colorScheme.primary
+            },
             modifier = Modifier.size(18.dp),
         )
     }
@@ -245,13 +325,16 @@ fun SettingSwitchRow(
     subtitle: String? = null,
     /** 标题右侧的作用域 / 生效时机标签（如「重启生效」），见 [SettingsTag]。 */
     titleTag: String? = null,
+    /** false = 整行置灰且不响应（苹果风下由系统色接管的配色项会用到）。 */
+    enabled: Boolean = true,
 ) {
     val haptics = rememberAppHaptics()
     Row(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = SettingsRowMinHeight)
-            .padding(vertical = SettingsRowVerticalPadding),
+            .padding(vertical = SettingsRowVerticalPadding)
+            .then(if (enabled) Modifier else Modifier.alpha(0.45f)),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -264,13 +347,14 @@ fun SettingSwitchRow(
                 Text(
                     subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+                    color = secondarySettingColor(),
                     modifier = Modifier.padding(top = 2.dp),
                 )
             }
         }
-        Switch(
+        AppSwitch(
             checked = checked,
+            enabled = enabled,
             onCheckedChange = {
                 haptics.toggle()
                 onCheckedChange(it)
@@ -314,13 +398,26 @@ fun SettingChoiceRow(
                 TaggedTitle(title = title, tag = titleTag)
                 if (subtitle != null) {
                     Text(
-                        subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
-                        modifier = Modifier.padding(top = 2.dp),
-                    )
+                    subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = secondarySettingColor(),
+                    modifier = Modifier.padding(top = 2.dp),
+                )
                 }
             }
+        }
+        val apple = LocalAppleStyle.current
+        val segmentedColors = if (apple) {
+            SegmentedButtonDefaults.colors(
+                activeContainerColor = MaterialTheme.colorScheme.surface,
+                activeContentColor = MaterialTheme.colorScheme.onSurface,
+                activeBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                inactiveContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                inactiveContentColor = MaterialTheme.colorScheme.onSurface,
+                inactiveBorderColor = Color.Transparent,
+            )
+        } else {
+            SegmentedButtonDefaults.colors()
         }
         SingleChoiceSegmentedButtonRow(
             Modifier.fillMaxWidth().padding(top = 8.dp, bottom = SettingsRowVerticalPadding),
@@ -332,6 +429,7 @@ fun SettingChoiceRow(
                     // 不显示选中对勾：选中段自带填充色，图标徒增视觉噪音
                     icon = {},
                     shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size),
+                    colors = segmentedColors,
                     label = { Text(label, style = MaterialTheme.typography.labelMedium) },
                     modifier = Modifier.height(36.dp),
                 )
@@ -403,7 +501,7 @@ internal fun PermissionRow(
             Text(
                 detail,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+                color = secondarySettingColor(),
             )
         }
         Spacer(Modifier.width(8.dp))

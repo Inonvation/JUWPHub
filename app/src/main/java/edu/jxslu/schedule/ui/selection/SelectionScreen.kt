@@ -1,4 +1,5 @@
 package edu.jxslu.schedule.ui.selection
+import edu.jxslu.schedule.ui.common.AppTopBar
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -179,13 +180,10 @@ fun SelectionScreen(onBack: () -> Unit) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("选课", style = MaterialTheme.typography.titleMedium) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
+            AppTopBar(
+                title = "选课",
+                onBack = onBack,
+                titleStyle = MaterialTheme.typography.titleMedium,
                 actions = {
                     JwWebActionButton("选课", JwUrls.SELECTION_CENTER)
                     IconButton(onClick = { refresh(force = true) }, enabled = !refreshing) {

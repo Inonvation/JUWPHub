@@ -1,5 +1,6 @@
 package edu.jxslu.schedule
 
+import android.os.Build
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -39,6 +40,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -103,7 +105,6 @@ import edu.jxslu.schedule.ui.campus.CampusPayResultDialogHost
 import edu.jxslu.schedule.ui.jw.JwHubScreen
 import edu.jxslu.schedule.ui.jwvw.JwImportMode
 import edu.jxslu.schedule.ui.jwvw.SCHEDULE_IMPORT_CAVEAT
-import edu.jxslu.schedule.ui.me.hub.UpdateAvailableDialogHost
 import edu.jxslu.schedule.ui.reminder.DormRepairReminder
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.launch
@@ -135,7 +136,19 @@ import edu.jxslu.schedule.ui.water.WaterEntrySheet
 import com.google.zxing.client.android.Intents
 import edu.jxslu.schedule.ui.theme.JuwTheme
 import edu.jxslu.schedule.ui.theme.Motion
+import edu.jxslu.schedule.ui.theme.apple.AppleTabBar
+import edu.jxslu.schedule.ui.theme.apple.AppleTabItem
+import edu.jxslu.schedule.ui.theme.apple.AppleDockBarHeightDp
+import edu.jxslu.schedule.ui.theme.apple.AppleDockBottomMarginDp
+import edu.jxslu.schedule.ui.theme.apple.AppleDockMaxWidthDp
+import edu.jxslu.schedule.ui.theme.apple.AppleDockOuterHorizontalPaddingDp
+import edu.jxslu.schedule.ui.theme.apple.AppleFilledTabIcons
+import edu.jxslu.schedule.ui.theme.apple.AppleTheme
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
 import edu.jxslu.schedule.ui.theme.semanticColors
+import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import edu.jxslu.schedule.ui.today.TodayScreen
 import edu.jxslu.schedule.ui.water.WaterViewModel
 import edu.jxslu.schedule.ui.widget.TodayWidgetRefresh
@@ -148,6 +161,7 @@ import edu.jxslu.schedule.domain.FontScalePolicy
 import edu.jxslu.schedule.domain.StartPage
 import edu.jxslu.schedule.domain.ThemeMode
 import edu.jxslu.schedule.domain.ThemePalette
+import edu.jxslu.schedule.domain.ThemeStyle
 import edu.jxslu.schedule.domain.WenquRules
 import me.rerere.hugeicons.stroke.Book01
 import me.rerere.hugeicons.stroke.Calendar01
@@ -280,6 +294,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // 更新检查在回前台时立即发起（IO 线程，不占首帧）；10 分钟内不重复请求，
+        // 失败后的短退避与「稍后更新」都由 UpdateCenter 统一处理。
+        Graph.updateCenter(this).onForeground()
         // 桌面小组件（DESIGN §3.6）：回前台补一次刷新。此前只有冷启动（Application.onCreate）
         // 和写库才刷，进程活着时从桌面点进来再退出去，卡片上的倒计时/状态停在上次快照上。
         // refreshNow 内部先查有没有实例，没实例是廉价空跑；无网络、无新增唤醒。
@@ -304,6 +321,11 @@ class MainActivity : ComponentActivity() {
                 onFreshSignIn = QiekjSignInNoticeBus::publish,
             )
         }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        Graph.updateCenter(this).onBackground()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -431,6 +453,8 @@ private data class ThemeSnapshot(
     val palette: ThemePalette,
     /** 字体缩放锁定（「固定字体大小」）：首帧也要用真值，否则关掉开关的窗口会先渲染一帧固定字号。 */
     val fontScaleLocked: Boolean,
+    /** 主题风格（默认 / 苹果风）：所有 Activity 共用，首帧也要按真值包 [AppleTheme]。 */
+    val themeStyle: ThemeStyle,
 )
 
 private var themeSnapshot: ThemeSnapshot? = null
@@ -476,7 +500,7 @@ private fun startupSnapshotBlocking(): StartupSnapshot = startupSnapshot ?: runC
     .also { startupSnapshot = it }
 
 private fun readThemeSnapshotBlocking(): ThemeSnapshot = startupSnapshotBlocking().prefs.let {
-    ThemeSnapshot(it.themeMode, it.dynamicColor, it.themePalette, it.fontScaleLocked)
+    ThemeSnapshot(it.themeMode, it.dynamicColor, it.themePalette, it.fontScaleLocked, it.themeStyle)
 }
 
 /**
@@ -494,9 +518,10 @@ internal fun JuwRoot(content: @Composable () -> Unit) {
     val dynamicColor = prefs?.dynamicColor ?: snapshot.dynamicColor
     val palette = prefs?.themePalette ?: snapshot.palette
     val fontScaleLocked = prefs?.fontScaleLocked ?: snapshot.fontScaleLocked
+    val themeStyle = prefs?.themeStyle ?: snapshot.themeStyle
     // 真值到达（或用户改了）就回写快照，供下一个窗口的首帧直接用
     if (prefs != null) {
-        themeSnapshot = ThemeSnapshot(themeMode, dynamicColor, palette, fontScaleLocked)
+        themeSnapshot = ThemeSnapshot(themeMode, dynamicColor, palette, fontScaleLocked, themeStyle)
     }
     val darkTheme = when (themeMode) {
         ThemeMode.Light -> false
@@ -509,17 +534,21 @@ internal fun JuwRoot(content: @Composable () -> Unit) {
         dynamicColor = dynamicColor,
         palette = palette,
     ) {
-        // 字体缩放锁定（「固定字体大小」，默认开）：全 App 唯一的字形缩放覆盖点。
-        // 立即生效：开关一动，displayPrefs 发射，这里跟着重组
-        ProvideFixedFontScale(locked = fontScaleLocked) {
-            // VPN / 代理拦截（2026-12-12）：blocked 时不组合业务树，WebView / 高德地图 /
-            // ViewModel 的初始化请求都不会发生；中途切 blocked 时已有的 WebView 随
-            // AndroidView 的 onRelease 销毁。正常（无 VPN）时零额外节点。
-            VpnBlockHost {
-                // 预报名仪表板（DESIGN §4.45，2026-10-21）：JuwRoot 是全 App 共用根，
-                // 主窗口与设置等独立窗口都会弹；与内容同级，弹层压在页面之上。
-                edu.jxslu.schedule.ui.wenqu.WenquPreregDashboardHost()
-                content()
+        // 苹果风从 JuwRoot 统一包住全部窗口（主界面 / 设置 / 二级页 / 独立 Activity），
+        // 避免每个页面各自判断 themeStyle；默认主题直接透传，不改变原 Material3 树。
+        AppleTheme(enabled = themeStyle == ThemeStyle.Apple) {
+            // 字体缩放锁定（「固定字体大小」，默认开）：全 App 唯一的字形缩放覆盖点。
+            // 立即生效：开关一动，displayPrefs 发射，这里跟着重组
+            ProvideFixedFontScale(locked = fontScaleLocked) {
+                // VPN / 代理拦截（2026-12-12）：blocked 时不组合业务树，WebView / 高德地图 /
+                // ViewModel 的初始化请求都不会发生；中途切 blocked 时已有的 WebView 随
+                // AndroidView 的 onRelease 销毁。正常（无 VPN）时零额外节点。
+                VpnBlockHost {
+                    // 预报名仪表板（DESIGN §4.45，2026-10-21）：JuwRoot 是全 App 共用根，
+                    // 主窗口与设置等独立窗口都会弹；与内容同级，弹层压在页面之上。
+                    edu.jxslu.schedule.ui.wenqu.WenquPreregDashboardHost()
+                    content()
+                }
             }
         }
     }
@@ -648,13 +677,16 @@ private data class BottomTab(
     val route: String,
     val labelRes: Int,
     val icon: ImageVector,
+    val selectedIcon: ImageVector = icon,
 )
 
 /**
  * 底栏（DESIGN §4.22）。[floating] 决定用哪副形态：
- * - **false（默认）**：整宽不透明底栏，与加这个开关之前完全一致；
- * - **true**：悬浮胶囊，两侧 56dp、离屏幕底 12dp、全圆角 + 阴影 + 半透明底，
- *   身后课表页的背景图从胶囊里透上来。
+ * - **false（默认）**：整宽 M3 NavigationBar；
+ * - **true**：悬浮胶囊，两侧 56dp、离屏幕底 12dp、全圆角 + 阴影 + 半透明底。
+ *
+ * 主题风格为苹果风时（[LocalAppleStyle] = true），两副形态都改走 [AppleTabBar]；
+ * 默认主题完全保持原实现，不受影响。
  */
 @Composable
 private fun AppBottomBar(
@@ -662,7 +694,33 @@ private fun AppBottomBar(
     tabs: List<BottomTab>,
     currentRoute: String?,
     onSelect: (BottomTab) -> Unit,
+    appleBackdrop: Backdrop,
 ) {
+    if (LocalAppleStyle.current) {
+        val appleTabs = tabs.map { AppleTabItem(it.route, it.labelRes, it.selectedIcon) }
+        val selectApple: (AppleTabItem) -> Unit = { tab ->
+            tabs.firstOrNull { it.route == tab.route }?.let(onSelect)
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = AppleDockOuterHorizontalPaddingDp.dp)
+                .padding(bottom = AppleDockBottomMarginDp.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            AppleTabBar(
+                tabs = appleTabs,
+                currentRoute = currentRoute,
+                onSelect = selectApple,
+                backdrop = appleBackdrop,
+                modifier = Modifier
+                    .widthIn(max = AppleDockMaxWidthDp.dp)
+                    .fillMaxWidth(),
+            )
+        }
+        return
+    }
     if (floating) {
         Box(
             modifier = Modifier
@@ -740,7 +798,7 @@ private const val CardCornerSteps = 24
 /** 侧栏展开时余额静默刷新的节流窗口：用户反复开关侧栏不会连发两轮请求。 */
 private const val SIDE_BALANCE_REFRESH_TTL_MILLIS = 60_000L
 
-/** 底栏图标基准尺寸；选中态在 [FloatingNavBarPill] 里乘 1.18 倍（约 26dp），不改布局。 */
+/** 默认主题底栏图标基准尺寸；苹果风底栏在 AppleTabBar 内单独定尺寸，不读这里。 */
 private val TabIconBaseSize = 22.dp
 
 /**
@@ -760,8 +818,8 @@ private val PlainBottomBarHeight = 80.dp
 /**
  * 悬浮胶囊底栏（DESIGN §4.22，2026-09-22 按用户给的参考形态改；2026-11-06 换指示器）。
  *
- * 全圆角 + 阴影 + 半透明底；选中态三重信号：**一个**淡主色底块 + 图标微放大 +
- * 图标/文字颜色加深（用户 2026-09-22 追加：原先只靠颜色，切页辨识度不够）。
+ * 全圆角 + 轻阴影 + 半透明底；选中态：**一个**淡主色胶囊 + 图标微放大 +
+ * 系统蓝图标/文字，未选中走系统灰。
  *
  * 底色用 `surfaceContainer` 而不是 `surface`：浅色主题下 `surface` 与页面底色几乎同色，
  * 胶囊会读成「一条普通白底栏」，浮不起来。
@@ -1162,14 +1220,6 @@ internal fun JuwApp(
     // 那份宿主在那边的页面里。
     CampusPayResultDialogHost()
 
-    // 「发现新版本」弹窗（DESIGN §3.3，2026-10-08）：冷启动自动检查的结果经
-    // UpdateAvailableBus 落在这里。「同步完成」结果弹窗还没消费时先不弹（防叠窗），
-    // 消费后自动接着弹；用户关掉弹窗（稍后 / 忽略 / 下载）才消费——转屏重建时弹窗还在。
-    // **不挂 onboardingSeen 闸**：引导在顶层时本窗口天然被盖住（独立窗口、不透明）；
-    // 而老用户设备上没有那个键（2026-09-30 才加、只服务新安装），挂上会让他们的
-    // 自动提醒永远不弹。
-    UpdateAvailableDialogHost(enabled = !showSyncOutcome)
-
     // 「我的 → 显示设置」跨 Tab 触发已于 2026-09-20 删除（DESIGN §3.1）：
     // 显示设置唯一入口 = 课表页顶栏眼睛图标，「我的」侧属重复入口，
     // 对应的 Channel 链路（displaySettingsRequests → WeekScreen）一并移除。
@@ -1327,6 +1377,11 @@ internal fun JuwApp(
     // 收整份 DisplayPrefs 的话，拖一根字号滑杆都会重组整个壳。
     val shellPrefs by remember { Graph.repository(context).appShellPrefs }
         .collectAsStateWithLifecycle(initialValue = null)
+    // 风格由 JuwRoot 的 AppleTheme 统一提供，这里直接读 CompositionLocal，首帧就一致。
+    val appleTheme = LocalAppleStyle.current
+    // 苹果风底栏的玻璃背景源：内容根节点挂 Modifier.layerBackdrop(appleBackdrop)，
+    // 底栏的 backdrop（com.kyant.backdrop）直接采样这一层做模糊 / 折射 / 放大镜。
+    val appleBackdrop = rememberLayerBackdrop()
 
     // 悬浮导航栏：只用启动期冻结的那份（见 floatingNavBarEffective 的 KDoc）。
     // shellPrefs 流仍订阅着背景图/底栏开关等运行时可变项，别顺手把这里改回它。
@@ -1339,9 +1394,9 @@ internal fun JuwApp(
 
     // 底栏三项：今日 · 课表 · 教务（生活/我的已收进侧栏，2026-10-20）
     val tabs = buildList {
-        add(BottomTab(Routes.TODAY, R.string.tab_today, HugeIcons.Calendar01))
-        add(BottomTab(Routes.WEEK, R.string.tab_week, HugeIcons.Book01))
-        add(BottomTab(Routes.JW, R.string.tab_jw, HugeIcons.School01))
+        add(BottomTab(Routes.TODAY, R.string.tab_today, HugeIcons.Calendar01, AppleFilledTabIcons.Calendar))
+        add(BottomTab(Routes.WEEK, R.string.tab_week, HugeIcons.Book01, AppleFilledTabIcons.Book))
+        add(BottomTab(Routes.JW, R.string.tab_jw, HugeIcons.School01, AppleFilledTabIcons.School))
     }
 
     // 悬浮形态的底部净空 = 胶囊高 + 离底间距 + 手势条。**解析式算，不去测量**：
@@ -1349,10 +1404,11 @@ internal fun JuwApp(
     val navBarInsetDp = with(LocalDensity.current) {
         WindowInsets.navigationBars.getBottom(this).toDp()
     }
-    val bottomBarClearance = if (floatingNavBar) {
-        FloatingPillHeight + FloatingBarBottomMargin + navBarInsetDp
-    } else {
-        0.dp
+    val bottomBarClearance = when {
+        // 苹果风底栏是 56dp 悬浮玻璃胶囊 + 8dp 离底间距，页面内容铺到胶囊后方。
+        appleTheme -> AppleDockBarHeightDp.dp + AppleDockBottomMarginDp.dp + navBarInsetDp
+        floatingNavBar -> FloatingPillHeight + FloatingBarBottomMargin + navBarInsetDp
+        else -> 0.dp
     }
 
     // 页面浮层（课表页的显示设置面板）可以请求收起底栏，见 LocalBottomBarVisibleRequest。
@@ -1381,8 +1437,13 @@ internal fun JuwApp(
         },
     )
     // 壳层提示卡让开底栏：手势条 + 底栏高（悬浮胶囊按胶囊高算，普通底栏按 M3 默认高）
-    val bottomReserveDp = navBarInsetDp +
-        if (floatingNavBar) FloatingPillHeight + FloatingBarBottomMargin else PlainBottomBarHeight
+    val bottomReserveDp = navBarInsetDp + when {
+        appleTheme -> AppleDockBarHeightDp.dp + AppleDockBottomMarginDp.dp
+        floatingNavBar -> {
+            FloatingPillHeight + FloatingBarBottomMargin
+        }
+        else -> PlainBottomBarHeight
+    }
 
     // 侧栏里点普通入口**不收侧栏**（2026-10-21 用户口径，与设置同一个姿势）：
     // 二级页是独立窗口，直接盖在侧栏上；返回时侧栏还开着，用户接着点下一项。
@@ -1546,6 +1607,7 @@ internal fun JuwApp(
                 AppBottomBar(
                     floating = floatingNavBar,
                     tabs = tabs,
+                    appleBackdrop = appleBackdrop,
                     // 在这里读而不是在 JuwApp 体里读：作用域收到底栏（见上方那条注释）
                     currentRoute = navController.currentRouteOrNull(),
                     onSelect = { tab ->
@@ -1562,7 +1624,18 @@ internal fun JuwApp(
             }
         },
     ) { padding ->
-        Box(Modifier.fillMaxSize()) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .then(
+                    if (appleTheme) {
+                        // 页面内容整块录进 backdrop：底栏玻璃、选中透镜都采样它。
+                        Modifier.layerBackdrop(appleBackdrop)
+                    } else {
+                        Modifier
+                    },
+                ),
+        ) {
             // 背景层（DESIGN §4.21/§4.22）：铺满整个窗口（状态栏 → 屏幕底），
             // 放在 NavHost 之前，因此它在所有页面内容之下、也在底栏之下。
             //
@@ -1594,7 +1667,11 @@ internal fun JuwApp(
                     // 悬浮形态：内容铺到窗口底，被胶囊压住一部分——留出底栏槽位的话，
                     // 内容会在胶囊上方被截断，看着仍是「一条白色底栏 + 一个胶囊」。
                     // 普通形态照旧吃 Scaffold 的 padding（不透明底栏必须让位）。
-                    modifier = if (floatingNavBar) Modifier.fillMaxSize() else Modifier.padding(padding),
+                    modifier = if (floatingNavBar || appleTheme) {
+                        Modifier.fillMaxSize()
+                    } else {
+                        Modifier.padding(padding)
+                    },
                     enterTransition = { tabEnter() },
                     exitTransition = { tabExit() },
                     popEnterTransition = { tabEnter() },
@@ -1688,7 +1765,7 @@ internal fun JuwApp(
                         )
                     }
                 composable(Routes.WEEK) {
-                    WeekScreen(
+                        WeekScreen(
                             onOpenJwImport = {
                                 JwImportActivity.start(context)
                             },
@@ -1740,7 +1817,7 @@ internal fun JuwApp(
                             onOpenCalendar = {
                                 openSubpage(context, SubpageRequest(screen = SubpageScreen.CAMPUS_CALENDAR))
                             },
-                        )
+                            )
                     }
                 }
             }

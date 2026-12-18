@@ -1,4 +1,5 @@
 package edu.jxslu.schedule.ui.water
+import edu.jxslu.schedule.ui.common.AppTopBar
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -254,14 +255,9 @@ fun WaterScreen(
     // 现走 M3 默认——TopAppBar 自行消费状态栏，contentWindowInsets 管住手势条。
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("胖乖生活") },
-                navigationIcon = {
-                    // 走 requestBack：流程进行中只提示不退出（见上面那个闸门）
-                    IconButton(onClick = requestBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
+            AppTopBar(
+                title = "胖乖生活",
+                onBack = requestBack,
                 actions = {
                     if (state.loggedIn) {
                         // 退出登录已挪到页尾（2026-11-05 改版）：顶栏只留复制 Token 这个

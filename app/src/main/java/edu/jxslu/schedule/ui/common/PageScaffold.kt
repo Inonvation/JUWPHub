@@ -186,17 +186,11 @@ fun PageScaffold(
     Scaffold(
         modifier = modifier,
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = title,
-                        style = PageDefaults.TitleStyle,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
-                navigationIcon = { PageBackButton(onBack) },
+            AppTopBar(
+                title = title,
+                onBack = onBack,
                 actions = actions,
+                titleStyle = PageDefaults.TitleStyle,
             )
         },
         snackbarHost = { AppSnackbarHost(snackbar) },
@@ -279,17 +273,11 @@ fun PageScaffoldColumn(
     Scaffold(
         modifier = modifier,
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = title,
-                        style = PageDefaults.TitleStyle,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
-                navigationIcon = { PageBackButton(onBack) },
+            AppTopBar(
+                title = title,
+                onBack = onBack,
                 actions = actions,
+                titleStyle = PageDefaults.TitleStyle,
             )
         },
         snackbarHost = { AppSnackbarHost(snackbar) },

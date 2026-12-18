@@ -7,16 +7,12 @@ import android.content.Context
 import android.os.StrictMode
 import androidx.work.Configuration
 import edu.jxslu.schedule.data.repo.CrashReporter
-import edu.jxslu.schedule.data.repo.UpdateCheckClient
-import edu.jxslu.schedule.data.repo.UpdateCheckResult
 import edu.jxslu.schedule.data.net.NetworkGuard
 import edu.jxslu.schedule.data.session.AutoSyncRules
-import edu.jxslu.schedule.domain.UpdateCheck
 import edu.jxslu.schedule.ui.ai.clearAiImageCache
 import edu.jxslu.schedule.ui.common.clearAttachmentImageCache
 import edu.jxslu.schedule.ui.ebike.EbikeAutoReturnReminder
 import edu.jxslu.schedule.ui.ebike.EbikeFreeRideReminder
-import edu.jxslu.schedule.ui.me.hub.UpdateAvailableBus
 import edu.jxslu.schedule.ui.reminder.BalanceAlertReminder
 import edu.jxslu.schedule.ui.reminder.ClassReminder
 import edu.jxslu.schedule.ui.reminder.QuietHoursGate
@@ -276,49 +272,6 @@ class JuwApplication : Application(), Configuration.Provider {
             NetworkGuard.awaitClear()
             runCatching { Graph.campusCalendar(this@JuwApplication).refresh() }
         }
-        // 启动自动检查更新（DESIGN §3.3，2026-10-08）：进程冷启动静默查一次
-        // （无闸门——需求就是每次启动查一次；清单是公开仓库文件，与教务伺服无关），
-        // 发现新版本经 UpdateAvailableBus 交主界面根层弹窗（用户关掉弹窗才消费）。
-        // 开关（默认开）关时零网络空跑；已忽略的版本不弹（手动检查不受影响）；
-        // 已最新 / 失败都静默——与校历同纪律。logcat `JuwApplication` 有每次结论。
-        //
-        // 失败退避（2026-10-22）：网络或镜像源可能长期不可达，逐源 10 秒超时
-        // 会让每次冷启动都烧掉最多 30 秒后台网络。失败后 24 小时内不再自动尝试；
-        // 成功即清掉退避标记，手动「检查更新」始终不受影响。
-        appScope.launch {
-            delay(STARTUP_UPDATE_DEFER_MILLIS)
-            NetworkGuard.awaitClear()
-            runCatching {
-                if (!repo.autoUpdateCheckEnabled.first()) return@runCatching
-                val gate = getSharedPreferences(UPDATE_CHECK_PREFS, Context.MODE_PRIVATE)
-                val now = System.currentTimeMillis()
-                if (now - gate.getLong(KEY_LAST_UPDATE_FAILURE, 0L) < UPDATE_FAILURE_BACKOFF_MILLIS) {
-                    android.util.Log.i("JuwApplication", "update check: recent failure, skipped")
-                    return@runCatching
-                }
-                val result = UpdateCheckClient().check()
-                if (result !is UpdateCheckResult.Failed) {
-                    gate.edit().remove(KEY_LAST_UPDATE_FAILURE).apply()
-                }
-                when (result) {
-                    is UpdateCheckResult.UpdateAvailable -> {
-                        val latest = result.latest
-                        if (UpdateCheck.shouldAutoPrompt(latest.version, repo.ignoredUpdateVersion())) {
-                            UpdateAvailableBus.publish(latest)
-                            android.util.Log.i("JuwApplication", "update available: ${latest.version}")
-                        } else {
-                            android.util.Log.i("JuwApplication", "update ignored: ${latest.version}")
-                        }
-                    }
-                    is UpdateCheckResult.UpToDate ->
-                        android.util.Log.i("JuwApplication", "update check: up to date (${result.latest.version})")
-                    is UpdateCheckResult.Failed -> {
-                        gate.edit().putLong(KEY_LAST_UPDATE_FAILURE, System.currentTimeMillis()).apply()
-                        android.util.Log.i("JuwApplication", "update check: failed (network), backoff 24h")
-                    }
-                }
-            }.onFailure { android.util.Log.w("JuwApplication", "update auto-check failed", it) }
-        }
         // 登录失效提醒（DESIGN §3.16 / §4.27）：只在「转停用」那一刻发一条。
         // 会话过期但凭证有效时不打扰用户——那时会自动续登，发通知只会制造噪音。
         LoginStateNotifier.observe(this, appScope)
@@ -469,25 +422,19 @@ private const val ATTACHMENT_SWEEP_INTERVAL_MILLIS = 24L * 60 * 60 * 1000
 /**
  * 首帧让路的后台批次延迟（ms，2026-12-12 性能 R2）：`ensureDefaults` 之后的小组件刷新、
  * 闹钟重排、收件箱 purge、附件清扫、背景图预热都挪到 300ms 后，不再与首帧抢 IO/CPU。
- * 比它更晚的 CAS / 同步 / 校历 / 更新检查仍走下面 2s/3s/5s 那三档，两套延迟不重叠。
+ * 比它更晚的 CAS / 同步 / 校历仍走下面 2s/3s/5s 那三档，两套延迟不重叠。
  */
 private const val STARTUP_BACKGROUND_DEFER_MILLIS = 300L
 
 /**
  * 冷启动非首帧必需任务的延迟（ms）：首帧只留小组件、闹钟、免扰补发，
- * CAS / 同步、校历、更新检查、清扫、背景预热都让出前几秒。
+ * CAS / 同步、校历、清扫、背景预热都让出前几秒。
  */
 private const val STARTUP_CAS_DEFER_MILLIS = 2_000L
 private const val STARTUP_CALENDAR_DEFER_MILLIS = 3_000L
-private const val STARTUP_UPDATE_DEFER_MILLIS = 3_000L
 
 /**
  * 学期归档的冷启动延迟：排在 CAS 会话与首屏之后。归档要串行抓 10+ 个页面
  * （每学期理论 + 实验两页），不该和用户点开应用的那一刻抢网络。
  */
 private const val STARTUP_ARCHIVE_DEFER_MILLIS = 5_000L
-
-/** 更新检查失败退避：网络或镜像源可能长期不可达，失败后一天内不再自动重试。 */
-private const val UPDATE_CHECK_PREFS = "update_check_gate"
-private const val KEY_LAST_UPDATE_FAILURE = "last_update_failure_at"
-private const val UPDATE_FAILURE_BACKOFF_MILLIS = 24L * 60 * 60 * 1000

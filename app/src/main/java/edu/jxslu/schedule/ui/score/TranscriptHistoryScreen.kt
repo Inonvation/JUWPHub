@@ -1,4 +1,5 @@
 package edu.jxslu.schedule.ui.score
+import edu.jxslu.schedule.ui.common.AppTopBar
 
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
@@ -101,13 +102,10 @@ fun TranscriptHistoryScreen(onBack: () -> Unit) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("最近导出", style = MaterialTheme.typography.titleMedium) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
+            AppTopBar(
+                title = "最近导出",
+                onBack = onBack,
+                titleStyle = MaterialTheme.typography.titleMedium,
                 actions = {
                     JwWebActionButton("成绩单", PtworkTranscript.CAS_ENTRY)
                     val list = entries

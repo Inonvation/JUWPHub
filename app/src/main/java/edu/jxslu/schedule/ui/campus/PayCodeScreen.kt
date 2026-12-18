@@ -1,4 +1,5 @@
 package edu.jxslu.schedule.ui.campus
+import edu.jxslu.schedule.ui.common.AppTopBar
 
 import android.app.Activity
 import android.view.WindowManager
@@ -124,13 +125,10 @@ fun PayCodeScreen(
     Scaffold(
         snackbarHost = { AppSnackbarHost(snackbar) },
         topBar = {
-            TopAppBar(
-                title = { Text("水宝宝一卡通") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(HugeIcons.ArrowLeft01, contentDescription = "返回")
-                    }
-                },
+            AppTopBar(
+                title = "水宝宝一卡通",
+                onBack = onBack,
+                backIcon = HugeIcons.ArrowLeft01,
             )
         },
     ) { padding ->

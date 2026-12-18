@@ -12,6 +12,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
 
 /**
  * 列表区块标题（今日页 / 笔记库 / 作业库共用，2026-09-22 统一）。
@@ -38,6 +39,7 @@ fun SectionHeader(
     horizontalPadding: Dp = 16.dp,
 ) {
     val onSurface = MaterialTheme.colorScheme.onSurface
+    val apple = LocalAppleStyle.current
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -51,9 +53,17 @@ fun SectionHeader(
     ) {
         Text(
             text = title,
-            style = MaterialTheme.typography.labelLarge,
+            style = if (apple) {
+                MaterialTheme.typography.labelMedium
+            } else {
+                MaterialTheme.typography.labelLarge
+            },
             fontWeight = FontWeight.SemiBold,
-            color = onSurface.copy(alpha = 0.75f),
+            color = if (apple) {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            } else {
+                onSurface.copy(alpha = 0.75f)
+            },
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
@@ -61,8 +71,16 @@ fun SectionHeader(
         if (trailing != null) {
             Text(
                 text = trailing,
-                style = MaterialTheme.typography.bodySmall,
-                color = onSurface.copy(alpha = 0.5f),
+                style = if (apple) {
+                    MaterialTheme.typography.labelMedium
+                } else {
+                    MaterialTheme.typography.bodySmall
+                },
+                color = if (apple) {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                } else {
+                    onSurface.copy(alpha = 0.5f)
+                },
             )
         }
     }

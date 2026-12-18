@@ -40,12 +40,15 @@ class RepoMirrorTest {
     }
 
     @Test
-    fun `update check list comes from the same source table`() {
-        // 「检查更新」与校历共用一份源表：防某一处再退化成单源直链
+    fun `update check excludes long cached jsdelivr sources`() {
+        // 版本清单不能吃 jsDelivr 的小时级分支缓存；即时加速源与 raw 仍共用同一张源表
         assertEquals(
-            RepoMirror.urls("docs-public/update/latest.json"),
+            RepoMirror.freshUrls("docs-public/update/latest.json"),
             UpdateCheck.LIST_URLS,
         )
         assertFalse(UpdateCheck.LIST_URLS.isEmpty())
+        assertTrue(UpdateCheck.LIST_URLS.none { it.contains("jsdelivr.net") })
+        assertTrue(UpdateCheck.LIST_URLS.first().startsWith("https://ghfast.top/"))
+        assertTrue(UpdateCheck.LIST_URLS.last().startsWith("https://raw.githubusercontent.com/"))
     }
 }

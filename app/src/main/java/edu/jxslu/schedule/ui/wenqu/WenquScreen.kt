@@ -1,4 +1,5 @@
 package edu.jxslu.schedule.ui.wenqu
+import edu.jxslu.schedule.ui.common.AppTopBar
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -39,7 +40,6 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -75,6 +75,7 @@ import edu.jxslu.schedule.domain.WenquRules
 import edu.jxslu.schedule.ui.common.AppCard
 import edu.jxslu.schedule.ui.common.AppNoticeVisuals
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
+import edu.jxslu.schedule.ui.common.AppSwitch
 import edu.jxslu.schedule.ui.common.EmptyHint
 import edu.jxslu.schedule.ui.common.FooterDisclaimer
 import edu.jxslu.schedule.ui.common.LocalBottomBarClearance
@@ -198,13 +199,10 @@ fun WenquScreen(
     ) {
         Scaffold(
             topBar = {
-                TopAppBar(
-                    title = { Text("志愿服务", style = MaterialTheme.typography.titleMedium) },
-                    navigationIcon = {
-                        IconButton(onClick = onBack) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                        }
-                    },
+                AppTopBar(
+                    title = "志愿服务",
+                    onBack = onBack,
+                    titleStyle = MaterialTheme.typography.titleMedium,
                     actions = {
                         // 刷新走**下拉**（2026-10-11，同流水 / 账单 / 生活 / 趣智 / 开水那几页的
                         // `PullToRefreshBox` 口径）：顶栏不放刷新图标——下拉指示器本身就是
@@ -702,7 +700,7 @@ private fun RememberLoginRow(checked: Boolean, onCheckedChange: (Boolean) -> Uni
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
             )
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        AppSwitch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 

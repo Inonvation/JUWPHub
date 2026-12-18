@@ -1,4 +1,5 @@
 package edu.jxslu.schedule.ui.tweak
+import edu.jxslu.schedule.ui.common.AppTopBar
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -121,14 +122,7 @@ fun CourseTweakScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("调课") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
-            )
+            AppTopBar(title = "调课", onBack = onBack)
         },
         snackbarHost = { AppSnackbarHost(snackbar) },
     ) { padding ->

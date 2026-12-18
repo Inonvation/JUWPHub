@@ -124,6 +124,16 @@
 | [dlkz/kqcx-bikemap](https://github.com/dlkz/kqcx-bikemap) | AGPL-3.0 | 附近车辆接口的地址/参数/字段名、GCJ-02 坐标基准、瓦片源与 osmdroid 初始化口径。**只读参考接口契约，不复用代码**（AGPL 会传染） |
 | [Wuwang777/Kuaiqu_RemoteScan](https://github.com/Wuwang777/Kuaiqu_RemoteScan) | MIT | 接口契约与「token 不校验」的结论 |
 
+苹果风底栏 / Liquid Glass（§3 外观，2026-12-18 定稿）：
+
+| 来源 | 许可 | 用途 |
+|------|------|------|
+| [Kyant0/AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass)；采用 Maven `io.github.kyant0:backdrop:1.0.6` 的 sources jar | Apache-2.0 | **代码来源**：backdrop 的模糊 / vibrancy / AGSL 透镜与色散 / 高光 / 阴影，以及示例 `LiquidBottomTabs.kt`、`DampedDragAnimation.kt` 的移植蓝本。裁剪移植在 `app/src/main/java/com/kyant/backdrop/`，改动清单见 `third_party/kyant-backdrop/README.md`。2.0.2 要 Compose 1.13 / Kotlin 2.4，本项目不要直接升。 |
+| 酷安 16.6.5 `com.coolapk.market`（手机实测录屏 + APK 反查） | 闭源，仅参考观感/交互 | **直接观感基准**：iOS 26 风格五格底栏，dex 常量直接引用 Kyant 仓库。实测尺寸、颜色与交互拆解见 [apple-liquid-dock.md](apple-liquid-dock.md)。 |
+| FlClash（`chen08209/prism_ui` `navigation_dock.dart` 等）、Lsp-Root `base(3).apk` | 仅研究，未复制代码 | 早先自绘方案的历史参考，已否决；对应 `AppleLensShader` 等旧代码已删除。 |
+
+最终参数（宽 327.4dp / 高 56dp、按下纵向 1.56、仅透镜内 accent）、性能精简与踩过的坑，统一记在 [apple-liquid-dock.md](apple-liquid-dock.md)。
+
 ---
 
 ## 10. 附录：实现日志去哪了

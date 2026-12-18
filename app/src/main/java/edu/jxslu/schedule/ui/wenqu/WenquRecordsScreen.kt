@@ -1,4 +1,5 @@
 package edu.jxslu.schedule.ui.wenqu
+import edu.jxslu.schedule.ui.common.AppTopBar
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -74,16 +75,10 @@ fun WenquRecordsScreen(onBack: () -> Unit) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("志愿服务记录", style = MaterialTheme.typography.titleMedium) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
-                // 刷新走**下拉**（2026-10-11，同主页与流水 / 账单 / 生活那几页的
-                // `PullToRefreshBox` 口径）：顶栏不再放刷新图标。
-
+            AppTopBar(
+                title = "志愿服务记录",
+                onBack = onBack,
+                titleStyle = MaterialTheme.typography.titleMedium,
             )
         },
         snackbarHost = { AppSnackbarHost(snackbar) },

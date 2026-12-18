@@ -1,4 +1,5 @@
 package edu.jxslu.schedule.ui.jw
+import edu.jxslu.schedule.ui.common.AppTopBar
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -139,14 +140,11 @@ fun JwScheduleListScreen(kind: CourseKind, onBack: () -> Unit) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            AppTopBar(
+                title = title,
+                onBack = onBack,
                 windowInsets = pinnedStatusBars(),
-                title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(HugeIcons.ArrowLeft01, contentDescription = "返回")
-                    }
-                },
+                backIcon = HugeIcons.ArrowLeft01,
                 actions = { JwWebActionButton(title, webUrl) },
             )
         },

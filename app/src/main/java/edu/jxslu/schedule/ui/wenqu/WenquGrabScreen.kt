@@ -1,4 +1,5 @@
 package edu.jxslu.schedule.ui.wenqu
+import edu.jxslu.schedule.ui.common.AppTopBar
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -136,13 +137,10 @@ fun WenquGrabScreen(onBack: () -> Unit) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("蹲点抢活动", style = MaterialTheme.typography.titleMedium) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
+            AppTopBar(
+                title = "蹲点抢活动",
+                onBack = onBack,
+                titleStyle = MaterialTheme.typography.titleMedium,
                 windowInsets = pinnedStatusBars(),
             )
         },

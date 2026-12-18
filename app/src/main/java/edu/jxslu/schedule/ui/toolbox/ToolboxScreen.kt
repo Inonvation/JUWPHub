@@ -1,4 +1,5 @@
 package edu.jxslu.schedule.ui.toolbox
+import edu.jxslu.schedule.ui.common.AppTopBar
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -48,16 +49,10 @@ fun ToolboxScreen(
 ) {
     Scaffold(
         topBar = {
-            TopAppBar(
-                // 钉住版 insets：工具页会拉起相册 / 分享面板这类外部界面
-                // （口径见 ui/common/StableInsets.kt 与 .agents/rules/nav-window.md）
+            AppTopBar(
+                title = "百宝箱",
+                onBack = onBack,
                 windowInsets = pinnedStatusBars(),
-                title = { Text("百宝箱") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
             )
         },
     ) { padding ->

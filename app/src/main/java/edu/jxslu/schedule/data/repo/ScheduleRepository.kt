@@ -51,6 +51,7 @@ import edu.jxslu.schedule.domain.ShortcutSettings
 import edu.jxslu.schedule.domain.StartPage
 import edu.jxslu.schedule.domain.ThemeMode
 import edu.jxslu.schedule.domain.ThemePalette
+import edu.jxslu.schedule.domain.ThemeStyle
 import edu.jxslu.schedule.domain.TimeSlot
 import edu.jxslu.schedule.domain.Timetable
 import edu.jxslu.schedule.domain.Textbook
@@ -266,8 +267,8 @@ class ScheduleRepository(
     }.distinctUntilChanged()
 
     /**
-     * 内置主题配色并入基础偏好（DESIGN §3.3）：外层 combine 五参已满员，
-     * 单独并一层，copy 改动只在配色真的变了时透传（data class equals 去重）。
+     * 内置主题配色与主题风格并入基础偏好（DESIGN §3.3）：外层 combine 五参已满员，
+     * 单独并一层，copy 改动只在值真的变了时透传（data class equals 去重）。
      *
      * **共享热流**（shareIn）：上游是 17 条 DataStore 订阅合成的冷流，此前每个收集者
      * （rememberAppHaptics 全应用 60+ 个调用点）都各自重建并订阅整条链；收成共享后
@@ -278,7 +279,8 @@ class ScheduleRepository(
     val displayPrefs: Flow<DisplayPrefs> = combine(
         baseDisplayPrefs,
         prefs.themePalette,
-    ) { base, palette -> base.copy(themePalette = palette) }
+        prefs.themeStyle,
+    ) { base, palette, style -> base.copy(themePalette = palette, themeStyle = style) }
         .distinctUntilChanged()
         .shareIn(scope = Graph.appScope, started = SharingStarted.WhileSubscribed(5_000), replay = 1)
 
@@ -296,6 +298,7 @@ class ScheduleRepository(
      */
     val appShellPrefs: Flow<AppShellPrefs> = displayPrefs.map { p ->
         AppShellPrefs(
+            themeStyle = p.themeStyle,
             bgImageName = p.bgImageName,
             bgImageOpacity = p.bgImageOpacity,
             bgImageDim = p.bgImageDim,
@@ -457,6 +460,9 @@ class ScheduleRepository(
     /** 内置主题配色（DESIGN §3.3）。动态取色开着时被 UI 置灰提示、实际不生效。 */
     suspend fun setThemePalette(value: ThemePalette) = prefs.setThemePalette(value)
 
+    /** 主题风格（2026-12-17）：默认原 Material3；苹果风由 JuwRoot 全局启用，即时生效。 */
+    suspend fun setThemeStyle(value: ThemeStyle) = prefs.setThemeStyle(value)
+
     /** 悬浮导航栏（DESIGN §4.22）：底栏半透明磨砂，课表背景图透到屏幕底部。默认关。 */
     suspend fun setFloatingNavBar(value: Boolean) = prefs.setFloatingNavBar(value)
 
@@ -513,20 +519,14 @@ class ScheduleRepository(
     suspend fun setQuietHoursWindows(windows: List<QuietWindow>) =
         prefs.setQuietHoursWindows(windows)
 
-    // ---- 启动自动检查更新（DESIGN §3.3，2026-10-08）：开关 + 已忽略版本号。
-    // 独立单流（combine 已满员，口径同上）。消费方 = 冷启动检查链（first()）
-    // 与关于页开关（collect + setter）。
+    // ---- 自动检查更新（DESIGN §3.3）：开关。
+    // 独立单流（combine 已满员，口径同上）。消费方 = UpdateCenter 与关于页开关。
 
-    /** 启动自动检查更新开关，默认开。关 = 冷启动检查链零网络空跑。 */
+    /** 自动检查更新开关，默认开。关 = 自动检查零网络空跑。 */
     val autoUpdateCheckEnabled: Flow<Boolean> = prefs.autoUpdateCheckEnabled
 
     suspend fun setAutoUpdateCheckEnabled(value: Boolean) =
         prefs.setAutoUpdateCheckEnabled(value)
-
-    /** 「已忽略的版本号」（空 = 没有忽略；**手动检查不读它**）。 */
-    suspend fun ignoredUpdateVersion(): String = prefs.ignoredUpdateVersion()
-
-    suspend fun setIgnoredUpdateVersion(value: String) = prefs.setIgnoredUpdateVersion(value)
 
     // ---- AI 调课（DESIGN §4.39，2026-10-06）----
     // 四条偏好各自单独成流，不进 baseDisplayPrefs（combine 已满员）。
@@ -1967,6 +1967,7 @@ sealed interface ImportPreview {
  * （拖滑杆、改触感）不该重组整个壳。
  */
 data class AppShellPrefs(
+    val themeStyle: ThemeStyle = ThemeStyle.Default,
     val bgImageName: String? = null,
     val bgImageOpacity: Float = 1f,
     val bgImageDim: Float = 0f,

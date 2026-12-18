@@ -1,4 +1,5 @@
 package edu.jxslu.schedule.ui.homework
+import edu.jxslu.schedule.ui.common.AppTopBar
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -110,14 +111,7 @@ fun HomeworkLibraryScreen(
     Scaffold(
         snackbarHost = { AppSnackbarHost(snackbar) },
         topBar = {
-            TopAppBar(
-                title = { Text("作业") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
-            )
+            AppTopBar(title = "作业", onBack = onBack)
         },
     ) { padding ->
         val groups = groupsState

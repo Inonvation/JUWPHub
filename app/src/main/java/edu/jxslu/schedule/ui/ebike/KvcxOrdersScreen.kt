@@ -1,4 +1,5 @@
 package edu.jxslu.schedule.ui.ebike
+import edu.jxslu.schedule.ui.common.AppTopBar
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -83,10 +84,7 @@ fun KvcxOrdersScreen(onBack: () -> Unit = {}) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("历史订单") },
-                navigationIcon = { PageBackButton(onBack) },
-            )
+            AppTopBar(title = "历史订单", onBack = onBack)
         },
     ) { padding ->
         Column(

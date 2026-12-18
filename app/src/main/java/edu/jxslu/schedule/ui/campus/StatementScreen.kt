@@ -1,4 +1,5 @@
 package edu.jxslu.schedule.ui.campus
+import edu.jxslu.schedule.ui.common.AppTopBar
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -122,13 +123,10 @@ fun StatementScreen(
     Scaffold(
         snackbarHost = { AppSnackbarHost(snackbar) },
         topBar = {
-            TopAppBar(
-                title = { Text("消费流水") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(HugeIcons.ArrowLeft01, contentDescription = "返回")
-                    }
-                },
+            AppTopBar(
+                title = "消费流水",
+                onBack = onBack,
+                backIcon = HugeIcons.ArrowLeft01,
             )
         },
     ) { padding ->

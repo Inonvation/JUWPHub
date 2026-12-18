@@ -27,6 +27,22 @@
 - **远课轻提示（`NextStartHint`）已删**：不再有 60 分钟窗口的「下一节」提示。
 - 改版前先读 DESIGN §3.3 的 2026-10-13 段。
 
+## 更新卡（2026-12-18）
+
+- 自动检查发现新版本只在今日页顶部出 `UpdateTodayCard`，不再自动弹窗。位置是顶栏下
+  **第一项**：正常内容在 `TodayContent` 的 `LazyColumn` 首项，先于进行中服务卡与课程区；
+  加载 / 空课表走 `TodayCenteredShell(topContent = …)`，同样在顶部。它随正常列表滚动，
+  不做悬浮层。
+- 卡片只做单行提示（约 48dp，`semanticColors.warning` 16% 橙底 + 更新图标 + 版本号 + 箭头），
+  不放日志、校验值、下载按钮。点整卡开 `ui/me/hub/UpdateDetailsSheet`；清单在检查时已取回，
+  点开不再联网。
+- 「稍后更新」在详情底部，只压住**同版本 24 小时**；期间更高版本立即重新提示，到期恢复；
+  手动检查不读延后。旧的永久忽略版本（`ignoredUpdateVersion` / `shouldAutoPrompt`）已删。
+- 调度与状态只在 `data/repo/UpdateCenter`：回前台立即查、10 分钟内不重复；三个即时源
+  并发对冲（900ms 启备用、整轮 6 秒封顶）；失败 30 秒起指数退避、最长 30 分钟。
+  `UpdateCheck.LIST_URLS` 走 `RepoMirror.freshUrls`，排除 jsDelivr 小时级分支缓存。
+  改检查节奏或源表时同时看 `.agents/rules/tests.md` 的 `UpdateCheckTest` / `RepoMirrorTest`。
+
 ## 学期外（今天不在这张课表的学期内，2026-11-05）
 
 - 「本周」**只有一个来源**：`ScheduleCalculator.todayWeekOf(semester, date)`（学期内 1..totalWeeks，

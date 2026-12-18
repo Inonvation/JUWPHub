@@ -1,4 +1,5 @@
 package edu.jxslu.schedule.ui.qzxy
+import edu.jxslu.schedule.ui.common.AppTopBar
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -144,13 +145,10 @@ fun QzxyDebugScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("诊断与调试") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(HugeIcons.ArrowLeft01, contentDescription = "返回")
-                    }
-                },
+            AppTopBar(
+                title = "诊断与调试",
+                onBack = onBack,
+                backIcon = HugeIcons.ArrowLeft01,
             )
         },
         snackbarHost = { AppSnackbarHost(snackbar) },

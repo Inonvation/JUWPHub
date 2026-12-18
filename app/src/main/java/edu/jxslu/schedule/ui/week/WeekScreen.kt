@@ -85,6 +85,7 @@ import edu.jxslu.schedule.ui.common.importPreviewNote
 import edu.jxslu.schedule.ui.common.importSuccessText
 import edu.jxslu.schedule.ui.common.LoadingHint
 import edu.jxslu.schedule.ui.common.LocalBottomBarClearance
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
 import edu.jxslu.schedule.ui.common.LocalBottomBarVisibleRequest
 import edu.jxslu.schedule.ui.common.rememberAppHaptics
 import edu.jxslu.schedule.ui.common.readTextFromUri
@@ -140,6 +141,8 @@ fun WeekScreen(
     ),
 ) {
     val context = LocalContext.current
+    val apple = LocalAppleStyle.current
+    val bottomClearance = LocalBottomBarClearance.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var editing by remember { mutableStateOf<Course?>(null) }
     var editorOpen by remember { mutableStateOf(false) }
@@ -470,13 +473,27 @@ fun WeekScreen(
                 .padding(padding)
                 // 悬浮底栏的净空：网格按可用高度自适应，不扣掉这段最后几行会被胶囊压住。
                 // 背景图不受影响——它在窗口层，照旧铺到屏幕底（§4.22）。
-                .padding(bottom = LocalBottomBarClearance.current),
+                // 苹果风的玻璃底栏必须透出下方内容：净空不再裁掉视口（那会把课程块直接挡在
+                // 底栏上方），而是只从网格几何里扣掉；滚动容器仍铺到屏幕底，底部用 Spacer 留白。
+                .then(
+                    if (apple) {
+                        Modifier
+                    } else {
+                        Modifier.padding(bottom = bottomClearance)
+                    },
+                ),
         ) {
+            // 网格仍按「底栏上方可用高度」排版；苹果风只是不裁掉底栏后方的绘制区域。
+            val gridMaxHeight = if (apple) {
+                (maxHeight - bottomClearance).coerceAtLeast(0.dp)
+            } else {
+                maxHeight
+            }
             // 网格几何只在「可用区 / 列数 / 用户尺寸档」变化时重算：`buildGridLayout` 每次要
             // 分配两个 11 元素的 ArrayList，而这一层会因任意 `state` 变化（改课、切课表、
             // 翻周、窗口尺寸）重组，几何多半没变。入参全是稳定值（Dp / Int / Float）。
             val layout = remember(
-                maxHeight,
+                gridMaxHeight,
                 maxWidth,
                 sectionCount,
                 days,
@@ -486,7 +503,7 @@ fun WeekScreen(
                 headerMinDp,
             ) {
                 buildGridLayout(
-                    maxHeight = maxHeight,
+                    maxHeight = gridMaxHeight,
                     maxWidth = maxWidth,
                     sectionCount = sectionCount,
                     dayCount = days,
@@ -498,7 +515,7 @@ fun WeekScreen(
                     dayHeaderHeight = maxOf(state.dayHeaderHeightDp.dp, headerMinDp.dp),
                 )
             }
-            val fitsOneScreen = layout.gridHeight + layout.dayHeaderHeight <= maxHeight
+            val fitsOneScreen = layout.gridHeight + layout.dayHeaderHeight <= gridMaxHeight
 
             val body: @Composable () -> Unit = {
                 val ps = pagerState
@@ -572,24 +589,27 @@ fun WeekScreen(
                     Box(Modifier.height(layout.dayHeaderHeight + layout.gridHeight)) {
                         GridTypography(gridScale) { body() }
                     }
-                    if (state.totalCourseCount == 0) {
+                    // 苹果风空课表由下方悬浮层统一贴底显示（带底栏净空），不在这里再排一份，
+                    // 否则网格排满一屏时提示会从胶囊下方露出一截被屏幕截断。
+                    if (state.totalCourseCount == 0 && !apple) {
                         EmptyScheduleHint(
                             filter = state.courseFilter,
                             onOpenJwImport = onOpenJwImport,
                             tapBlankToAdd = state.tapBlankToAdd,
                         )
                     }
-                    Spacer(Modifier.height(72.dp))
+                    Spacer(Modifier.height(72.dp + if (apple) bottomClearance else 0.dp))
                 }
             }
 
-            if (fitsOneScreen && state.totalCourseCount == 0 && !state.loading) {
+            if ((fitsOneScreen || apple) && state.totalCourseCount == 0 && !state.loading) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
                     EmptyScheduleHint(
                         filter = state.courseFilter,
                         onOpenJwImport = onOpenJwImport,
                         tapBlankToAdd = state.tapBlankToAdd,
-                        modifier = Modifier.padding(bottom = 24.dp),
+                        // 苹果风页面铺到窗口底：空态提示必须让开悬浮玻璃胶囊，否则会被底栏压住。
+                        modifier = Modifier.padding(bottom = 24.dp + if (apple) bottomClearance else 0.dp),
                     )
                 }
             }
@@ -606,7 +626,7 @@ fun WeekScreen(
                     onClick = { viewModel.goToToday() },
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(end = 16.dp, bottom = 24.dp),
+                        .padding(end = 16.dp, bottom = 24.dp + if (apple) bottomClearance else 0.dp),
                 )
             }
         }

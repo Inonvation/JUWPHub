@@ -1,4 +1,5 @@
 package edu.jxslu.schedule.ui.selection
+import edu.jxslu.schedule.ui.common.AppTopBar
 
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -304,13 +305,10 @@ fun SelectionCenterScreen(onBack: () -> Unit, focusRoundId: String? = null) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("选课中心", style = MaterialTheme.typography.titleMedium) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
+            AppTopBar(
+                title = "选课中心",
+                onBack = onBack,
+                titleStyle = MaterialTheme.typography.titleMedium,
                 actions = {
                     IconButton(
                         onClick = {

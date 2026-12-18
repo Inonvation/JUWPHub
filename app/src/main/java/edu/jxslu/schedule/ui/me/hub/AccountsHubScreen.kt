@@ -60,6 +60,7 @@ import edu.jxslu.schedule.data.session.SessionStatus
 import edu.jxslu.schedule.data.session.WebViewCookieBridge
 import edu.jxslu.schedule.domain.capabilities
 import edu.jxslu.schedule.ui.common.AppConfirmDialog
+import edu.jxslu.schedule.ui.common.AppTopBar
 import edu.jxslu.schedule.ui.common.SettingItem
 import edu.jxslu.schedule.ui.common.SettingsSection
 import edu.jxslu.schedule.ui.common.StaggeredReveal
@@ -259,14 +260,7 @@ fun AccountsHubScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("账号与登录") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
-            )
+            AppTopBar(title = "账号与登录", onBack = onBack)
         },
     ) { padding ->
         Column(

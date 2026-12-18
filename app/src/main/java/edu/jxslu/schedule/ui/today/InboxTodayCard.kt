@@ -22,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -39,6 +40,8 @@ import edu.jxslu.schedule.ui.common.heroToneAccent
 import edu.jxslu.schedule.ui.common.rememberAppHaptics
 import edu.jxslu.schedule.ui.common.toHeroTone
 import edu.jxslu.schedule.ui.inbox.inboxKindIcon
+import edu.jxslu.schedule.ui.theme.apple.AppleStyle
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -105,11 +108,20 @@ fun InboxTodayCard(
     val selected = (importantShown + bills.take(messageSlots - importantShown.size))
         .sortedByDescending { it.createdAt }
 
-    Column(
-        modifier = modifier
+    val apple = LocalAppleStyle.current
+    val containerModifier = if (apple) {
+        Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp),
-    ) {
+            .padding(horizontal = 16.dp, vertical = 5.dp)
+            .clip(AppleStyle.CardShape)
+            .background(MaterialTheme.colorScheme.surface)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+    } else {
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+    }
+    Column(modifier = modifier.then(containerModifier)) {
         val haptics = rememberAppHaptics()
         // 标题行：「收件箱」+ 今日条数 + 查看更多（右缘）。不摆图标（2026-10-22 用户口径：
         // 收件箱前的图标去掉），标题直接与页边距对齐，列表行自己带来源图标。
