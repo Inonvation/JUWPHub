@@ -86,6 +86,8 @@ import edu.jxslu.schedule.ui.common.importSuccessText
 import edu.jxslu.schedule.ui.common.LoadingHint
 import edu.jxslu.schedule.ui.common.LocalBottomBarClearance
 import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleBackdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
 import edu.jxslu.schedule.ui.common.LocalBottomBarVisibleRequest
 import edu.jxslu.schedule.ui.common.rememberAppHaptics
 import edu.jxslu.schedule.ui.common.readTextFromUri
@@ -142,6 +144,7 @@ fun WeekScreen(
 ) {
     val context = LocalContext.current
     val apple = LocalAppleStyle.current
+    val appleBackdrop = LocalAppleBackdrop.current
     val bottomClearance = LocalBottomBarClearance.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var editing by remember { mutableStateOf<Course?>(null) }
@@ -352,6 +355,7 @@ fun WeekScreen(
             nearest.coerceIn(0, (totalWeeks - 1).coerceAtLeast(0)) + 1
         }
     }
+    val weekScrollState = rememberScrollState()
 
     // VM → Pager（回到本周 / 外部改周）
     LaunchedEffect(pagerState, totalWeeks, state.week) {
@@ -441,6 +445,46 @@ fun WeekScreen(
         )
     }
 
+    val weekBar: @Composable () -> Unit = {
+        WeekTopBar(
+            week = displayWeek,
+            today = today,
+            timetableName = state.timetableName,
+            checking = checking,
+            onOpenPicker = { pickerOpen = true },
+            onOpenDisplay = { displaySheetOpen = true },
+            onOpenTimetables = { switchOpen = true },
+            onOpenImport = { importOpen = true },
+            onOpenShare = { shareOpen = true },
+            onQuickCheck = { viewModel.quickCheck(context) },
+        )
+    }
+    Box(Modifier.fillMaxSize()) {
+        // 底栏玻璃的捕获源：录正文 + 课表背景。课表页顶栏仍走原 Scaffold topBar
+        // （普通布局，不做 drawBackdrop，留在捕获层内不会自采样）。
+        Box(
+            Modifier
+                .fillMaxSize()
+                .then(
+                    if (apple) {
+                        Modifier
+                            .then(if (appleBackdrop != null) Modifier.layerBackdrop(appleBackdrop) else Modifier)
+                            .background(MaterialTheme.colorScheme.background)
+                    } else {
+                        Modifier
+                    },
+                ),
+        ) {
+            if (apple) {
+                ScheduleBackgroundLayer(
+                    fileName = state.bgImageName,
+                    opacity = state.bgImageOpacity,
+                    dim = state.bgImageDim,
+                    blur = state.bgImageBlur,
+                    scale = state.bgImageScale,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
     Scaffold(
         // 底色透明（DESIGN §4.22）：背景图由 JuwApp 铺在外层 Scaffold 之下（要盖到状态栏与底栏），
         // 本页的 Surface 若不透明就会把它整块盖住。不透明底只由外层 Scaffold 提供，不会露出窗口底。
@@ -449,21 +493,9 @@ fun WeekScreen(
         // 顶栏为自绘 56dp Row，本就不消费状态栏 inset，顶部由外层 padding 避让。
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            // 加载中不渲染顶栏：否则会先显示默认的「第 1 周」，就绪后再跳成本周（同 Pager 的闪跳根因）
-            if (!state.loading) {
-                WeekTopBar(
-                    week = displayWeek,
-                    today = today,
-                    timetableName = state.timetableName,
-                    checking = checking,
-                    onOpenPicker = { pickerOpen = true },
-                    onOpenDisplay = { displaySheetOpen = true },
-                    onOpenTimetables = { switchOpen = true },
-                    onOpenImport = { importOpen = true },
-                    onOpenShare = { shareOpen = true },
-                    onQuickCheck = { viewModel.quickCheck(context) },
-                )
-            }
+            // 加载中不渲染顶栏：否则会先显示默认的「第 1 周」，就绪后再跳成本周。
+            // 苹果风也保持原来的 WeekTopBar，不套玻璃顶栏（2026-12-19 用户要求恢复）。
+            if (!state.loading) weekBar()
         },
         snackbarHost = { AppSnackbarHost(snackbar) },
     ) { padding ->
@@ -584,7 +616,7 @@ fun WeekScreen(
                 Column(
                     Modifier
                         .fillMaxSize()
-                        .verticalScroll(rememberScrollState()),
+                        .verticalScroll(weekScrollState),
                 ) {
                     Box(Modifier.height(layout.dayHeaderHeight + layout.gridHeight)) {
                         GridTypography(gridScale) { body() }
@@ -629,6 +661,8 @@ fun WeekScreen(
                         .padding(end = 16.dp, bottom = 24.dp + if (apple) bottomClearance else 0.dp),
                 )
             }
+        }
+    }
         }
     }
 

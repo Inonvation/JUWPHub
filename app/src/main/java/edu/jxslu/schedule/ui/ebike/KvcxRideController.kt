@@ -1,6 +1,6 @@
 package edu.jxslu.schedule.ui.ebike
 
-import androidx.compose.material3.AlertDialog
+import edu.jxslu.schedule.ui.common.AppAlertDialog as AlertDialog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import edu.jxslu.schedule.Graph

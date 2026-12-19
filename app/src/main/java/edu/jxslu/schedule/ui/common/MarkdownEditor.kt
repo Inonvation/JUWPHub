@@ -44,6 +44,9 @@ import edu.jxslu.schedule.domain.autoPairDollar
 import edu.jxslu.schedule.domain.continueOnEnter
 import edu.jxslu.schedule.domain.imageRefs
 import edu.jxslu.schedule.ui.common.rememberAppHaptics
+import edu.jxslu.schedule.ui.theme.apple.AppleStyle
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleColors
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.CheckList
 import me.rerere.hugeicons.stroke.Code
@@ -80,12 +83,12 @@ fun MarkdownEditorField(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = minHeight)
-            .clip(AppCardDefaults.Shape)
+            .clip(if (LocalAppleStyle.current) AppleStyle.CardShape else AppCardDefaults.Shape)
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f))
             .border(
                 width = 1.dp,
                 color = MaterialTheme.colorScheme.outlineVariant,
-                shape = AppCardDefaults.Shape,
+                shape = if (LocalAppleStyle.current) AppleStyle.CardShape else AppCardDefaults.Shape,
             )
             .padding(12.dp),
     ) {
@@ -103,7 +106,9 @@ fun MarkdownEditorField(
                 color = MaterialTheme.colorScheme.onSurface,
                 lineHeight = MaterialTheme.typography.bodyLarge.fontSize * 1.5f,
             ),
-            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+            cursorBrush = SolidColor(
+                if (LocalAppleStyle.current) LocalAppleColors.current.tint else MaterialTheme.colorScheme.primary,
+            ),
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
             modifier = Modifier
                 .fillMaxSize()
@@ -145,7 +150,9 @@ fun TitleTextField(
             textStyle = MaterialTheme.typography.headlineSmall.copy(
                 color = MaterialTheme.colorScheme.onSurface,
             ),
-            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+            cursorBrush = SolidColor(
+                if (LocalAppleStyle.current) LocalAppleColors.current.tint else MaterialTheme.colorScheme.primary,
+            ),
             // 单行：标题里换行会让它变成两行大字把表单顶下去，旧的 OutlinedTextField 也是
             // singleLine——这条口径不能因为换控件而丢
             singleLine = true,
@@ -187,7 +194,7 @@ fun MarkdownToolbar(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(AppCardDefaults.Shape)
+            .clip(if (LocalAppleStyle.current) AppleStyle.CardShape else AppCardDefaults.Shape)
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
             .horizontalScroll(rememberScrollState())
             .padding(horizontal = 4.dp),

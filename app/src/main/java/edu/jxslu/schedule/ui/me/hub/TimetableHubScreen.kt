@@ -19,17 +19,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
+import edu.jxslu.schedule.ui.common.AppDatePicker as DatePicker
+import edu.jxslu.schedule.ui.common.AppDatePickerDialog as DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
+import edu.jxslu.schedule.ui.common.AppFilterChip as FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import edu.jxslu.schedule.ui.common.AppTextButton as TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
@@ -59,6 +59,8 @@ import edu.jxslu.schedule.ui.me.MeUiState
 import edu.jxslu.schedule.ui.me.MeViewModel
 import edu.jxslu.schedule.ui.me.OneShot
 import edu.jxslu.schedule.ui.me.TimeSlotEditorCard
+import edu.jxslu.schedule.ui.theme.apple.AppleStyle
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -245,7 +247,7 @@ private fun TimetableHero(state: MeUiState) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(if (LocalAppleStyle.current) AppleStyle.CardShape else RoundedCornerShape(14.dp))
             .background(primary.copy(alpha = 0.08f))
             .height(IntrinsicSize.Min),
     ) {

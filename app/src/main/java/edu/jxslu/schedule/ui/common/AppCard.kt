@@ -2,10 +2,8 @@ package edu.jxslu.schedule.ui.common
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -25,6 +23,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import edu.jxslu.schedule.ui.theme.Motion
 import edu.jxslu.schedule.ui.theme.apple.AppleStyle
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleColors
 import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
 
 /**
@@ -35,8 +34,8 @@ import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
  * 且 22% 描边在浅色主题下几乎看不见。这里收成一份，改规格只动本文件。
  *
  * 只管观感与点击；间距归调用方——**外间距**写在传入的 [modifier] 上（卡片外缩进），
- * **内间距**由 [AppCard] 的 contentPadding 定。点击涟漪由内部 `clickable` 产生，自动被
- * [AppCardDefaults.Shape] 裁切，调用方不要自己在外面再包一层 clip。
+ * **内间距**由 [AppCard] 的 contentPadding 定。点击/长按统一走 [appPressable]：默认主题
+ * 保留 ripple；苹果风改为按压覆盖色 + 触感、无涟漪，调用方不要自己在外面再包一层 clickable/clip。
  */
 object AppCardDefaults {
     /** 卡片圆角：14dp（与提示卡 `AppSnackbarHost`、设置卡同档）。 */
@@ -88,8 +87,6 @@ fun AppCard(
     verticalArrangement: Arrangement.Vertical = Arrangement.Top,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    // 触感实例在这里取（与列表行同口径：每行一份 AppHaptics，内部按开关短路）
-    val haptics = rememberAppHaptics()
     val apple = LocalAppleStyle.current
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val shape = if (apple) AppleStyle.CardShape else AppCardDefaults.Shape
@@ -143,22 +140,12 @@ fun AppCard(
                 if (onClick == null && onLongClick == null) {
                     Modifier
                 } else {
-                    // 涟漪由 combinedClickable 产生、被上面的 clip 裁进圆角；
-                    // 命中区 = 描边内整张卡。有长按才需要它，纯点击走同一入口无行为差
-                    @OptIn(ExperimentalFoundationApi::class)
-                    Modifier.combinedClickable(
+                    // 涟漪 / 苹果风按压覆盖都由 appPressable 统一；命中区 = 整张卡。
+                    Modifier.appPressable(
                         enabled = enabled,
                         onClickLabel = onClickLabel,
-                        onClick = {
-                            haptics.tap()
-                            onClick?.invoke()
-                        },
-                        onLongClick = onLongClick?.let { longClick ->
-                            {
-                                haptics.tap()
-                                longClick()
-                            }
-                        },
+                        onLongClick = onLongClick,
+                        onClick = { onClick?.invoke() },
                     )
                 },
             )
@@ -211,8 +198,16 @@ fun AppCardRow(
 /** 卡片内分隔线（同一张卡里区分两组内容，比再切一张卡更省纵向空间）。 */
 @Composable
 fun AppCardDivider(modifier: Modifier = Modifier) {
-    androidx.compose.material3.HorizontalDivider(
-        modifier = modifier,
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-    )
+    if (LocalAppleStyle.current) {
+        androidx.compose.material3.HorizontalDivider(
+            modifier = modifier,
+            thickness = 0.5.dp,
+            color = LocalAppleColors.current.separator,
+        )
+    } else {
+        androidx.compose.material3.HorizontalDivider(
+            modifier = modifier,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+        )
+    }
 }

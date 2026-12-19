@@ -32,6 +32,7 @@ import edu.jxslu.schedule.SubpageScreen
 import edu.jxslu.schedule.ui.common.LoadingHint
 import edu.jxslu.schedule.ui.common.LocalBottomBarClearance
 import edu.jxslu.schedule.ui.common.AppTopBar
+import edu.jxslu.schedule.ui.common.SettingIconTone
 import edu.jxslu.schedule.ui.common.SettingItem
 import edu.jxslu.schedule.ui.common.SettingSwitchRow
 import edu.jxslu.schedule.ui.common.SettingsSection
@@ -127,18 +128,21 @@ fun SettingsScreen(
                     title = "外观与交互",
                     subtitle = "主题 · 字体 · 触感 · 导航",
                     icon = HugeIcons.Palette,
+                    iconTone = SettingIconTone.Blue,
                     onClick = { onOpen(SubpageScreen.APPEARANCE_SETTINGS) },
                 )
                 SettingItem(
                     title = "天气",
                     subtitle = "今日页顶栏天气提示 · 数据来自 Open-Meteo",
                     icon = HugeIcons.SunCloud01,
+                    iconTone = SettingIconTone.Orange,
                     onClick = { onOpen(SubpageScreen.WEATHER_SETTINGS) },
                 )
                 SettingItem(
                     title = "快捷方式",
                     subtitle = "编辑今日页快捷入口 · 预设与自定义",
                     icon = HugeIcons.Flash,
+                    iconTone = SettingIconTone.Orange,
                     onClick = { onOpen(SubpageScreen.SHORTCUTS) },
                 )
                 SettingSwitchRow(
@@ -147,6 +151,7 @@ fun SettingsScreen(
                     checked = state.displayPrefs.toolboxEnabled,
                     onCheckedChange = viewModel::setToolboxEnabled,
                     icon = HugeIcons.Toolbox,
+                    iconTone = SettingIconTone.Purple,
                 )
             }
 
@@ -156,12 +161,14 @@ fun SettingsScreen(
                     title = "课表",
                     subtitle = "当前：${state.timetableName.ifBlank { "—" }}$weekSuffix",
                     icon = HugeIcons.CalendarSetting01,
+                    iconTone = SettingIconTone.Blue,
                     onClick = { onOpen(SubpageScreen.TIMETABLE_HUB) },
                 )
                 SettingItem(
                     title = "调课",
                     subtitle = "把某天的课调到另一天 · 仅本机生效",
                     icon = HugeIcons.CalendarSync,
+                    iconTone = SettingIconTone.Blue,
                     onClick = { onOpen(SubpageScreen.COURSE_TWEAK) },
                 )
                 SettingItem(
@@ -169,12 +176,14 @@ fun SettingsScreen(
                     titleTag = if (pendingCount > 0) "${pendingCount}处差异" else null,
                     subtitle = "与教务课表比对差异 · 下学期课表已出也会提醒",
                     icon = HugeIcons.Alert02,
+                    iconTone = SettingIconTone.Blue,
                     onClick = { onOpen(SubpageScreen.SCHEDULE_CHANGES) },
                 )
                 SettingItem(
                     title = "智能调课",
                     subtitle = "粘贴通知文字本地识别 · 也可用 AI 读截图",
                     icon = HugeIcons.AiBrain01,
+                    iconTone = SettingIconTone.Blue,
                     onClick = { onOpen(SubpageScreen.AI_SCHEDULE) },
                 )
             }
@@ -184,12 +193,14 @@ fun SettingsScreen(
                     title = "提醒",
                     subtitle = "上课 / 作业截止通知 · 提前量可调 · 点通知直达",
                     icon = HugeIcons.BellRing,
+                    iconTone = SettingIconTone.Orange,
                     onClick = { onOpen(SubpageScreen.REMINDER_SETTINGS) },
                 )
                 SettingItem(
                     title = "免扰时段",
                     subtitle = "睡眠与午休时段内通知推迟到时段结束补发 · 可自定义",
                     icon = HugeIcons.NotificationSnooze02,
+                    iconTone = SettingIconTone.Purple,
                     onClick = { onOpen(SubpageScreen.QUIET_HOURS) },
                 )
             }
@@ -199,12 +210,14 @@ fun SettingsScreen(
                     title = "桌面小组件",
                     subtitle = "课表 · 校园卡电费 · 开水卡 · 一键添加",
                     icon = HugeIcons.GridView,
+                    iconTone = SettingIconTone.Green,
                     onClick = { onOpen(SubpageScreen.WIDGET_SETTINGS) },
                 )
                 SettingItem(
                     title = "日历同步",
                     subtitle = "课表写入系统日历 · 提前提醒随同步写入",
                     icon = HugeIcons.CalendarSetting01,
+                    iconTone = SettingIconTone.Green,
                     onClick = { onOpen(SubpageScreen.CALENDAR_SETTINGS) },
                 )
             }
@@ -214,18 +227,21 @@ fun SettingsScreen(
                     title = "课表管理",
                     subtitle = "新建 · 切换 · 删除课表",
                     icon = HugeIcons.GridView,
+                    iconTone = SettingIconTone.Gray,
                     onClick = { onOpen(SubpageScreen.TIMETABLE_MANAGE) },
                 )
                 SettingItem(
                     title = "导入 / 导出 / 清空",
                     subtitle = "JSON 备份与恢复 · 清空课程",
                     icon = HugeIcons.Database,
+                    iconTone = SettingIconTone.Gray,
                     onClick = { onOpen(SubpageScreen.DATA_SETTINGS) },
                 )
                 SettingItem(
                     title = "权限与存储",
                     subtitle = "通知 · 日历 · 定位 · 缓存 · 诊断日志",
                     icon = HugeIcons.Shield01,
+                    iconTone = SettingIconTone.Gray,
                     onClick = { onOpen(SubpageScreen.PERMISSIONS_STORAGE) },
                 )
             }
@@ -235,18 +251,21 @@ fun SettingsScreen(
                     title = "关于与更新",
                     subtitle = "版本 v${BuildConfig.VERSION_NAME} · 检查更新 · 自动检查",
                     icon = HugeIcons.InformationCircle,
+                    iconTone = SettingIconTone.Gray,
                     onClick = { onOpen(SubpageScreen.ABOUT_UPDATE) },
                 )
                 SettingItem(
                     title = "条款与声明",
                     subtitle = "用户须知 · 免责声明 · 充值风险",
                     icon = HugeIcons.Agreement01,
+                    iconTone = SettingIconTone.Gray,
                     onClick = { onOpen(SubpageScreen.TERMS_DECLARATIONS) },
                 )
                 SettingItem(
                     title = "支持开发",
                     subtitle = "扫码赞赏作者 · 完全自愿",
                     icon = HugeIcons.Heart,
+                    iconTone = SettingIconTone.Red,
                     onClick = { onOpen(SubpageScreen.SUPPORT_DEV) },
                 )
             }

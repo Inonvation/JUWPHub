@@ -28,6 +28,7 @@ import edu.jxslu.schedule.Graph
  * | [toggle] | 选中切换：开关、单选、筛选 chip、侧栏条目高亮 | CONTEXT_CLICK |
  * | [success] | 动作成功：开锁成功、支付完成、提交成功这类"等了几秒终于成了" | CONFIRM（API 30+）/ CONTEXT_CLICK |
  * | [tick] | 刻度感：滚轮停稳到新档位、周次切换 | CLOCK_TICK |
+ * | [dragTick] | 拖动时跨格：底栏透镜跨过相邻格子的轻刻度 | TEXT_HANDLE_MOVE |
  *
  * 三条口径：
  *
@@ -75,6 +76,18 @@ class AppHaptics(private val view: View, private val enabled: () -> Boolean) {
     fun tick() {
         if (!enabled()) return
         view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+    }
+
+    /**
+     * 拖动跨格的细刻度（底栏透镜跨过相邻格子）。
+     *
+     * 原来底栏直接走 `LocalHapticFeedback`，绕过了全局「触感反馈」开关；
+     * 走这里才能和其余操作共用同一个 enabled 闸门。常量为原先的 TEXT_HANDLE_MOVE，
+     * 保持已验收的拖动手感。
+     */
+    fun dragTick() {
+        if (!enabled()) return
+        view.performHapticFeedback(HapticFeedbackConstants.TEXT_HANDLE_MOVE)
     }
 }
 

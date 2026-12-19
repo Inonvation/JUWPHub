@@ -115,7 +115,8 @@ fun InboxTodayCard(
             .padding(horizontal = 16.dp, vertical = 5.dp)
             .clip(AppleStyle.CardShape)
             .background(MaterialTheme.colorScheme.surface)
-            .padding(horizontal = 16.dp, vertical = 12.dp)
+            // 苹果风卡内上下只留 8dp；行自身再留 4dp，整体比非苹果风的 12+6 收紧。
+            .padding(horizontal = 16.dp, vertical = 8.dp)
     } else {
         Modifier
             .fillMaxWidth()
@@ -128,7 +129,7 @@ fun InboxTodayCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 40.dp)
+                .heightIn(min = if (apple) 32.dp else 40.dp)
                 // 整行命中区点开收件箱页；「查看更多」是行尾的视觉指引，不再单独一小块
                 .clickable(onClickLabel = "打开收件箱") {
                     haptics.tap()
@@ -181,7 +182,7 @@ fun InboxTodayCard(
             )
         }
 
-        InboxListDivider(Modifier.padding(top = 4.dp))
+        InboxListDivider(Modifier.padding(top = if (apple) 0.dp else 4.dp))
 
         // 报修在途/近完成置顶：比一般消息更值得关注（提交人自己盯的事）
         if (repair != null) {
@@ -225,6 +226,7 @@ private fun RepairTodayRow(
     record: DormRepairRecord,
     onClick: () -> Unit,
 ) {
+    val apple = LocalAppleStyle.current
     val tone = DormRepairRules.toneOf(record).toHeroTone()
     val accent = heroToneAccent(tone)
     val haptics = rememberAppHaptics()
@@ -242,7 +244,7 @@ private fun RepairTodayRow(
                 haptics.tap()
                 onClick()
             }
-            .padding(vertical = 6.dp),
+            .padding(vertical = if (apple) 4.dp else 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
@@ -330,6 +332,7 @@ private fun InboxTodayRow(
     msg: InboxMessageEntity,
     onClick: () -> Unit,
 ) {
+    val apple = LocalAppleStyle.current
     val unread = msg.readAt == null
     val zone = ZoneId.systemDefault()
     val haptics = rememberAppHaptics()
@@ -340,7 +343,7 @@ private fun InboxTodayRow(
                 haptics.tap()
                 onClick()
             }
-            .padding(vertical = 6.dp),
+            .padding(vertical = if (apple) 4.dp else 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(

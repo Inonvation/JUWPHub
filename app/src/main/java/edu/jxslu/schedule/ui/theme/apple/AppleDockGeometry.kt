@@ -14,10 +14,13 @@ internal const val AppleDockBarHeightDp = 56f
 internal const val AppleDockBarPaddingDp = 4f
 internal const val AppleDockContentHeightDp = AppleDockBarHeightDp - AppleDockBarPaddingDp * 2f
 internal const val AppleDockBottomMarginDp = 8f
-/** 左右外边距：酷安实测 21dp 的三格宽胶囊偏长，按用户 2026-12-18 两次反馈依次收到 36dp、42dp。 */
-internal const val AppleDockOuterHorizontalPaddingDp = 42f
-/** 底栏最大宽：411dp 手机上按 42dp 外边距得 327.4dp（略小于此值）；大屏 / 横屏封顶 340dp。 */
-internal const val AppleDockMaxWidthDp = 340f
+/**
+ * 左右外边距：酷安实测 21dp 的三格宽胶囊偏长，按用户 2026-12-18 两次反馈依次收到 36dp、42dp，
+ * 2026-12-19 按「长度减小一点」收到 48dp，再按「再稍微减小一点」收到 54dp（411dp 手机实际宽 303.4dp）。
+ */
+internal const val AppleDockOuterHorizontalPaddingDp = 54f
+/** 底栏最大宽：411dp 手机上按 54dp 外边距得 303.4dp（略小于此值）；大屏 / 横屏封顶 310dp。 */
+internal const val AppleDockMaxWidthDp = 310f
 internal const val AppleDockTabInsetDp = 8f
 
 internal const val AppleDockIconSizeDp = 28f
@@ -30,9 +33,11 @@ internal const val AppleDockPressedScale = 78f / 56f
 /**
  * 按下时选中玻璃的纵向放大倍数。三格底栏每格比酷安的五格宽，若 X/Y 同倍放大，
  * 气泡会变成又宽又扁的胶囊；按用户 2026-12-18「水滴悬浮放大时高度适当调高、对照酷安」
- * 的要求，纵向单独放到 1.56（48dp → 74.9dp；1.65 略高，再收一点），宽度仍用 [AppleDockPressedScale]。
+ * 的要求，纵向曾放到 1.56（48dp → 74.9dp）；2026-12-19 用户反馈「悬浮拖动时放大的高度
+ * 适当降低一点」，收到 1.46（48dp → 70.08dp，仍高于同倍 1.393 的 66.86dp），
+ * 宽度仍用 [AppleDockPressedScale]。
  */
-internal const val AppleDockPressedHeightScale = 1.56f
+internal const val AppleDockPressedHeightScale = 1.46f
 /** 按下时标签行内容（录制给透镜采样的那层）的放大倍数。 */
 internal const val AppleDockPressedContentScale = 1.2f
 /** 拖动时整条底栏随位移方向轻移的最大距离。 */

@@ -54,6 +54,7 @@ import edu.jxslu.schedule.ui.common.AppTopBar
 import edu.jxslu.schedule.ui.common.ImeAwareModalBottomSheet
 import edu.jxslu.schedule.ui.common.NoticeTone
 import edu.jxslu.schedule.ui.common.SettingChoiceRow
+import edu.jxslu.schedule.ui.common.SettingIconTone
 import edu.jxslu.schedule.ui.common.SettingItem
 import edu.jxslu.schedule.ui.common.SettingSwitchRow
 import edu.jxslu.schedule.ui.common.SettingsSection
@@ -119,6 +120,7 @@ fun AppearanceSettingsScreen(
                 SettingChoiceRow(
                     title = "外观主题",
                     icon = HugeIcons.Palette,
+                    iconTone = SettingIconTone.Blue,
                     options = ThemeMode.entries.map { it.label },
                     selectedIndex = ThemeMode.entries.indexOf(state.themeMode),
                     onSelect = { index ->
@@ -131,6 +133,7 @@ fun AppearanceSettingsScreen(
                     titleTag = "实验",
                     subtitle = "全应用启用苹果风配色与公共组件，默认主题保持原样",
                     icon = HugeIcons.Blur,
+                    iconTone = SettingIconTone.Purple,
                     options = ThemeStyle.entries.map { it.label },
                     selectedIndex = ThemeStyle.entries.indexOf(state.displayPrefs.themeStyle),
                     onSelect = { index ->
@@ -146,6 +149,7 @@ fun AppearanceSettingsScreen(
                         else -> "内置配色，选中即实时生效"
                     },
                     icon = HugeIcons.SwatchBook,
+                    iconTone = SettingIconTone.Purple,
                     value = if (appleStyle) "系统色" else state.displayPrefs.themePalette.label,
                     enabled = !state.displayPrefs.dynamicColor && !appleStyle,
                     onClick = { showPaletteSheet = true },
@@ -155,6 +159,7 @@ fun AppearanceSettingsScreen(
                     checked = state.displayPrefs.hapticsEnabled,
                     onCheckedChange = viewModel::setHapticsEnabled,
                     icon = HugeIcons.Vibrate,
+                    iconTone = SettingIconTone.Orange,
                 )
                 SettingSwitchRow(
                     title = "动态取色",
@@ -166,6 +171,7 @@ fun AppearanceSettingsScreen(
                     checked = state.displayPrefs.dynamicColor,
                     onCheckedChange = viewModel::setDynamicColor,
                     icon = HugeIcons.ColorPicker,
+                    iconTone = SettingIconTone.Green,
                     enabled = !appleStyle,
                 )
                 SettingSwitchRow(
@@ -174,20 +180,28 @@ fun AppearanceSettingsScreen(
                     checked = state.displayPrefs.fontScaleLocked,
                     onCheckedChange = viewModel::setFontScaleLocked,
                     icon = HugeIcons.TextFont,
+                    iconTone = SettingIconTone.Gray,
                 )
             }
 
             SettingsSection(title = "导航与悬浮") {
                 SettingSwitchRow(
                     title = "悬浮导航栏",
-                    titleTag = "重启生效",
-                    subtitle = "底栏半透明，背景图透到屏幕底部",
-                    checked = state.displayPrefs.floatingNavBar,
+                    titleTag = if (appleStyle) null else "重启生效",
+                    subtitle = if (appleStyle) {
+                        "苹果风固定开启，底栏始终为悬浮玻璃"
+                    } else {
+                        "底栏半透明，背景图透到屏幕底部"
+                    },
+                    checked = appleStyle || state.displayPrefs.floatingNavBar,
                     onCheckedChange = { value ->
                         viewModel.setFloatingNavBar(value)
                         showNotice("已保存，重启应用后生效")
                     },
                     icon = HugeIcons.Blur,
+                    iconTone = SettingIconTone.Blue,
+                    enabled = !appleStyle,
+                    dimWhenDisabled = false,
                 )
                 val startPages = StartPage.visiblePages()
                 val effectiveStart = StartPage.effectivePage(state.displayPrefs.startPage)
@@ -196,6 +210,7 @@ fun AppearanceSettingsScreen(
                     titleTag = "重启生效",
                     subtitle = "打开应用时先显示这一页",
                     icon = HugeIcons.Home01,
+                    iconTone = SettingIconTone.Green,
                     options = startPages.map { it.label },
                     selectedIndex = startPages.indexOf(effectiveStart),
                     onSelect = { index ->
@@ -218,6 +233,7 @@ fun AppearanceSettingsScreen(
                         if (enabled) showNotice("已清空使用习惯记录")
                     },
                     icon = HugeIcons.Star,
+                    iconTone = SettingIconTone.Orange,
                 )
             }
         }

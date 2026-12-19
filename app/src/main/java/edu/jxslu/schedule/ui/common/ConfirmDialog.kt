@@ -5,14 +5,15 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import edu.jxslu.schedule.ui.common.AppAlertDialog as AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import edu.jxslu.schedule.ui.common.AppTextButton as TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
 
 /**
  * 确认型弹窗的唯一实现（纯文案版）。
@@ -103,28 +104,49 @@ fun AppConfirmDialog(
             )
         },
         confirmButton = {
-            // 48dp 命中区：弹窗按钮默认 40dp，低于无障碍最小触控目标。
-            // 强调色必须交给 TextButton 的 colors 而不是 Text(color = …)：后者会绕过
-            // enabled=false 的降透明，禁用态（写入中 / 重试中）的确认键仍保持鲜亮，
-            // 用户会当成按钮坏了。textButtonColors 的 disabledContentColor 默认就是
-            // 同一个色降 38% 透明度，正好是我们要的。
-            TextButton(
-                enabled = confirmEnabled,
-                onClick = onConfirm,
-                modifier = Modifier.heightIn(min = 48.dp),
-                colors = ButtonDefaults.textButtonColors(
-                    contentColor = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                ),
-            ) {
-                Text(confirmLabel)
+            if (LocalAppleStyle.current) {
+                AppleButton(
+                    text = confirmLabel,
+                    onClick = onConfirm,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    variant = AppleButtonVariant.Tertiary,
+                    enabled = confirmEnabled,
+                    danger = danger,
+                )
+            } else {
+                // 48dp 命中区：弹窗按钮默认 40dp，低于无障碍最小触控目标。
+                // 强调色必须交给 TextButton 的 colors 而不是 Text(color = …)：后者会绕过
+                // enabled=false 的降透明，禁用态（写入中 / 重试中）的确认键仍保持鲜亮，
+                // 用户会当成按钮坏了。textButtonColors 的 disabledContentColor 默认就是
+                // 同一个色降 38% 透明度，正好是我们要的。
+                TextButton(
+                    enabled = confirmEnabled,
+                    onClick = onConfirm,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    colors = ButtonDefaults.textButtonColors(
+                        contentColor = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                    ),
+                ) {
+                    Text(confirmLabel)
+                }
             }
         },
         dismissButton = {
-            TextButton(
-                enabled = dismissEnabled,
-                onClick = onDismiss,
-                modifier = Modifier.heightIn(min = 48.dp),
-            ) { Text(dismissLabel) }
+            if (LocalAppleStyle.current) {
+                AppleButton(
+                    text = dismissLabel,
+                    onClick = onDismiss,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    variant = AppleButtonVariant.Tertiary,
+                    enabled = dismissEnabled,
+                )
+            } else {
+                TextButton(
+                    enabled = dismissEnabled,
+                    onClick = onDismiss,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) { Text(dismissLabel) }
+            }
         },
     )
 }
@@ -159,8 +181,17 @@ fun AppInfoDialog(
             )
         },
         confirmButton = {
-            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text(dismissLabel)
+            if (LocalAppleStyle.current) {
+                AppleButton(
+                    text = dismissLabel,
+                    onClick = onDismiss,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    variant = AppleButtonVariant.Tertiary,
+                )
+            } else {
+                TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text(dismissLabel)
+                }
             }
         },
     )

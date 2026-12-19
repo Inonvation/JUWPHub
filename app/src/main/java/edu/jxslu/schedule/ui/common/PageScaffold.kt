@@ -30,6 +30,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.TextStyle
@@ -183,6 +186,11 @@ fun PageScaffold(
     spacing: Dp = PageDefaults.CardSpacing,
     content: LazyListScope.() -> Unit,
 ) {
+    val collapsed by remember(state) {
+        derivedStateOf {
+            state.firstVisibleItemIndex > 0 || state.firstVisibleItemScrollOffset > 0
+        }
+    }
     Scaffold(
         modifier = modifier,
         topBar = {
@@ -191,6 +199,7 @@ fun PageScaffold(
                 onBack = onBack,
                 actions = actions,
                 titleStyle = PageDefaults.TitleStyle,
+                scrolled = collapsed,
             )
         },
         snackbarHost = { AppSnackbarHost(snackbar) },

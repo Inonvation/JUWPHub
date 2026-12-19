@@ -35,6 +35,7 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -103,6 +104,11 @@ fun HomeworkLibraryScreen(
     val expanded = remember { mutableStateMapOf<String, Boolean>() }
     val snackbar = remember { SnackbarHostState() }
     val listState = rememberLazyListState()
+    val listScrolled by remember(listState) {
+        derivedStateOf {
+            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0
+        }
+    }
     val revealSpacePx = rememberRevealSpacePx()
     var viewer by remember { mutableStateOf<String?>(null) }
 
@@ -111,7 +117,7 @@ fun HomeworkLibraryScreen(
     Scaffold(
         snackbarHost = { AppSnackbarHost(snackbar) },
         topBar = {
-            AppTopBar(title = "作业", onBack = onBack)
+            AppTopBar(title = "作业", onBack = onBack, scrolled = listScrolled)
         },
     ) { padding ->
         val groups = groupsState

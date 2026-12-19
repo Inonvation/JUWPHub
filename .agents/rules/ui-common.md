@@ -1,4 +1,4 @@
-# 通用 UI 组件（卡片 · 弹层 · 提示）
+﻿# 通用 UI 组件（卡片 · 弹层 · 提示）
 
 作用域：新增或修改弹层、卡片、区块标题、一次性提示时读。视觉规格见 DESIGN §3.2。
 
@@ -9,6 +9,12 @@
 - 默认配色晴空蓝（`ThemePalette.SkyBlue`）；新增界面按晴空蓝出方案。
 
 ## 含输入框的弹层一律用 ImeAwareModalBottomSheet
+
+> 外壳统一：`ui/common/AppBottomSheet.kt` 的 `AppModalBottomSheet`。默认主题原样转调 M3；苹果风为 38dp 顶角、不透明分组底、36×5dp grabber，不叠玻璃。业务代码不要再直接 import M3 `ModalBottomSheet`（各页已别名导入该封装）。IME 时序仍只走 `ImeAwareModalBottomSheet`，不要把两者混用。
+>
+> 其余苹果风公共控件统一在 `ui/common/` 转接（业务页面继续用 `FilterChip` / `AssistChip` / `Slider` / `OutlinedTextField` / `Checkbox` / `RadioButton` 原名，但导入已分别是 `AppFilterChip` / `AppAssistChip` / `AppSlider` / `AppOutlinedTextField` / `AppCheckbox` / `AppRadioButton` 的别名）：`AppSlider` 4dp 轨道 + 28dp 白拇指；`AppFilterChip` / `AppAssistChip` 32dp 胶囊，无 M3 对勾与描边；`AppOutlinedTextField` 12dp 圆角 + `fillSecondary` 填充底、未聚焦透明描边、聚焦 `tint` 描边；`AppCheckbox`/`AppRadioButton` 22dp 圆形、44dp 触控。**`onCheckedChange = null` / `onClick = null` 时不能挂禁用 `toggleable`/`selectable`**：禁用 clickable 仍会吞点击，收件箱多选右侧圆圈曾因此只能点卡片才生效；两个封装现已改为只展示时不加任何指针修饰。新增控件若需要 `onXxx = null` 表示只展示，按同一口径处理。
+>
+> `Button` / `TextButton` / `OutlinedButton` 已统一别名到 `AppButton` / `AppTextButton` / `AppOutlinedButton`（`ui/common/AppButtons.kt`）：默认主题仍转调 M3，苹果风为胶囊 + 44dp 最小高 + 16sp SemiBold + `appPressable` 无水波；wrapper 的 `shape` / `colors` / `contentPadding` 默认 null 表示不传，调用方显式给 `ButtonColors` 时苹果分支沿用其 container/content/disabled 色，不要为了“看起来统一”丢掉危险/强调按钮语义。`DropdownMenu` / `DatePickerDialog` / `DatePicker` 已别名到 `AppDropdownMenu` / `AppDatePickerDialog` / `AppDatePicker`（18dp/28dp 圆角、`raisedSurface`、无 tonal elevation，日期选中/今天走 `tint`）；新浮层别再直接 import M3 原控件。
 
 - **含输入框的弹层一律用 `ui/common/SheetDismissIme.kt` 的 `ImeAwareModalBottomSheet`**
   （**不要自己拼 `ModalBottomSheet` + `rememberModalBottomSheetState`**：`skipPartiallyExpanded = true`
@@ -106,7 +112,7 @@
   - **描边卡** `ui/common/AppCard.kt` 的 `AppCard` / `AppCardRow`
     （14dp 圆角 + 1dp `outlineVariant` 描边 + surface 底）：**列表里的一行**，
     克制、可并列。新卡片默认走它；**不要**再私写 `RoundedCornerShape` + `border`
-    （2026-09-22 之前 12dp/14dp 两套并存）；点击涟漪与触感由 `AppCard` 统一给，
+    （2026-09-22 之前 12dp/14dp 两套并存）；点击涟漪与触感由 `AppCard` / `AppPressable` 统一给（苹果风下为按压覆盖 + 触感、无涟漪），
     调用方不要在外面再包一层 `clickable`。
     `highlighted` 的三处颜色（底 / 描边色 / 描边宽）**走 180ms 过渡**（2026-10-16）：
     选中 / 取消选中不再突变。改动影响全部 `highlighted` 调用点（今日页开水卡、
@@ -263,6 +269,9 @@
 
 ## 确认型弹窗的既有规格
 
+- 所有页面级 `AlertDialog` 已别名导入 `ui/common/AppDialog.kt` 的 `AppAlertDialog`：默认主题转调 M3，苹果风只换外壳（34dp 圆角、不透明 `raisedSurface`、0 tonal elevation）。纯确认/提示仍优先 `AppConfirmDialog` / `AppInfoDialog`；不要为新页面直接引 M3 `AlertDialog`。
+- 选择型控件用 `ui/common/AppSelectionControls.kt` 的 `AppCheckbox` / `AppRadioButton`：默认主题转调 M3，苹果风为 22dp 圆形 + 44dp 触控、无涟漪；`onCheckedChange/onClick = null` 时只展示、不抢整行点击。两文件在仓内均以原名别名导入，业务继续写 `Checkbox(...)` / `RadioButton(...)`。
+
 - **通用确认/提示弹窗只有两个实现（2026-11-06 起）**：`ui/common/ConfirmDialog.kt` 的
   `AppConfirmDialog`（两键）与 `AppInfoDialog`（单键「知道了」）。两者都自带窗口淡入、
   `heightIn(max = 400.dp)` + 纵向滚动兜底、48dp 按钮命中区；`AppConfirmDialog` 另有
@@ -400,6 +409,7 @@
 - 免责 / 计费 / 第三方口径不进副标题，走 `FooterDisclaimer`（`ui/common/AppNotice.kt`）。
 - 注记的颜色与行距只有 `SettingsNote` 一处定义（0.55 透明度），页面别再手写
   `Text(...)` 自己调透明度——旧代码里有 `0.5f` / `onSurfaceVariant` 两套。
+- **苹果风设置项分隔线由 `SettingsSection` / `SettingsRows` 负责**（2026-12-18，2026-12-19 修正）：只有相邻两个「设置行」之间才画 0.5dp `separator`。设置行必须用 `@Composable Modifier.settingsRow(leadingInsetDp)` 标记（`SettingItem` / `SettingSwitchRow` / `SettingChoiceRow` / `PermissionRow` 以及 `InfoRow`、`AddRow`、`HideBalanceSwitch`、`ShortcutRow`、`TimeSlotRow`、`SettingValueRow` 已标）；`leadingInsetDp` = 行首文字缩进（有 30dp 图标 + 12dp 间距 = 42dp，无图标 0），线从文字左缘画到内容右缘。说明、注释（`SettingsNote` / `Bullet`）、`Spacer`、表单、按钮、预览网格**不标记**，因此不会出线，也会断开相邻关系（夹在说明两侧的行各自不出线）。不要用 `ParentDataModifier` 传标记——Row/Column 会用 `DensityWithConverter` 覆盖 parentData；现行实现是 `SettingsRows` 提供 `LocalSettingsRowRegistry`，行用 `onGloballyPositioned` 上报根坐标，容器按「顶边 + 高度」与直接子项对号后绘制。独立行组（如快趣筛选弹层）用 `SettingsRows(verticalSpacing = …)`；`SettingsSection` 的 `content` 仍不能当 `ColumnScope` 用 `weight`。默认主题未启用该装饰，仍走原无分隔线样式。
 - 已按此口径收敛（2026-10-12；2026-11-01 设置重排后更新）：快趣出行设置、设置一组（外观与交互 /
   功能 / 课表 / 提醒 / 免扰时段 / 桌面与日历 / 数据与权限 / 关于（关于与更新 / 条款与声明 / 支持开发））、
   成绩设置、天气设置、问渠设置、课表设置、日历设置、小组件设置、校园卡设置、快捷方式、上课提醒。

@@ -18,9 +18,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import edu.jxslu.schedule.ui.common.AppTextButton as TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -441,7 +440,7 @@ fun CourseEditorFields(
     var startPickerOpen by remember { mutableStateOf(false) }
     var endPickerOpen by remember { mutableStateOf(false) }
 
-    OutlinedTextField(
+    AppOutlinedTextField(
         value = name,
         // 错误态的清除由父级在 onName 里做（父级持有 name 与 error 两个状态）
         onValueChange = onName,
@@ -452,7 +451,7 @@ fun CourseEditorFields(
         singleLine = true,
     )
     Spacer(modifier = Modifier.height(8.dp))
-    OutlinedTextField(
+    AppOutlinedTextField(
         value = teacher,
         onValueChange = onTeacher,
         label = { Text("教师") },
@@ -460,7 +459,7 @@ fun CourseEditorFields(
         singleLine = true,
     )
     Spacer(modifier = Modifier.height(8.dp))
-    OutlinedTextField(
+    AppOutlinedTextField(
         value = position,
         onValueChange = onPosition,
         label = { Text("地点") },
@@ -495,7 +494,7 @@ fun CourseEditorFields(
         modifier = Modifier.padding(top = 6.dp),
     )
     Spacer(modifier = Modifier.height(8.dp))
-    OutlinedTextField(
+    AppOutlinedTextField(
         value = weeksText,
         onValueChange = onWeeks,
         label = { Text("周次，如 1-16 或 1,3,5") },
@@ -513,7 +512,7 @@ fun CourseEditorFields(
         TextButton(onClick = { onWeeks(evenWeeks()) }) { Text("双周") }
     }
     Spacer(modifier = Modifier.height(8.dp))
-    OutlinedTextField(
+    AppOutlinedTextField(
         value = remark,
         onValueChange = onRemark,
         label = { Text("备注（可选）") },

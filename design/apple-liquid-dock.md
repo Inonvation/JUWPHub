@@ -38,12 +38,12 @@
 
 | 项 | 值 | 说明 |
 |----|----|------|
-| 外边距 `AppleDockOuterHorizontalPaddingDp` | **42dp** | 从酷安 21dp → 36dp → 42dp，用户两次要求「缩短一点」；411dp 手机实际宽 **327.4dp（859.5px）** |
-| 最大宽 `AppleDockMaxWidthDp` | **340dp** | 大屏/横屏封顶，`MainActivity` 给 `AppleTabBar` 加 `widthIn(max = 340.dp)` |
+| 外边距 `AppleDockOuterHorizontalPaddingDp` | **54dp** | 从酷安 21dp → 36dp → 42dp → 48dp → 54dp（2026-12-19 用户两次要求「长度减小一点 / 再稍微减小一点」）；411dp 手机实际宽 **303.4dp（796.5px）** |
+| 最大宽 `AppleDockMaxWidthDp` | **310dp** | 大屏/横屏封顶，`MainActivity` 给 `AppleTabBar` 加 `widthIn(max = 310.dp)` |
 | 胶囊高 / 内边距 / 内容高 | **56dp / 4dp / 48dp** | 与酷安本体一致；底部净空 = 56 + 8 + navBarInset |
 | 图标 / 标签 / 间距 | **28dp / 10sp / 2dp** | 行高 12sp Medium |
 | 选中玻璃静置 | 高 **48dp**、宽 = 一格 `(栏宽−8dp)/3`（411dp 手机上 106.5dp） | 圆角 Capsule（`RoundedCornerShape(percent=50)`）；不是 52/56dp 的整格高 |
-| 按下放大 | 宽 ×`AppleDockPressedScale = 78/56 ≈ 1.393`；高 ×`AppleDockPressedHeightScale = 1.56` | 静置 48dp → 按下 **74.88dp**，比 56dp 胶囊上下各探出约 9.4dp。先按同倍 1.393（66.9dp）用户说「可以但高度可调高」；1.65（79.2dp）用户说「有点过高」，收到 **1.56**。宽度仍只乘 1.393 |
+| 按下放大 | 宽 ×`AppleDockPressedScale = 78/56 ≈ 1.393`；高 ×`AppleDockPressedHeightScale = 1.46` | 静置 48dp → 按下 **70.08dp**，比 56dp 胶囊上下各探出约 7.04dp。先按同倍 1.393（66.9dp）用户说「可以但高度可调高」；1.65（79.2dp）嫌高收到 1.56（74.88dp）；2026-12-19 用户反馈「悬浮拖动时放大的高度适当降低一点」，收到 **1.46**（仍高于同倍 66.86dp）。宽度仍只乘 1.393 |
 | 果冻形变 | `appleDockJellyScaleX/Y(velocity)`：X 1/(1−clamp(v·0.75,±0.2))，Y 1−clamp(v·0.25,±0.2) | v = 位置动画速度 / 10；两轴反向，X ∈ [0.833,1.25]、Y ∈ [0.8,1.2] |
 | 拖动时整条底栏轻移 | `AppleDockPanelShiftDp = 4dp` | 按位移占栏宽比例取绝对值经 `EaseOut`，方向随拖动；松手回中 spring(1,300,.5) |
 
@@ -71,7 +71,7 @@
 
 ### 4.4 页面接入（`MainActivity.kt`）
 
-- `val appleBackdrop = rememberLayerBackdrop()`；Scaffold 内容根 Box 在苹果主题下加 `Modifier.layerBackdrop(appleBackdrop)`（整块页面录入这一层）；`AppBottomBar(appleBackdrop = appleBackdrop)` → `AppleTabBar(backdrop = appleBackdrop)`。
+- MainActivity 在 JuwApp 给 Today / Week / JwHub **各建一份** `rememberLayerBackdrop()`，按路由用 `CompositionLocalProvider(LocalAppleBackdrop provides …)` 下发给对应顶层页；底栏 `AppBottomBar` 按当前路由取同一份传给 `AppleTabBar`。**2026-12-18 P3 修正 / 2026-12-19 审查修正**：`Modifier.layerBackdrop` 不挂在 MainActivity 根 Box，而是挂在每个顶层页自己的**正文区**（Today 的 pullToRefresh Box、JwHub 的 LazyColumn、WeekScreen 的正文+背景 Box）；顶栏作为该页捕获层外的兄弟层做 `drawBackdrop`，避免自采样祖先引起 RenderNode 递归栈溢出。三页不能共用同一份：转场时新旧两页同时组合会并发录制，旧页 `onDetach` 还会清空共享的 `layerCoordinates`，底栏/顶栏会丢失模糊捕获。苹果风课表背景图在 WeekScreen 正文捕获层内，默认主题仍由 MainActivity 的 `WeekBackgroundLayer` 绘制。
 - 苹果分支 `AppBottomBar`：外层 `Box(fillMaxWidth().navigationBarsPadding().padding(horizontal = AppleDockOuterHorizontalPaddingDp.dp).padding(bottom = AppleDockBottomMarginDp.dp), contentAlignment = Center)`，`AppleTabBar(modifier = Modifier.widthIn(max = AppleDockMaxWidthDp.dp).fillMaxWidth())`。
 - `bottomBarClearance` / `bottomReserveDp` 苹果分支 = `AppleDockBarHeightDp(56) + AppleDockBottomMarginDp(8) + navBarInset`。
 - 默认主题完全不走这套；`AppBottomBar` 的默认 floating/plain 分支保持原样。
@@ -86,6 +86,18 @@
 - 移植库裁剪死 API：`CanvasBackdrop` / `EmptyBackdrop` / `rememberBackdrop` 删除，`CombinedBackdrop` 只留两层，`ColorFilter` 只留 `vibrancy()`，`RenderEffect` 只留 android 重载，`Highlight` 只留 Default，`Shaders` 去掉 Ambient/Gamma；26 文件约 2298 行 → **23 文件 1963 行（-335 行，约 -15%）**，详见 `third_party/kyant-backdrop/README.md`。
 - 不要为「省几行」合并/改写 core 的 `DrawBackdropModifier`/`Lens` 着色器除非重做真机验证；之前的性能事故都来自并发 Animatable 争用和布局尺寸逐帧变化，不是常量/协程数量。
 
+### 5.1 2026-12-18 P0 追加：材质分档与触感接线
+
+- `AppleMaterialTier`（`ui/theme/apple/AppleTokens.kt`）按 SDK、省电模式与低内存把底栏分三档：`Full`（API 33+，保留本节全部玻璃/透镜参数）/ `BlurOnly`（API 31–32，只保留 RenderEffect 模糊与高光，不建隐藏 accent 副本、不跑 lens）/ `Opaque`（API 26–30 或省电/低内存，不录页面背景，96% 不透明胶囊 + 边线 + 实心选中托片，`MainActivity` 不挂页面 `layerBackdrop`）。原因是库本身在 API <31 / <33 会跳过 RenderEffect / lens，不能再裸出 40% 透明底。
+- 跨格拖动触感从 `AppleTabBar` 里直接取 `LocalHapticFeedback` 改为 `AppHaptics.dragTick()`（`ui/common/Haptics.kt`，常量仍是 `TEXT_HANDLE_MOVE`），从而受全局「触感反馈」开关控制；单次点击仍只由底栏外层 `onSelect` 触发一次。
+
+### 5.2 2026-12-18 P3 追加：顶层玻璃顶栏共用捕获
+
+- `AppleGlassTopBar`（`ui/theme/apple/AppleTopGlass.kt`）只服务 Today / JwHub 两个顶层页（Week 课表页 2026-12-19 按用户要求恢复原来的 `WeekTopBar`，不再套玻璃顶栏）：未滚动 blur 6dp、tint 20%，滚动后 blur 16dp、tint 84%；不画底部线，`drawBackdrop` 显式传 `highlight = null`、`shadow = null`（默认高光是 0.5dp 白边、默认阴影是下缘暗带，都会像分割线；2026-12-19 用户口径），也没有滚动后的 `collapsedTitle` 小标题，大标题常显；A/B 档 `drawBackdrop + vibrancy + blur`，C 档或 `LocalAppleBackdrop == null` 回退到 `groupedBackground → glassFallback` 不透明底。二级静态页不启用。
+- 正文必须滚到顶栏后方：Today 的 `Box.padding(top)` 改为 `LazyColumn(contentPadding.top = topInset)`（只有 Loading/Empty 状态仍在 `TodayCenteredShell` 顶部加 padding）；JwHub 去掉外层 `padding(padding)`，把 top 放进 `LazyColumn.contentPadding`；WeekScreen 恢复 Scaffold topBar 后照原样吃 Scaffold 的 `padding`，不再自算 `topInset`。
+- WeekScreen 苹果分支 2026-12-19 按用户要求恢复原来的 `WeekTopBar`（Scaffold topBar，普通布局，不调用 `drawBackdrop`）；为底栏玻璃保留正文+背景的 `Modifier.layerBackdrop(appleBackdrop)`，课表背景图仍画在这层捕获里（MainActivity 的 `WeekBackgroundLayer` 只在默认主题用）。**不要**在该捕获层的子树里放任何 `drawBackdrop`：`LayerBackdropNode` 先 `drawContent()` 再整块录制，子树里再 `drawBackdrop` 会采样到上一帧包含自己的层，模拟器启动即 `Fatal signal 11 / stack overflow`。
+- 今日页手绘渐变菜单圆钮已删除，改为 36dp `fillSecondary` 圆底 + 18dp `labelPrimary` 图标，`IconButton` 44dp 触控；保持原文字左缘（padding start 12 + 44 + spacer 6 = 62dp）。
+
 ## 6. 真机验证方法与踩过的坑
 
 - 手机在线直接用无线 adb 装 debug 包（`adb install -r app/build/outputs/apk/debug/app-debug.apk`，启动用全限定名 `edu.jxslu.schedule.debug/edu.jxslu.schedule.MainActivity`），不启模拟器。
@@ -93,10 +105,10 @@
 - 按住态验证（推荐、确定性高）：在同一条 `adb shell` 里后台起 `input swipe x y x y 4000 & pid=$!; sleep 1.5; screencap -p /sdcard/p.png; wait $pid` 再拉图。`screenrecord` 在 MIUI 上有 ~5s 启动缓冲与透明帧，容易把启动瞬间/桌面透出误判成 bug，别只信它。
 - 踩坑记录（详见 `docs/devlog.md` 2026-12-18（一）～（八），本地不入库）：
   1. 自绘 AGSL 透镜与并发 Animatable 互相取消 → 切页后透镜不收回；已用 Mutex 串行 + release 等待阈值解决，最后整库改用 Kyant 后旧类删除。
-  2. 透镜 110dp 宽在端格被图形层裁成直边；新库端格靠 `AppleTabBar` 外层不限宽自然溢出，不再手动裁；仍要确认最左/最右气泡不贴边（真机实测 411dp 下相对胶囊左右各探出约 17dp，仍在 42dp 外边距内、不会出屏）。
+  2. 透镜 110dp 宽在端格被图形层裁成直边；新库端格靠 `AppleTabBar` 外层不限宽自然溢出，不再手动裁；仍要确认最左/最右气泡不贴边（411dp 下按下宽约 137.2dp、比一格 98.5dp 每侧探出约 19.3dp，仍在 54dp 外边距内、不会出屏）。
   3. 只挂选中玻璃的 pointerInput 不消费 → 拖动拉出侧栏；必须整条底栏最上层 Initial 消费。
   4. `DrawBackdropModifier.onAttach` 在 Compose 1.7 量尺寸前 apply effects → `Size is unspecified` 崩溃；我们在 `updateEffects` 加了 size 守卫（已记入移植改动）。
-  5. 按下高度：同倍 1.393=66.9dp 用户嫌矮 → 1.65=79.2dp 嫌高 → **1.56=74.88dp** 定稿；宽度：21dp 外边距(369.5dp) 用户嫌长 → 36dp(339.4dp) → **42dp(327.4dp)** 定稿。
+  5. 按下高度：同倍 1.393=66.86dp 用户嫌矮 → 1.65=79.2dp 嫌高 → 1.56=74.88dp → 2026-12-19 略降为 **1.46=70.08dp** 定稿；宽度：21dp 外边距(369.5dp) 用户嫌长 → 36dp(339.4dp) → 42dp(327.4dp) → 48dp(315.4dp) → 2026-12-19 再收 **54dp(303.4dp)** 定稿。
   6. 曾试图把隐藏 accent 副本改成 56dp、把透镜改为 `requiredWidth/Height` 动态长大以「透出导航栏上下边」→ 真机出现页面透出桌面、透镜停在旧位置、同时两格高亮等严重异常，被用户打回并**全部回滚**；本条只记录为已否决，不要在没有新方案与真机验证前重做。
   7. 隐藏 accent 副本高度 / lens layer 缩放方式 / 按下高度 / 宽度是四个敏感点，改任一项都按第 6 节方法在真机录下静置、按下、拖动、松手四态再交付。
 

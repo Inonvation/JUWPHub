@@ -32,6 +32,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -90,13 +91,18 @@ fun NoteLibraryScreen(
     val scope = rememberCoroutineScope()
     val expanded = remember { mutableStateMapOf<String, Boolean>() }
     val listState = rememberLazyListState()
+    val listScrolled by remember(listState) {
+        derivedStateOf {
+            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0
+        }
+    }
     val revealSpacePx = rememberRevealSpacePx()
     var viewer by remember { mutableStateOf<String?>(null) }
 
     /** 展开时只补足下方缺的空间（与作业库同款）。 */
     Scaffold(
         topBar = {
-            AppTopBar(title = "笔记·课件", onBack = onBack)
+            AppTopBar(title = "笔记·课件", onBack = onBack, scrolled = listScrolled)
         },
     ) { padding ->
         val groups = groupsState

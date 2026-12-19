@@ -54,7 +54,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import edu.jxslu.schedule.ui.common.AppTextButton as TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
@@ -143,11 +143,13 @@ import edu.jxslu.schedule.ui.theme.apple.AppleDockBottomMarginDp
 import edu.jxslu.schedule.ui.theme.apple.AppleDockMaxWidthDp
 import edu.jxslu.schedule.ui.theme.apple.AppleDockOuterHorizontalPaddingDp
 import edu.jxslu.schedule.ui.theme.apple.AppleFilledTabIcons
+import edu.jxslu.schedule.ui.theme.apple.AppleMaterialTier
 import edu.jxslu.schedule.ui.theme.apple.AppleTheme
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleMaterialTier
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleBackdrop
 import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
 import edu.jxslu.schedule.ui.theme.semanticColors
 import com.kyant.backdrop.Backdrop
-import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import edu.jxslu.schedule.ui.today.TodayScreen
 import edu.jxslu.schedule.ui.water.WaterViewModel
@@ -1379,14 +1381,29 @@ internal fun JuwApp(
         .collectAsStateWithLifecycle(initialValue = null)
     // 风格由 JuwRoot 的 AppleTheme 统一提供，这里直接读 CompositionLocal，首帧就一致。
     val appleTheme = LocalAppleStyle.current
-    // 苹果风底栏的玻璃背景源：内容根节点挂 Modifier.layerBackdrop(appleBackdrop)，
-    // 底栏的 backdrop（com.kyant.backdrop）直接采样这一层做模糊 / 折射 / 放大镜。
-    val appleBackdrop = rememberLayerBackdrop()
+    // C 档（旧系统/省电/低内存）不录整页，避免把无模糊的半透明底栏当玻璃用。
+    val appleGlassEnabled = LocalAppleMaterialTier.current != AppleMaterialTier.Opaque
+    // 苹果风底栏 / 顶栏的玻璃背景源：每个顶层页各自持有一份 LayerBackdrop，只在「正文区」挂
+    // Modifier.layerBackdrop(...)，顶栏在捕获层外绘制（避免自采样祖先层造成 RenderNode 递归）。
+    // 不能三页共用一份：NavHost 的淡入淡出期间新旧两页会同时组合，LayerBackdrop 只有一组
+    // graphicsLayer/layerCoordinates，会并发录制并在旧页 onDetach 时清空坐标，底栏失去模糊捕获。
+    val appleBackdropToday = rememberLayerBackdrop()
+    val appleBackdropWeek = rememberLayerBackdrop()
+    val appleBackdropJw = rememberLayerBackdrop()
+    val appleBackdrops = remember(appleBackdropToday, appleBackdropWeek, appleBackdropJw) {
+        mapOf(
+            Routes.TODAY to appleBackdropToday,
+            Routes.WEEK to appleBackdropWeek,
+            Routes.JW to appleBackdropJw,
+        )
+    }
+    val appleGlassActive = appleTheme && appleGlassEnabled
 
-    // 悬浮导航栏：只用启动期冻结的那份（见 floatingNavBarEffective 的 KDoc）。
-    // shellPrefs 流仍订阅着背景图/底栏开关等运行时可变项，别顺手把这里改回它。
-    val floatingNavBar = floatingNavBarEffective ?: resolveFloatingNavBarBlocking()
+    // 悬浮导航栏：默认主题仍只用启动期冻结的那份（见 floatingNavBarEffective 的 KDoc）；
+    // 苹果风下固定按「开启」生效，但**不改写**落盘的 floatingNavBar，切回默认主题时保留原选择。
+    val savedFloatingNavBar = floatingNavBarEffective ?: resolveFloatingNavBarBlocking()
         .also { floatingNavBarEffective = it }
+    val floatingNavBar = appleTheme || savedFloatingNavBar
 
     // 启动页（DESIGN §3.3）：按窗口读死一次（见 resolveStartRouteBlocking 的 KDoc）——
     // NavHost 的 startDestination 中途变会把用户弹回起点，改完由设置页提示重启生效。
@@ -1607,7 +1624,9 @@ internal fun JuwApp(
                 AppBottomBar(
                     floating = floatingNavBar,
                     tabs = tabs,
-                    appleBackdrop = appleBackdrop,
+                    // 每页独立 backdrop：底栏取当前路由那一份，转场时不会和新旧页面的录制打架。
+                    appleBackdrop = appleBackdrops[navController.currentRouteOrNull()]
+                        ?: appleBackdrops.getValue(Routes.TODAY),
                     // 在这里读而不是在 JuwApp 体里读：作用域收到底栏（见上方那条注释）
                     currentRoute = navController.currentRouteOrNull(),
                     onSelect = { tab ->
@@ -1625,16 +1644,7 @@ internal fun JuwApp(
         },
     ) { padding ->
         Box(
-            Modifier
-                .fillMaxSize()
-                .then(
-                    if (appleTheme) {
-                        // 页面内容整块录进 backdrop：底栏玻璃、选中透镜都采样它。
-                        Modifier.layerBackdrop(appleBackdrop)
-                    } else {
-                        Modifier
-                    },
-                ),
+            Modifier.fillMaxSize(),
         ) {
             // 背景层（DESIGN §4.21/§4.22）：铺满整个窗口（状态栏 → 屏幕底），
             // 放在 NavHost 之前，因此它在所有页面内容之下、也在底栏之下。
@@ -1654,7 +1664,11 @@ internal fun JuwApp(
             // `AnimatedVisibility` 的实参在**谁的作用域里求值，谁就订阅路由变化**，
             // 写在 `JuwApp` 体里等于壳层每次切 tab 都重组（2026-11-06 交叉复核修正——
             // 上一版只把底栏那处收窄了，这处漏了）。
-            WeekBackgroundLayer(navController = navController, shellPrefs = shellPrefs)
+            // 苹果风的课表背景图在 WeekScreen 的正文捕获层内绘制（供底栏玻璃采样这一页自己的捕获）；
+            // 默认主题仍由壳层统一铺，保持原实现。
+            if (!appleTheme) {
+                WeekBackgroundLayer(navController = navController, shellPrefs = shellPrefs)
+            }
             CompositionLocalProvider(
                 LocalBottomBarClearance provides bottomBarClearance,
                 LocalBottomBarVisibleRequest provides bottomBarVisibleRequest,
@@ -1678,6 +1692,10 @@ internal fun JuwApp(
                     popExitTransition = { tabExit() },
                 ) {
                     composable(Routes.TODAY) {
+                        CompositionLocalProvider(
+                            LocalAppleBackdrop provides appleBackdrops.getValue(Routes.TODAY)
+                                .takeIf { appleGlassActive },
+                        ) {
                         TodayScreen(
                             // 教务导入是独立 Activity：新窗口覆盖，底层课表布局不动
                             onOpenJwImport = {
@@ -1763,8 +1781,13 @@ internal fun JuwApp(
                                 if (drawer.isVisible) drawer.close() else drawer.open()
                             },
                         )
+                        }
                     }
                 composable(Routes.WEEK) {
+                        CompositionLocalProvider(
+                            LocalAppleBackdrop provides appleBackdrops.getValue(Routes.WEEK)
+                                .takeIf { appleGlassActive },
+                        ) {
                         WeekScreen(
                             onOpenJwImport = {
                                 JwImportActivity.start(context)
@@ -1782,10 +1805,15 @@ internal fun JuwApp(
                                 SubpageActivity.start(context, SubpageScreen.HOMEWORK_COURSE, courseName = course.name)
                             },
                         )
+                        }
                     }
                     // 教务 Tab（2026-10-20）：入口汇总；每个入口落到原生二级页。
                     // 顶栏只留校园门户的网页图标（2026-11-08 起指向 portal）；网页核对按钮收在各业务页顶栏。
                     composable(Routes.JW) {
+                        CompositionLocalProvider(
+                            LocalAppleBackdrop provides appleBackdrops.getValue(Routes.JW)
+                                .takeIf { appleGlassActive },
+                        ) {
                         JwHubScreen(
                             onOpenTheorySchedule = {
                                 openSubpage(context, SubpageRequest(screen = SubpageScreen.THEORY_SCHEDULE))
@@ -1818,6 +1846,7 @@ internal fun JuwApp(
                                 openSubpage(context, SubpageRequest(screen = SubpageScreen.CAMPUS_CALENDAR))
                             },
                             )
+                        }
                     }
                 }
             }
@@ -2002,7 +2031,11 @@ private fun WeekBackgroundLayer(
  */
 @Composable
 private fun NavHostController.currentRouteOrNull(): String? =
+    // 2.8.4 的 collectAsState(initial = null) 在新订阅首帧必回 null；底栏藏在
+    // AnimatedVisibility 里，退场后重新进入就会先按 null 选回「今日」再动画到课表。
+    // 同步读取 NavController 当前项兜底，首帧直接是真实路由。
     currentBackStackEntryAsState().value?.destination?.route
+        ?: currentBackStackEntry?.destination?.route
 
 object Routes {
     const val TODAY = "today"

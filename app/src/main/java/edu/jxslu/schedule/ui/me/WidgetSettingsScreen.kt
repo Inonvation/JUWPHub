@@ -29,7 +29,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import edu.jxslu.schedule.ui.common.AppTextButton as TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -69,7 +69,10 @@ import edu.jxslu.schedule.ui.common.PermissionRow
 import edu.jxslu.schedule.ui.common.SettingsSection
 import edu.jxslu.schedule.ui.common.courseColor
 import edu.jxslu.schedule.ui.common.rememberAppHaptics
+import edu.jxslu.schedule.ui.common.settingsRow
 import edu.jxslu.schedule.ui.common.showNotice
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleColors
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
 import edu.jxslu.schedule.ui.tile.PayCodeTileService
 import edu.jxslu.schedule.ui.tile.QiekjWaterTileService
 import edu.jxslu.schedule.ui.tile.QzxyWaterTileService
@@ -523,9 +526,16 @@ private fun onAddClicked(context: Context, receiver: Class<*>): String? =
 /** 卡内两行之间的换气线（与分区卡的克制风格一致）。 */
 @Composable
 private fun WidgetEntryDivider() {
-    androidx.compose.material3.HorizontalDivider(
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-    )
+    if (LocalAppleStyle.current) {
+        androidx.compose.material3.HorizontalDivider(
+            thickness = 0.5.dp,
+            color = LocalAppleColors.current.separator,
+        )
+    } else {
+        androidx.compose.material3.HorizontalDivider(
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+        )
+    }
 }
 
 /**
@@ -546,6 +556,7 @@ private fun AddRow(
     val haptics = rememberAppHaptics()
     Row(
         modifier = Modifier
+            .settingsRow(48)
             .fillMaxWidth()
             .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -609,6 +620,7 @@ private fun AddRow(
 private fun HideBalanceSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
     Row(
         modifier = Modifier
+            .settingsRow()
             .fillMaxWidth()
             .padding(top = 8.dp),
         verticalAlignment = Alignment.CenterVertically,

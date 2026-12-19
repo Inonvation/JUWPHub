@@ -5,7 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,21 +23,36 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import edu.jxslu.schedule.ui.common.AppTextButton as TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import edu.jxslu.schedule.ui.theme.apple.AppleStyle
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleColors
 import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.ArrowRight01
+import kotlin.math.abs
 
 /**
  * 设置行统一网格：开关行 / 跳转行 / 纯展示行**等高**（DESIGN §3.3）。
@@ -60,12 +74,29 @@ private val SettingsRowVerticalPadding = 4.dp
 /** 简单行（开关 / 跳转 / 纯展示）的统一高度：48 + 2×4 = 56dp。 */
 private val SettingsRowMinHeight = SettingsRowContentMinHeight + SettingsRowVerticalPadding * 2
 
+/** 设置行图标的语义色；只在苹果风生效，默认主题仍统一主色底座。 */
+enum class SettingIconTone { Neutral, Blue, Green, Orange, Red, Purple, Gray }
+
+@Composable
+private fun SettingIconTone.badgeFill(): Color {
+    val colors = LocalAppleColors.current
+    return when (this) {
+        SettingIconTone.Neutral -> colors.fillSecondary
+        SettingIconTone.Blue -> colors.tint
+        SettingIconTone.Green -> colors.switchOn
+        SettingIconTone.Orange -> colors.warning
+        SettingIconTone.Red -> colors.destructive
+        SettingIconTone.Purple -> colors.purple
+        SettingIconTone.Gray -> colors.gray
+    }
+}
+
 /** 设置行副标题：苹果风用系统 secondaryLabel 色，默认主题沿用 onSurface 55%。 */
 @Composable
 private fun secondarySettingColor(): Color {
     val apple = LocalAppleStyle.current
     return if (apple) {
-        MaterialTheme.colorScheme.onSurfaceVariant
+        LocalAppleColors.current.labelSecondary
     } else {
         MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
     }
@@ -77,12 +108,14 @@ private fun secondarySettingColor(): Color {
  * 视觉规则（重构后的统一语言）：
  * - 圆角 14dp、无阴影、surfaceVariant 低透明度填充——克制，不做「贴纸感」；
  * - 行首图标统一 34dp 圆角底座，视觉重心一致；
- * - 行与行之间不画分割线，靠 12dp 垂直留白分组（分割线只出现在分区之间）；
+ * - 默认主题行与行之间不画分割线，靠 12dp 垂直留白分组（分割线只出现在分区之间）；
  * - 卡内简单行统一 [SettingsRowMinHeight]（见上：开关的 48dp 交互区不再把行撑高）；
  *   带分段控件的 [SettingChoiceRow] 标题块同高、控件条另起一块（三选一塞不进标题行尾部）。
  *
  * 苹果风（[LocalAppleStyle]）下改为 iOS 式 inset grouped：灰色小标题在卡片外，
- * 白色 22dp 圆角卡只装行，标题用 13sp 半粗 secondaryLabel，行内边距收紧到 16/6dp。
+ * 白色 22dp 圆角卡只装行，标题用 13sp 半粗 secondaryLabel，行内边距收紧到 16/6dp；
+ * 相邻的设置行之间画 0.5dp `separator` 细线（见 [SettingsRows] / [settingsRow]），
+ * 说明、注释、表单、预览等非行内容不画线。
  */
 @Composable
 fun SettingsSection(
@@ -91,9 +124,10 @@ fun SettingsSection(
     modifier: Modifier = Modifier,
     /** 标题右侧的作用域标签（如「当前课表」），与行标题的 [SettingsTag] 同一件。 */
     titleTag: String? = null,
-    content: @Composable ColumnScope.() -> Unit,
+    content: @Composable () -> Unit,
 ) {
     val apple = LocalAppleStyle.current
+    val colors = LocalAppleColors.current
     if (apple) {
         Column(modifier = modifier.fillMaxWidth()) {
             Column(Modifier.padding(horizontal = 4.dp, vertical = 0.dp)) {
@@ -101,7 +135,7 @@ fun SettingsSection(
                     title = title,
                     tag = titleTag,
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = colors.labelSecondary,
                 )
                 if (subtitle != null) {
                     Text(
@@ -118,12 +152,14 @@ fun SettingsSection(
                     .padding(top = 8.dp),
                 shape = AppleStyle.CardShape,
                 colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
+                    containerColor = colors.secondaryGroupedBackground,
                 ),
                 elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
             ) {
-                Column(
-                    Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                // 行间 0.5dp 细分隔线：只画在相邻两个设置行之间，不在卡片上下沿，
+                // 也不碰说明、注释、表单等非行内容（见 [settingsRow]）。
+                SettingsRows(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                     content = content,
                 )
             }
@@ -148,7 +184,168 @@ fun SettingsSection(
                     modifier = Modifier.padding(top = 2.dp),
                 )
             }
-            Column(Modifier.padding(top = 4.dp), content = content)
+            Column(Modifier.padding(top = 4.dp)) { content() }
+        }
+    }
+}
+
+/**
+ * 一个带 [settingsRow] 标记的行的根坐标（px）；[insetDp] = 行首文字相对内容左缘的缩进
+ * （有图标底座时为 42dp，无图标为 0），分割线从文字起始处开始，与 iOS 列表分隔线一致。
+ */
+private data class SettingsRowBounds(val top: Float, val height: Float, val insetDp: Int)
+
+/**
+ * 当前 [SettingsRows] 容器里被标记的行的坐标表。
+ *
+ * 为什么不用 `ParentDataModifier`：Row / Column 自己会往 parentData 写
+ * `DensityWithConverter`，会把调用方挂的父数据覆盖掉（2026-12-19 实测所有行读回
+ * 都是 DensityWithConverter）。改用 onGloballyPositioned 上报根坐标，容器在绘制阶段
+ * 按「顶边 + 高度」与自己的直接子项对号；嵌套在 Column 里的行（如 AlertParams）对不上
+ * 任何直接子项，自然被忽略。表用 snapshot state，坐标变化只触发重绘、不重组内容。
+ */
+private class SettingsRowRegistry {
+    val rows = mutableStateMapOf<Any, SettingsRowBounds>()
+    val containerTop = mutableStateOf(0f)
+}
+
+private val LocalSettingsRowRegistry = staticCompositionLocalOf<SettingsRowRegistry?> { null }
+
+/**
+ * 把当前节点标记为一个「设置行」：只有相邻的两个标记节点之间才会出现行间分割线。
+ *
+ * 说明、注释、占位 Spacer、表单控件、预览网格都不带标记，因此不会在它们之间画线，
+ * 也不会把它们与相邻设置行连成一条线。苹果风下由 [SettingsRows] / [SettingsSection] 识别；
+ * 不在 [SettingsRows] 里的调用直接返回原 Modifier，不注册任何回调。
+ */
+@Composable
+internal fun Modifier.settingsRow(leadingInsetDp: Int = 0): Modifier {
+    val registry = LocalSettingsRowRegistry.current ?: return this
+    val token = remember { Any() }
+    DisposableEffect(registry, token) {
+        onDispose { registry.rows.remove(token) }
+    }
+    return this.then(
+        Modifier.onGloballyPositioned { coords ->
+            val bounds = SettingsRowBounds(
+                top = coords.positionInRoot().y,
+                height = coords.size.height.toFloat(),
+                insetDp = leadingInsetDp,
+            )
+            if (registry.rows[token] != bounds) registry.rows[token] = bounds
+        },
+    )
+}
+
+/** [settingsDividerLines] 的输出：y 为相对容器顶部的像素，leadingInsetDp 为相对内容左缘的 dp。 */
+internal data class SettingsDividerLine(val y: Int, val leadingInsetDp: Int)
+
+/**
+ * 计算相邻设置行之间的分割线位置：只有上下两行都带标记才画线；有行距时线落在两行正中。
+ * 纯函数，单测钉住「说明 / 注释 / 未标记内容不出线」的口径。
+ */
+internal fun settingsDividerLines(
+    rowHeights: List<Int>,
+    rowInsets: List<Int?>,
+    gapPx: Int,
+): List<SettingsDividerLine> {
+    require(rowHeights.size == rowInsets.size) { "rowHeights and rowInsets must have same size" }
+    val lines = ArrayList<SettingsDividerLine>(rowHeights.size)
+    var total = 0
+    rowHeights.forEachIndexed { index, height ->
+        total += height
+        if (index < rowHeights.lastIndex) {
+            val upper = rowInsets[index]
+            val lower = rowInsets[index + 1]
+            if (upper != null && lower != null) {
+                lines.add(SettingsDividerLine(total + gapPx / 2, upper))
+            }
+            total += gapPx
+        }
+    }
+    return lines
+}
+
+/**
+ * 设置行容器：默认主题就是普通 [Column]；苹果风在相邻的两个设置行之间画 0.5dp `separator` 细线。
+ *
+ * 不要求调用方逐个手插分割线（全仓 100+ 个设置分组，漏一行就出现每组风格不一致）。
+ * 分割线只认 [settingsRow] 标记：分组里混排的说明、注释、按钮、表单、预览等非行内容
+ * 不会获得白线，也不会影响相邻行的判定（不标记 = 断开相邻关系）。行标记由
+ * [SettingsRowRegistry] 在布局后按坐标回填，绘制时与直接子项逐一对号。
+ * [verticalSpacing] 用于不在 [SettingsSection] 卡片里的独立行组（如弹层里的开关列表），
+ * 有行距时线落在两行正中。
+ */
+@Composable
+internal fun SettingsRows(
+    modifier: Modifier = Modifier,
+    verticalSpacing: Dp = 0.dp,
+    content: @Composable () -> Unit,
+) {
+    if (!LocalAppleStyle.current) {
+        Column(
+            modifier = modifier,
+            verticalArrangement = Arrangement.spacedBy(verticalSpacing),
+            content = { content() },
+        )
+        return
+    }
+    val separator = LocalAppleColors.current.separator
+    val registry = remember { SettingsRowRegistry() }
+    val childHeights = remember { mutableStateOf(emptyList<Int>()) }
+    CompositionLocalProvider(LocalSettingsRowRegistry provides registry) {
+        Layout(
+            content = content,
+            modifier = modifier
+                .onGloballyPositioned { registry.containerTop.value = it.positionInRoot().y }
+                .drawWithContent {
+                    drawContent()
+                    val heights = childHeights.value
+                    if (heights.isEmpty()) return@drawWithContent
+                    val gap = verticalSpacing.roundToPx()
+                    val tops = IntArray(heights.size)
+                    var top = 0
+                    heights.forEachIndexed { index, height ->
+                        tops[index] = top
+                        top += height + gap
+                    }
+                    val containerTop = registry.containerTop.value
+                    val insets = arrayOfNulls<Int>(heights.size)
+                    registry.rows.values.forEach { row ->
+                        val relativeTop = row.top - containerTop
+                        val index = heights.indices.firstOrNull { i ->
+                            abs(tops[i] - relativeTop) <= 1f &&
+                                abs(heights[i] - row.height) <= 1f
+                        }
+                        if (index != null) insets[index] = row.insetDp
+                    }
+                    val stroke = 0.5.dp.toPx()
+                    settingsDividerLines(heights, insets.toList(), gap).forEach { line ->
+                        val startX = line.leadingInsetDp.dp.toPx().coerceAtMost(size.width)
+                        drawLine(
+                            color = separator,
+                            start = Offset(startX, line.y.toFloat()),
+                            end = Offset(size.width, line.y.toFloat()),
+                            strokeWidth = stroke,
+                        )
+                    }
+                },
+        ) { measurables, constraints ->
+            val placeables = measurables.map {
+                it.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
+            }
+            val heights = placeables.map { it.height }
+            if (childHeights.value != heights) childHeights.value = heights
+            val gap = verticalSpacing.roundToPx()
+            val contentHeight = heights.sum() + gap * (placeables.size - 1).coerceAtLeast(0)
+            val height = contentHeight.coerceAtLeast(constraints.minHeight)
+            layout(constraints.maxWidth, height) {
+                var y = 0
+                placeables.forEach { placeable ->
+                    placeable.placeRelative(0, y)
+                    y += placeable.height + gap
+                }
+            }
         }
     }
 }
@@ -206,6 +403,7 @@ fun SettingItem(
     onClick: (() -> Unit)? = null,
     showArrow: Boolean = onClick != null,
     icon: ImageVector? = null,
+    iconTone: SettingIconTone = SettingIconTone.Neutral,
     /** 右侧值文本（当前选中值 / 跳转前状态），显示在箭头之前。 */
     value: String? = null,
     trailing: (@Composable () -> Unit)? = null,
@@ -214,18 +412,15 @@ fun SettingItem(
     /** 标题右侧的作用域 / 生效时机标签（如「当前课表」），见 [SettingsTag]。 */
     titleTag: String? = null,
 ) {
-    val haptics = rememberAppHaptics()
     val apple = LocalAppleStyle.current
     Row(
         modifier = modifier
+            .settingsRow(if (icon != null) 42 else 0)
             .fillMaxWidth()
             .heightIn(min = SettingsRowMinHeight)
             .then(
                 if (onClick != null && enabled) {
-                    Modifier.clickable {
-                        haptics.tap()
-                        onClick()
-                    }
+                    Modifier.appPressable { onClick() }
                 } else {
                     Modifier
                 }
@@ -236,7 +431,7 @@ fun SettingItem(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (icon != null) {
-            SettingsIconBadge(icon)
+            SettingsIconBadge(icon, iconTone)
         }
         Column(Modifier.weight(1f)) {
             TaggedTitle(title = title, tag = titleTag)
@@ -275,20 +470,20 @@ fun SettingItem(
 }
 
 /**
- * 行首图标底座：34dp 圆角块，统一所有设置行的视觉起点。
- * 默认主题沿用主色淡底 + 主色轮廓；苹果风改为系统灰底 + 次级文字灰图标，
- * 避免整页设置项被同一个强调蓝淹没。
+ * 行首图标底座：默认 34dp + 主色淡底；苹果风 30dp + 语义色底 / 白符号，
+ * 与 iOS 设置页的入口图标一致。未指定 [tone] 时仍走系统灰，避免整页彩虹化。
  */
 @Composable
-fun SettingsIconBadge(icon: ImageVector) {
+fun SettingsIconBadge(icon: ImageVector, tone: SettingIconTone = SettingIconTone.Neutral) {
     val apple = LocalAppleStyle.current
+    val colors = LocalAppleColors.current
     Box(
         modifier = Modifier
-            .size(34.dp)
-            .clip(RoundedCornerShape(9.dp))
+            .size(if (apple) 30.dp else 34.dp)
+            .clip(RoundedCornerShape(if (apple) 8.dp else 9.dp))
             .background(
                 if (apple) {
-                    MaterialTheme.colorScheme.surfaceVariant
+                    tone.badgeFill()
                 } else {
                     MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
                 },
@@ -299,11 +494,11 @@ fun SettingsIconBadge(icon: ImageVector) {
             icon,
             contentDescription = null,
             tint = if (apple) {
-                MaterialTheme.colorScheme.onSurfaceVariant
+                if (tone == SettingIconTone.Neutral) colors.labelSecondary else Color.White
             } else {
                 MaterialTheme.colorScheme.primary
             },
-            modifier = Modifier.size(18.dp),
+            modifier = Modifier.size(if (apple) 17.dp else 18.dp),
         )
     }
 }
@@ -322,24 +517,28 @@ fun SettingSwitchRow(
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
+    iconTone: SettingIconTone = SettingIconTone.Neutral,
     subtitle: String? = null,
     /** 标题右侧的作用域 / 生效时机标签（如「重启生效」），见 [SettingsTag]。 */
     titleTag: String? = null,
     /** false = 整行置灰且不响应（苹果风下由系统色接管的配色项会用到）。 */
     enabled: Boolean = true,
+    /** false 时禁用但仍保持完整对比度（如苹果风固定开启、不可关闭的开关）。 */
+    dimWhenDisabled: Boolean = true,
 ) {
     val haptics = rememberAppHaptics()
     Row(
         modifier = modifier
+            .settingsRow(if (icon != null) 42 else 0)
             .fillMaxWidth()
             .heightIn(min = SettingsRowMinHeight)
             .padding(vertical = SettingsRowVerticalPadding)
-            .then(if (enabled) Modifier else Modifier.alpha(0.45f)),
+            .then(if (enabled || !dimWhenDisabled) Modifier else Modifier.alpha(0.45f)),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (icon != null) {
-            SettingsIconBadge(icon)
+            SettingsIconBadge(icon, iconTone)
         }
         Column(Modifier.weight(1f)) {
             TaggedTitle(title = title, tag = titleTag)
@@ -355,6 +554,9 @@ fun SettingSwitchRow(
         AppSwitch(
             checked = checked,
             enabled = enabled,
+            // 整行禁用态的透明度由外层 Row 的 alpha 统一控制；AppSwitch 自己再 dim 一次会叠成
+            // 0.45×0.45≈0.20，比同行标题淡一档。`dimWhenDisabled` 在本行的语义已由上方 `.then(...)` 处理。
+            dimWhenDisabled = false,
             onCheckedChange = {
                 haptics.toggle()
                 onCheckedChange(it)
@@ -376,11 +578,12 @@ fun SettingChoiceRow(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
+    iconTone: SettingIconTone = SettingIconTone.Neutral,
     subtitle: String? = null,
     /** 标题右侧的作用域 / 生效时机标签（如「重启生效」），见 [SettingsTag]。 */
     titleTag: String? = null,
 ) {
-    Column(modifier = modifier.fillMaxWidth()) {
+    Column(modifier = modifier.settingsRow(if (icon != null) 42 else 0).fillMaxWidth()) {
         // 标题块与 [SettingSwitchRow] / [SettingItem] 同行高：图标底座与标题的落点
         // 与卡内其余行一致，不会因为下面多一条分段控件而整体上浮
         Row(
@@ -392,7 +595,7 @@ fun SettingChoiceRow(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (icon != null) {
-                SettingsIconBadge(icon)
+                SettingsIconBadge(icon, iconTone)
             }
             Column(Modifier.weight(1f)) {
                 TaggedTitle(title = title, tag = titleTag)
@@ -407,32 +610,31 @@ fun SettingChoiceRow(
             }
         }
         val apple = LocalAppleStyle.current
-        val segmentedColors = if (apple) {
-            SegmentedButtonDefaults.colors(
-                activeContainerColor = MaterialTheme.colorScheme.surface,
-                activeContentColor = MaterialTheme.colorScheme.onSurface,
-                activeBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-                inactiveContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                inactiveContentColor = MaterialTheme.colorScheme.onSurface,
-                inactiveBorderColor = Color.Transparent,
+        if (apple) {
+            AppleSegmentedControl(
+                options = options,
+                selectedIndex = selectedIndex,
+                onSelect = onSelect,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp, bottom = SettingsRowVerticalPadding),
             )
         } else {
-            SegmentedButtonDefaults.colors()
-        }
-        SingleChoiceSegmentedButtonRow(
-            Modifier.fillMaxWidth().padding(top = 8.dp, bottom = SettingsRowVerticalPadding),
-        ) {
-            options.forEachIndexed { index, label ->
-                SegmentedButton(
-                    selected = index == selectedIndex,
-                    onClick = { onSelect(index) },
-                    // 不显示选中对勾：选中段自带填充色，图标徒增视觉噪音
-                    icon = {},
-                    shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size),
-                    colors = segmentedColors,
-                    label = { Text(label, style = MaterialTheme.typography.labelMedium) },
-                    modifier = Modifier.height(36.dp),
-                )
+            SingleChoiceSegmentedButtonRow(
+                Modifier.fillMaxWidth().padding(top = 8.dp, bottom = SettingsRowVerticalPadding),
+            ) {
+                options.forEachIndexed { index, label ->
+                    SegmentedButton(
+                        selected = index == selectedIndex,
+                        onClick = { onSelect(index) },
+                        // 不显示选中对勾：选中段自带填充色，图标徒增视觉噪音
+                        icon = {},
+                        shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size),
+                        colors = SegmentedButtonDefaults.colors(),
+                        label = { Text(label, style = MaterialTheme.typography.labelMedium) },
+                        modifier = Modifier.height(36.dp),
+                    )
+                }
             }
         }
     }
@@ -441,10 +643,18 @@ fun SettingChoiceRow(
 /** 分区之间的细分割线（入口列表里的视觉换气）。 */
 @Composable
 fun SettingsDivider(modifier: Modifier = Modifier) {
-    HorizontalDivider(
-        modifier = modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-        color = MaterialTheme.colorScheme.outlineVariant,
-    )
+    if (LocalAppleStyle.current) {
+        HorizontalDivider(
+            modifier = modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            thickness = 0.5.dp,
+            color = LocalAppleColors.current.separator,
+        )
+    } else {
+        HorizontalDivider(
+            modifier = modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            color = MaterialTheme.colorScheme.outlineVariant,
+        )
+    }
 }
 
 /**
@@ -466,6 +676,7 @@ internal fun PermissionRow(
     val haptics = rememberAppHaptics()
     Row(
         modifier = Modifier
+            .settingsRow(42)
             .fillMaxWidth()
             .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,

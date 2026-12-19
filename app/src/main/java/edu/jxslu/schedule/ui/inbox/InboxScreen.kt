@@ -16,21 +16,23 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
+import edu.jxslu.schedule.ui.common.AppButton as Button
+import edu.jxslu.schedule.ui.common.AppCheckbox as Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import edu.jxslu.schedule.ui.common.AppTextButton as TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -81,6 +83,12 @@ fun InboxScreen(onBack: () -> Unit) {
     // null = 非多选；非 null = 选中集（ScheduleChangesScreen 同款状态机）
     var selection by remember { mutableStateOf<Set<Long>?>(null) }
     var confirmingDelete by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+    val listScrolled by remember(listState) {
+        derivedStateOf {
+            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0
+        }
+    }
 
     // 多选模式接管返回：先退多选再退页
     BackHandler(enabled = selection != null) { selection = null }
@@ -96,7 +104,9 @@ fun InboxScreen(onBack: () -> Unit) {
     fun toggleSelected(id: Long) {
         val current = selection ?: return
         val next = current.toMutableSet().apply { if (!add(id)) remove(id) }
-        selection = next.ifEmpty { null }
+        // 取消最后一条时留在多选模式（显示「已选择 0 项」、action 置灰），
+        // 不因手滑退出后再重新长按进入；只有关闭按钮 / 返回才退出。
+        selection = next
     }
 
     fun markSelectedRead() {
@@ -118,8 +128,9 @@ fun InboxScreen(onBack: () -> Unit) {
     Scaffold(
         topBar = {
             AppTopBar(
-                title = "收件箱",
+                title = selection?.let { "已选择 ${it.size} 项" } ?: "收件箱",
                 onBack = onBack,
+                scrolled = listScrolled,
                 actions = {
                     if (selection != null) {
                         IconButton(onClick = { selection = null }) {
@@ -153,6 +164,7 @@ fun InboxScreen(onBack: () -> Unit) {
                     val today = LocalDate.now(zone)
                     val rows = remember(list, zone, today) { inboxListItems(list, zone, today) }
                     LazyColumn(
+                        state = listState,
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth(),

@@ -35,7 +35,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -43,7 +43,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
+import edu.jxslu.schedule.ui.common.AppButton as Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -51,11 +51,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
+import edu.jxslu.schedule.ui.common.AppModalBottomSheet as ModalBottomSheet
+import edu.jxslu.schedule.ui.common.AppOutlinedButton as OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import edu.jxslu.schedule.ui.common.AppTextButton as TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -121,9 +121,13 @@ import edu.jxslu.schedule.ui.common.LoadingHint
 import edu.jxslu.schedule.ui.common.NoticeTone
 import edu.jxslu.schedule.ui.common.rememberResumedNow
 import edu.jxslu.schedule.ui.common.SettingSwitchRow
+import edu.jxslu.schedule.ui.common.SettingsRows
 import edu.jxslu.schedule.ui.common.rememberAppHaptics
 import edu.jxslu.schedule.ui.common.rememberSheetDismisser
 import edu.jxslu.schedule.ui.theme.Motion
+import edu.jxslu.schedule.ui.theme.apple.AppleStyle
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleColors
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
 import edu.jxslu.schedule.ui.theme.semanticColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -918,12 +922,13 @@ private fun RideUpperCard(
         animationSpec = Motion.state(),
         label = "rideUpperCardBorder",
     )
+    val cardShape = if (LocalAppleStyle.current) AppleStyle.CardShape else AppCardDefaults.Shape
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(AppCardDefaults.Shape)
+            .clip(cardShape)
             .background(background)
-            .border(1.dp, borderColor, AppCardDefaults.Shape)
+            .border(1.dp, borderColor, cardShape)
             .padding(AppCardDefaults.Padding),
         verticalArrangement = Arrangement.spacedBy(10.dp),
         content = content,
@@ -1397,6 +1402,7 @@ internal fun RideBikePanel(
     modifier: Modifier = Modifier,
 ) {
     val scrollState = rememberScrollState()
+    val apple = LocalAppleStyle.current
     // 点地图标记 / 识别定位要滚到对应分组卡片：记录每张卡在滚动内容里的 y 偏移
     val clusterOffsets = remember { mutableMapOf<String, Int>() }
     // 每张卡**展开后多出来的高度**（px）：预测「上一张展开的卡正在收起、会把下面所有卡顶上去
@@ -1716,19 +1722,26 @@ internal fun RideBikePanel(
                             LazyColumn(
                                 state = bikeListState,
                                 modifier = Modifier.fillMaxSize(),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = if (apple) Arrangement.Top else Arrangement.spacedBy(8.dp),
                             ) {
-                                items(items = state.bikes, key = { it.carNum }) { bike ->
-                                    RideBikeCard(
-                                        bike = bike,
-                                        selected = bike.carNum == selectedCarNum,
-                                        distanceFromUser = state.distanceFromUser,
-                                        caps = caps,
-                                        onClick = { onPick(bike.carNum) },
-                                        onUnlock = onUnlock,
-                                        onGenerate = onGenerateForCar,
-                                        highlightBatch = state.highlightBatch,
-                                    )
+                                itemsIndexed(items = state.bikes, key = { _, bike -> bike.carNum }) { index, bike ->
+                                    Column(Modifier.fillMaxWidth()) {
+                                        RideBikeCard(
+                                            bike = bike,
+                                            selected = bike.carNum == selectedCarNum,
+                                            distanceFromUser = state.distanceFromUser,
+                                            caps = caps,
+                                            onClick = { onPick(bike.carNum) },
+                                            onUnlock = onUnlock,
+                                            onGenerate = onGenerateForCar,
+                                            highlightBatch = state.highlightBatch,
+                                        )
+                                        if (apple && index < state.bikes.lastIndex) {
+                                            Box(Modifier.padding(vertical = 4.dp)) {
+                                                RideListDivider(startInset = 26.dp)
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         } else {
@@ -1745,6 +1758,11 @@ internal fun RideBikePanel(
                                     itemKey = { it.key },
                                     spacing = 8.dp,
                                     label = "clusterCards",
+                                    divider = if (apple) {
+                                        { RideListDivider(startInset = 42.dp) }
+                                    } else {
+                                        null
+                                    },
                                 ) { cluster ->
                                     RideClusterCard(
                                         cluster = cluster,
@@ -1860,6 +1878,7 @@ private fun <T> AnimatedCardList(
     itemKey: (T) -> Any,
     spacing: Dp,
     label: String,
+    divider: (@Composable () -> Unit)? = null,
     content: @Composable (T) -> Unit,
 ) {
     AnimatedContent(
@@ -1878,13 +1897,34 @@ private fun <T> AnimatedCardList(
     ) { list ->
         Column(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(spacing),
+            verticalArrangement = if (divider == null) Arrangement.spacedBy(spacing) else Arrangement.Top,
         ) {
-            list.forEach { item ->
+            list.forEachIndexed { index, item ->
                 key(itemKey(item)) { content(item) }
+                if (divider != null && index < list.lastIndex) {
+                    Box(Modifier.padding(vertical = spacing * 0.5f)) { divider() }
+                }
             }
         }
     }
+}
+
+/**
+ * 苹果风面板列表的行间发丝线。
+ *
+ * AppCard 的 surface 与底部面板底色相同（浅色都是 #FFFFFF、深色都是 #1C1C1E），
+ * 卡片边界看不出来；只在苹果风补一条 iOS 列表分隔线，默认主题仍靠描边卡片分行。
+ * [startInset] 对齐行首文字：停车点 / 还车点卡 42dp，按车辆卡 26dp。
+ */
+@Composable
+private fun RideListDivider(startInset: Dp) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = startInset)
+            .height(0.5.dp)
+            .background(LocalAppleColors.current.separator),
+    )
 }
 
 /**
@@ -1966,12 +2006,12 @@ internal fun RideFilterSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     // 把手用 M3 默认那根（全项目一致）；顶距交给它自带的那一段，自己不再垫
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
-        Column(
+        SettingsRows(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalSpacing = 8.dp,
         ) {
             Text(
                 text = "筛选附近车辆",
@@ -2516,12 +2556,22 @@ internal fun RideCarNumberSheet(
                     Box(
                         modifier = Modifier
                             .size(QR_PANEL_SIZE)
-                            .clip(RoundedCornerShape(14.dp))
+                            .clip(
+                                if (LocalAppleStyle.current) {
+                                    AppleStyle.CardShape
+                                } else {
+                                    RoundedCornerShape(14.dp)
+                                },
+                            )
                             .background(MaterialTheme.colorScheme.surfaceContainerLow)
                             .border(
                                 width = 1.dp,
                                 color = MaterialTheme.colorScheme.outlineVariant,
-                                shape = RoundedCornerShape(14.dp),
+                                shape = if (LocalAppleStyle.current) {
+                                    AppleStyle.CardShape
+                                } else {
+                                    RoundedCornerShape(14.dp)
+                                },
                             ),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -2614,6 +2664,8 @@ private fun RideCarField(
     onPickRecent: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val apple = LocalAppleStyle.current
+    val appleColors = LocalAppleColors.current
     val prefixText = EbikeQr.inputPrefix(value)
     val shape = RoundedCornerShape(12.dp)
     Column {
@@ -2621,8 +2673,16 @@ private fun RideCarField(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(shape)
-                .border(1.dp, if (isError) scheme.error else scheme.outlineVariant, shape)
-                .background(scheme.surface)
+                .border(
+                    1.dp,
+                    when {
+                        isError -> if (apple) appleColors.destructive else scheme.error
+                        apple -> Color.Transparent
+                        else -> scheme.outlineVariant
+                    },
+                    shape,
+                )
+                .background(if (apple) appleColors.fillSecondary else scheme.surface)
                 .padding(horizontal = 12.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -2631,7 +2691,7 @@ private fun RideCarField(
                 Text(
                     text = "车身号",
                     style = MaterialTheme.typography.labelSmall,
-                    color = scheme.primary,
+                    color = if (apple) appleColors.labelSecondary else scheme.primary,
                     fontWeight = FontWeight.Medium,
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2646,8 +2706,10 @@ private fun RideCarField(
                         BasicTextField(
                             value = value,
                             onValueChange = onValueChange,
-                            textStyle = MaterialTheme.typography.bodyLarge.copy(color = scheme.onSurface),
-                            cursorBrush = SolidColor(scheme.primary),
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                color = if (apple) appleColors.labelPrimary else scheme.onSurface,
+                            ),
+                            cursorBrush = SolidColor(if (apple) appleColors.tint else scheme.primary),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
@@ -2736,6 +2798,7 @@ private fun RideSpotsContent(
     onSpotTap: (KvcxParkSpot) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val apple = LocalAppleStyle.current
     val nearest = remember(spots, refLat, refLng) {
         spots
             .map { it to BikeNearby.distanceMeters(refLat, refLng, it.lat, it.lng).roundToInt() }
@@ -2779,6 +2842,11 @@ private fun RideSpotsContent(
                 itemKey = { (spot, _) -> Triple(spot.lat, spot.lng, spot.name) },
                 spacing = 10.dp,
                 label = "spotCards",
+                divider = if (apple) {
+                    { RideListDivider(startInset = 42.dp) }
+                } else {
+                    null
+                },
             ) { (spot, meters) ->
                 AppCardRow(
                     onClick = { onSpotTap(spot) },
@@ -3295,15 +3363,16 @@ internal fun RideModeSheet(
 @Composable
 private fun RideModeOption(mode: EbikeUseMode, selected: Boolean, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
+    val shape = if (LocalAppleStyle.current) AppleStyle.CardShape else RoundedCornerShape(14.dp)
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(shape)
             .background(if (selected) scheme.surfaceContainerHigh else scheme.surface)
             .border(
                 width = if (selected) 1.5.dp else 1.dp,
                 color = if (selected) scheme.primary else scheme.outlineVariant,
-                shape = RoundedCornerShape(14.dp),
+                shape = shape,
             )
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),

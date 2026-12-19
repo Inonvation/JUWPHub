@@ -34,7 +34,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
+import edu.jxslu.schedule.ui.common.AppFilterChip as FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -51,6 +51,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -191,12 +192,19 @@ fun ScoreScreen(onBack: () -> Unit) {
         val label = if (selectedTerm == SCOPE_ALL) "全部" else selectedTerm ?: "全部"
         "按学期 · $label"
     }
+    val listState = rememberLazyListState()
+    val listScrolled by remember(listState) {
+        derivedStateOf {
+            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0
+        }
+    }
 
     Scaffold(
         topBar = {
             AppTopBar(
                 title = "成绩查询",
                 onBack = onBack,
+                scrolled = listScrolled,
                 titleStyle = MaterialTheme.typography.titleMedium,
                 actions = {
                     IconButton(onClick = {
@@ -294,7 +302,6 @@ fun ScoreScreen(onBack: () -> Unit) {
                         .map { ScoreRow.Record(it) }
                 }
                 val recordCount = rows.count { it is ScoreRow.Record }
-                val listState = rememberLazyListState()
                 // 换学期 / 换学年 / 换分组后回到顶部：列表已经换成另一份数据，停在原滚动位置
                 // 会让人以为「切了没反应」，或者直接落在新学期列表的中段
                 val scopeKey = if (groupByYear) {

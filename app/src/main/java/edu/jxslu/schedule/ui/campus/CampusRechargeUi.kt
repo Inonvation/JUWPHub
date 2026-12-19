@@ -1,5 +1,10 @@
 package edu.jxslu.schedule.ui.campus
 
+import edu.jxslu.schedule.ui.common.AppButton
+import edu.jxslu.schedule.ui.common.AppFilterChip
+import edu.jxslu.schedule.ui.common.AppOutlinedButton
+import edu.jxslu.schedule.ui.common.AppOutlinedTextField
+
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -10,7 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import edu.jxslu.schedule.ui.common.AppOutlinedButton as OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -124,7 +129,7 @@ fun RechargeSheet(
             } else {
                 // 目标账户选择（DESIGN §3.10）：正式卡 = 食堂/门禁；电子账户 = 电费等线上缴费
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    androidx.compose.material3.FilterChip(
+                    AppFilterChip(
                         selected = !toElectric,
                         onClick = { toElectric = false },
                         label = {
@@ -134,7 +139,7 @@ fun RechargeSheet(
                             )
                         },
                     )
-                    androidx.compose.material3.FilterChip(
+                    AppFilterChip(
                         selected = toElectric,
                         onClick = { toElectric = true },
                         label = {
@@ -146,7 +151,7 @@ fun RechargeSheet(
                     )
                 }
             }
-            androidx.compose.material3.OutlinedTextField(
+            AppOutlinedTextField(
                 value = amount,
                 onValueChange = { raw ->
                     // 两位小数内、一位小数点；空串放行
@@ -178,7 +183,7 @@ fun RechargeSheet(
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("20", "30", "50", "100", "200").forEach { preset ->
-                    androidx.compose.material3.OutlinedButton(
+                    AppOutlinedButton(
                         onClick = { amount = preset },
                         modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(0.dp),
@@ -202,7 +207,7 @@ fun RechargeSheet(
                         modifier = Modifier.weight(1f),
                     ) { Text("他人扫码充") }
                 }
-                androidx.compose.material3.Button(
+                AppButton(
                     onClick = { confirmStep = true },
                     enabled = valid,
                     modifier = Modifier.weight(1f),

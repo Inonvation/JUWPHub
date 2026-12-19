@@ -6,7 +6,7 @@ import org.junit.Test
 
 /**
  * 苹果风底栏几何：对齐手机上的酷安 16.6.5（411dp 宽、2.625 px/dp），外边距按用户反馈收紧。
- * 玻璃胶囊 56dp 高、左右各 42dp、最大宽 340dp；内层 48dp；选中玻璃静置宽 = 一格、高 48dp；
+ * 玻璃胶囊 56dp 高、左右各 54dp、最大宽 310dp；内层 48dp；选中玻璃静置宽 = 一格、高 48dp；
  * 按下放大 78/56 ≈ 1.393 倍（≈ 66.9dp 高）；拖动速度做果冻形变。
  */
 class AppleDockGeometryTest {
@@ -17,8 +17,8 @@ class AppleDockGeometryTest {
         assertEquals(4f, AppleDockBarPaddingDp, 0.0001f)
         assertEquals(48f, AppleDockContentHeightDp, 0.0001f)
         assertEquals(8f, AppleDockBottomMarginDp, 0.0001f)
-        assertEquals(42f, AppleDockOuterHorizontalPaddingDp, 0.0001f)
-        assertEquals(340f, AppleDockMaxWidthDp, 0.0001f)
+        assertEquals(54f, AppleDockOuterHorizontalPaddingDp, 0.0001f)
+        assertEquals(310f, AppleDockMaxWidthDp, 0.0001f)
         assertEquals(8f, AppleDockTabInsetDp, 0.0001f)
         assertEquals(28f, AppleDockIconSizeDp, 0.0001f)
         assertEquals(10f, AppleDockLabelSizeSp, 0.0001f)
@@ -29,13 +29,14 @@ class AppleDockGeometryTest {
     @Test
     fun `按下放大系数与内容放大对齐酷安`() {
         assertEquals(78f / 56f, AppleDockPressedScale, 0.0001f)
-        // 宽度仍按 78/56 ≈ 1.393 放大；高度单独按 1.56 放大：静置 48dp → 按下 74.88dp，
-        // 比 56dp 胶囊上下各探出约 9.44dp，比同倍放大高约 8dp（对照酷安偏高的水滴比例）。
-        assertEquals(1.56f, AppleDockPressedHeightScale, 0.0001f)
+        // 宽度仍按 78/56 ≈ 1.393 放大；高度单独按 1.46 放大：静置 48dp → 按下 70.08dp，
+        // 比 56dp 胶囊上下各探出约 7.04dp；仍高于同倍 1.393 的 66.86dp，但比 1.56 的 74.88dp 低。
+        assertEquals(1.46f, AppleDockPressedHeightScale, 0.0001f)
         val pressedHeight = AppleDockContentHeightDp * AppleDockPressedHeightScale
-        assertEquals(74.88f, pressedHeight, 0.001f)
-        assertEquals((pressedHeight - AppleDockBarHeightDp) / 2f, 9.44f, 0.001f)
+        assertEquals(70.08f, pressedHeight, 0.001f)
+        assertEquals((pressedHeight - AppleDockBarHeightDp) / 2f, 7.04f, 0.001f)
         assertTrue(pressedHeight > AppleDockBarHeightDp)
+        assertTrue(pressedHeight > AppleDockContentHeightDp * AppleDockPressedScale)
         assertEquals(1.2f, AppleDockPressedContentScale, 0.0001f)
         assertEquals(4f, AppleDockPanelShiftDp, 0.0001f)
         assertEquals(16f, AppleDockPressedBarGrowDp, 0.0001f)
@@ -47,23 +48,23 @@ class AppleDockGeometryTest {
     }
 
     @Test
-    fun `三格底栏按屏宽减两侧 42dp 再均分 选中玻璃宽等于一格`() {
+    fun `三格底栏按屏宽减两侧 54dp 再均分 选中玻璃宽等于一格`() {
         val density = 2.625f
         val screenPx = 1080f
         val barWidth = screenPx - 2f * AppleDockOuterHorizontalPaddingDp * density
-        assertEquals(859.5f, barWidth, 0.01f)
-        // 411.43dp 手机屏上宽 327.43dp，在 340dp 上限之内；大屏由 MainActivity 的 widthIn 封顶。
-        assertEquals(327.43f, barWidth / density, 0.01f)
+        assertEquals(796.5f, barWidth, 0.01f)
+        // 411.43dp 手机屏上宽 303.43dp，在 310dp 上限之内；大屏由 MainActivity 的 widthIn 封顶。
+        assertEquals(303.43f, barWidth / density, 0.01f)
         assertTrue(barWidth / density <= AppleDockMaxWidthDp)
 
         val tabWidth = appleDockTabWidth(barWidth, 3, insetPx = 8f * density)
         assertEquals((barWidth - 8f * density) / 3f, tabWidth, 0.001f)
-        assertEquals(279.5f, tabWidth, 0.01f)
+        assertEquals(258.5f, tabWidth, 0.01f)
         assertEquals(tabWidth, barWidth / 3f - 7f, 0.01f)
 
         val paddingPx = AppleDockBarPaddingDp * density
         val centers = (0..2).map { paddingPx + tabWidth * (it + 0.5f) }
-        assertEquals(listOf(150.25f, 429.75f, 709.25f), centers)
+        assertEquals(listOf(139.75f, 398.25f, 656.75f), centers)
         // 中间一格正对胶囊中心。
         assertEquals(barWidth / 2f, centers[1], 0.001f)
 

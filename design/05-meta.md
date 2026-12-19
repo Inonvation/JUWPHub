@@ -1,4 +1,4 @@
-# DESIGN §5–§10 · 非功能 · 里程碑 · 风险 · 开放问题 · 参考 · 附录
+﻿# DESIGN §5–§10 · 非功能 · 里程碑 · 风险 · 开放问题 · 参考 · 附录
 
 > 本文档是 [DESIGN.md](../DESIGN.md) 的拆分件。代码注释里的「DESIGN §x.y」章节号一字未改，索引见 DESIGN.md 的映射表。
 
@@ -132,7 +132,9 @@
 | 酷安 16.6.5 `com.coolapk.market`（手机实测录屏 + APK 反查） | 闭源，仅参考观感/交互 | **直接观感基准**：iOS 26 风格五格底栏，dex 常量直接引用 Kyant 仓库。实测尺寸、颜色与交互拆解见 [apple-liquid-dock.md](apple-liquid-dock.md)。 |
 | FlClash（`chen08209/prism_ui` `navigation_dock.dart` 等）、Lsp-Root `base(3).apk` | 仅研究，未复制代码 | 早先自绘方案的历史参考，已否决；对应 `AppleLensShader` 等旧代码已删除。 |
 
-最终参数（宽 327.4dp / 高 56dp、按下纵向 1.56、仅透镜内 accent）、性能精简与踩过的坑，统一记在 [apple-liquid-dock.md](apple-liquid-dock.md)。
+最终参数（宽 303.4dp / 高 56dp、按下纵向 1.46、仅透镜内 accent）、性能精简与踩过的坑，统一记在 [apple-liquid-dock.md](apple-liquid-dock.md)。
+
+2026-12-18 新增仿 iOS 27 全主题调研与实施记录（**P0–P3 已落地，待真机点验**）：[ios27-glass-theme-plan.md](ios27-glass-theme-plan.md)。核对 Apple 官方材质、颜色、工具栏、控件、弹层、排版与无障碍规范，比较 Kyant、Glasmio、Compose-HIG、Miuix、QWEA0、prism_ui 的定位与版本门槛；给出 JUWPHub 的颜色/组件/动效规格和 P0–P3 优化顺序。当前生效规格仍以代码及 `03a-ui-shell.md` 为准。
 
 ---
 

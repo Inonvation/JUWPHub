@@ -5,6 +5,8 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.EaseOut
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -38,17 +40,20 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -67,6 +72,7 @@ import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.InnerShadow
 import com.kyant.backdrop.shadow.Shadow
+import edu.jxslu.schedule.ui.common.rememberAppHaptics
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -89,7 +95,7 @@ private val LocalAppleTabScale = staticCompositionLocalOf { { 1f } }
  * `com.kyant.backdrop`），交互与参数对齐手机上的酷安 16.6.5。
  *
  * 画面分三层，缺一不可：
- * 1. **玻璃胶囊**（宽 = min(屏宽 − 2×42dp, 340dp)，高 56dp）：`drawBackdrop` 常驻
+ * 1. **玻璃胶囊**（宽 = min(屏宽 − 2×54dp, 310dp)，高 56dp）：`drawBackdrop` 常驻
  *    vibrancy + blur(8dp) + lens(24dp, 24dp)，表面叠 40% 的 `#121212`（浅色 `#FAFAFA`）；
  *    内缩 4dp 放一排 48dp 高的图标+标签；
  * 2. **隐藏的强调色副本**：同一排图标文字染成 [AppleStyle.accent] 并录进 `tabsBackdrop`，
@@ -109,8 +115,8 @@ private val LocalAppleTabScale = staticCompositionLocalOf { { 1f } }
  * - 外部切页（返回栈、通知）仍走 [AppleDockDragAnimation.animateToValue] 的 press→滑行→release；
  *   无障碍 `selectable.onClick` 也走同一条路；
  * - 透镜的按压缩放 X 250/0.6、Y 250/0.7：宽度 ×[AppleDockPressedScale]（78/56 ≈ 1.393），
- *   高度单独 ×[AppleDockPressedHeightScale]（1.56 → 74.9dp），让三格宽气泡保持酷安那种
- *   偏高的水滴比例，而不是又宽又扁。
+ *   高度单独 ×[AppleDockPressedHeightScale]（1.46 → 70.08dp，2026-12-19 按用户「放大高度
+ *   降低一点」从 1.56 收回），让三格宽气泡保持水滴比例，又不会浮得过高。
  *
  * 页面模糊靠 [backdrop]：调用方给内容根节点挂 `Modifier.layerBackdrop(backdrop)`，
  * 这里用同一个 `LayerBackdrop` 采样；不再用 Haze，也不再自己录 GraphicsLayer。
@@ -127,16 +133,18 @@ internal fun AppleTabBar(
     if (count == 0) return
 
     val colorScheme = MaterialTheme.colorScheme
+    val colors = LocalAppleColors.current
+    val tier = LocalAppleMaterialTier.current
     val dark = colorScheme.background.luminance() < 0.5f
-    val accent = AppleStyle.accent(dark)
+    val accent = colors.tint
     val neutral = colorScheme.onSurface
-    // 酷安同款：浅色 #FAFAFA@40%，深色 #121212@40%，叠在 backdrop 的模糊结果上。
-    val containerColor = if (dark) Color(0xFF121212).copy(alpha = 0.4f) else Color(0xFFFAFAFA).copy(alpha = 0.4f)
+    // A/B 档沿用酷安同款 40% 容器色叠 backdrop；C 档必须有可读的不透明替代。
+    val containerColor = if (tier == AppleMaterialTier.Opaque) colors.glassFallback else colors.glassTint
 
     val selectedIndex = tabs.indexOfFirst { it.route == currentRoute }.let { if (it < 0) 0 else it }
     val latestOnSelect by rememberUpdatedState(onSelect)
     val latestSelectedIndex by rememberUpdatedState(selectedIndex)
-    val haptics = LocalHapticFeedback.current
+    val haptics = rememberAppHaptics()
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
 
@@ -231,7 +239,7 @@ internal fun AppleTabBar(
             tabs.forEachIndexed { index, tab ->
                 AppleTabCell(
                     tab = tab,
-                    active = index == currentIndex && !lensPressed,
+                    active = index == currentIndex && !(tier == AppleMaterialTier.Full && lensPressed),
                     accent = accent,
                     neutral = neutral,
                     modifier = Modifier
@@ -264,26 +272,50 @@ internal fun AppleTabBar(
             }
         }
 
+        // C 档：不录背景、不折射。不透明胶囊 + 实心选中托片，照常跟手滑动。
+        val fallbackCapsule = if (tier == AppleMaterialTier.Opaque) {
+            Modifier
+                .shadow(elevation = 8.dp, shape = AppleDockCapsule, clip = false)
+                .background(colors.glassFallback, AppleDockCapsule)
+                .border(1.dp, colors.glassFallbackRim, AppleDockCapsule)
+                .drawBehind {
+                    val insetPx = AppleDockBarPaddingDp.dp.toPx()
+                    val pillWidth = (size.width - insetPx * 2f) / count
+                    val pillHeight = AppleDockContentHeightDp.dp.toPx()
+                    drawRoundRect(
+                        color = colors.pressedOverlay,
+                        topLeft = Offset(insetPx + dragAnimation.value * pillWidth, insetPx),
+                        size = Size(pillWidth, pillHeight),
+                        cornerRadius = CornerRadius(pillHeight / 2f),
+                    )
+                }
+        } else {
+            Modifier.drawBackdrop(
+                backdrop = backdrop,
+                shape = { AppleDockCapsule },
+                effects = {
+                    vibrancy()
+                    blur(AppleDockBlurDp.dp.toPx())
+                    // 透镜是 AGSL（API 33+）；B 档只有 RenderEffect 模糊，不画透镜。
+                    if (tier == AppleMaterialTier.Full) {
+                        lens(AppleDockBarLensDp.dp.toPx(), AppleDockBarLensDp.dp.toPx())
+                    }
+                },
+                layerBlock = {
+                    val progress = dragAnimation.pressProgress
+                    val scale = androidx.compose.ui.util.lerp(1f, 1f + AppleDockPressedBarGrowDp.dp.toPx() / size.width, progress)
+                    scaleX = scale
+                    scaleY = scale
+                },
+                onDrawSurface = { drawRect(containerColor) },
+            )
+        }
+
         // ① 玻璃胶囊本体 + 可见图标文字。
         Row(
             modifier = Modifier
                 .graphicsLayer { translationX = panelOffset }
-                .drawBackdrop(
-                    backdrop = backdrop,
-                    shape = { AppleDockCapsule },
-                    effects = {
-                        vibrancy()
-                        blur(AppleDockBlurDp.dp.toPx())
-                        lens(AppleDockBarLensDp.dp.toPx(), AppleDockBarLensDp.dp.toPx())
-                    },
-                    layerBlock = {
-                        val progress = dragAnimation.pressProgress
-                        val scale = androidx.compose.ui.util.lerp(1f, 1f + AppleDockPressedBarGrowDp.dp.toPx() / size.width, progress)
-                        scaleX = scale
-                        scaleY = scale
-                    },
-                    onDrawSurface = { drawRect(containerColor) },
-                )
+                .then(fallbackCapsule)
                 .height(AppleDockBarHeightDp.dp)
                 .fillMaxWidth()
                 .padding(AppleDockBarPaddingDp.dp)
@@ -292,90 +324,92 @@ internal fun AppleTabBar(
             content = visibleContent,
         )
 
-        // ② 隐藏的强调色副本：录进 tabsBackdrop，供透镜采样（放大 1.2×）。
-        CompositionLocalProvider(
-            LocalAppleTabScale provides { androidx.compose.ui.util.lerp(1f, AppleDockPressedContentScale, dragAnimation.pressProgress) }
-        ) {
-            Row(
+        if (tier == AppleMaterialTier.Full) {
+            // ② 隐藏的强调色副本：录进 tabsBackdrop，供透镜采样（放大 1.2×）。
+            CompositionLocalProvider(
+                LocalAppleTabScale provides { androidx.compose.ui.util.lerp(1f, AppleDockPressedContentScale, dragAnimation.pressProgress) }
+            ) {
+                Row(
+                    modifier = Modifier
+                        .clearAndSetSemantics {}
+                        .alpha(0f)
+                        .layerBackdrop(tabsBackdrop)
+                        .graphicsLayer { translationX = panelOffset }
+                        .drawBackdrop(
+                            backdrop = backdrop,
+                            shape = { AppleDockCapsule },
+                            effects = {
+                                val progress = dragAnimation.pressProgress
+                                vibrancy()
+                                blur(AppleDockBlurDp.dp.toPx())
+                                lens(
+                                    AppleDockBarLensDp.dp.toPx() * progress,
+                                    AppleDockBarLensDp.dp.toPx() * progress,
+                                )
+                            },
+                            highlight = {
+                                Highlight.Default.copy(alpha = dragAnimation.pressProgress)
+                            },
+                            onDrawSurface = { drawRect(containerColor) },
+                        )
+                        .height(contentHeightDp)
+                        .fillMaxWidth()
+                        .padding(horizontal = AppleDockBarPaddingDp.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    content = accentContent,
+                )
+            }
+
+            // ③ 选中玻璃透镜：最后画，压在图标文字之上。
+            Box(
                 modifier = Modifier
-                    .clearAndSetSemantics {}
-                    .alpha(0f)
-                    .layerBackdrop(tabsBackdrop)
-                    .graphicsLayer { translationX = panelOffset }
+                    .padding(horizontal = AppleDockBarPaddingDp.dp)
+                    .graphicsLayer {
+                        translationX = dragAnimation.value * tabWidth + panelOffset
+                    }
                     .drawBackdrop(
-                        backdrop = backdrop,
+                        backdrop = rememberCombinedBackdrop(backdrop, tabsBackdrop),
                         shape = { AppleDockCapsule },
                         effects = {
                             val progress = dragAnimation.pressProgress
-                            vibrancy()
-                            blur(AppleDockBlurDp.dp.toPx())
                             lens(
-                                AppleDockBarLensDp.dp.toPx() * progress,
-                                AppleDockBarLensDp.dp.toPx() * progress,
+                                AppleDockLensRefractHeightDp.dp.toPx() * progress,
+                                AppleDockLensRefractAmountDp.dp.toPx() * progress,
+                                chromaticAberration = true,
                             )
                         },
                         highlight = {
                             Highlight.Default.copy(alpha = dragAnimation.pressProgress)
                         },
-                        onDrawSurface = { drawRect(containerColor) },
+                        shadow = {
+                            Shadow(alpha = dragAnimation.pressProgress)
+                        },
+                        innerShadow = {
+                            val progress = dragAnimation.pressProgress
+                            InnerShadow(
+                                radius = AppleDockLensInnerShadowDp.dp * progress,
+                                alpha = progress,
+                            )
+                        },
+                        layerBlock = {
+                            scaleX = dragAnimation.scaleX
+                            scaleY = dragAnimation.scaleY
+                            scaleX *= appleDockJellyScaleX(dragAnimation.velocity)
+                            scaleY *= appleDockJellyScaleY(dragAnimation.velocity)
+                        },
+                        onDrawSurface = {
+                            val progress = dragAnimation.pressProgress
+                            drawRect(
+                                if (dark) Color.White.copy(alpha = 0.1f) else Color.Black.copy(alpha = 0.1f),
+                                alpha = 1f - progress,
+                            )
+                            drawRect(Color.Black.copy(alpha = 0.03f * progress))
+                        },
                     )
                     .height(contentHeightDp)
-                    .fillMaxWidth()
-                    .padding(horizontal = AppleDockBarPaddingDp.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                content = accentContent,
+                    .fillMaxWidth(1f / count),
             )
         }
-
-        // ③ 选中玻璃透镜：最后画，压在图标文字之上。
-        Box(
-            modifier = Modifier
-                .padding(horizontal = AppleDockBarPaddingDp.dp)
-                .graphicsLayer {
-                    translationX = dragAnimation.value * tabWidth + panelOffset
-                }
-                .drawBackdrop(
-                    backdrop = rememberCombinedBackdrop(backdrop, tabsBackdrop),
-                    shape = { AppleDockCapsule },
-                    effects = {
-                        val progress = dragAnimation.pressProgress
-                        lens(
-                            AppleDockLensRefractHeightDp.dp.toPx() * progress,
-                            AppleDockLensRefractAmountDp.dp.toPx() * progress,
-                            chromaticAberration = true,
-                        )
-                    },
-                    highlight = {
-                        Highlight.Default.copy(alpha = dragAnimation.pressProgress)
-                    },
-                    shadow = {
-                        Shadow(alpha = dragAnimation.pressProgress)
-                    },
-                    innerShadow = {
-                        val progress = dragAnimation.pressProgress
-                        InnerShadow(
-                            radius = AppleDockLensInnerShadowDp.dp * progress,
-                            alpha = progress,
-                        )
-                    },
-                    layerBlock = {
-                        scaleX = dragAnimation.scaleX
-                        scaleY = dragAnimation.scaleY
-                        scaleX *= appleDockJellyScaleX(dragAnimation.velocity)
-                        scaleY *= appleDockJellyScaleY(dragAnimation.velocity)
-                    },
-                    onDrawSurface = {
-                        val progress = dragAnimation.pressProgress
-                        drawRect(
-                            if (dark) Color.White.copy(alpha = 0.1f) else Color.Black.copy(alpha = 0.1f),
-                            alpha = 1f - progress,
-                        )
-                        drawRect(Color.Black.copy(alpha = 0.03f * progress))
-                    },
-                )
-                .height(contentHeightDp)
-                .fillMaxWidth(1f / count),
-        )
 
         // ④ 整条底栏的指针手势层（最上层，Initial 阶段消费）。
         //
@@ -422,7 +456,7 @@ internal fun AppleTabBar(
                                 val nearest = appleDockTargetIndex(position, count)
                                 if (nearest != lastHapticIndex) {
                                     lastHapticIndex = nearest
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    haptics.dragTick()
                                 }
                                 val deltaX = x - lastX
                                 nudgePanel(deltaX)
@@ -456,7 +490,7 @@ private fun AppleTabCell(
     val tint = if (animated) {
         val animatedTint by animateColorAsState(
             targetValue = if (active) accent else neutral,
-            animationSpec = tween(durationMillis = 160),
+            animationSpec = tween(durationMillis = AppleMotion.PressOutMillis),
             label = "appleTabTint",
         )
         animatedTint

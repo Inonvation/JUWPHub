@@ -31,6 +31,7 @@ import edu.jxslu.schedule.ui.common.PageRefreshAction
 import edu.jxslu.schedule.ui.common.PageScaffoldColumn
 import edu.jxslu.schedule.ui.common.SettingsNote
 import edu.jxslu.schedule.ui.common.SettingsSection
+import edu.jxslu.schedule.ui.common.settingsRow
 import edu.jxslu.schedule.ui.common.showNotice
 import edu.jxslu.schedule.ui.jwvw.JwWebActionButton
 import java.time.LocalDate
@@ -148,6 +149,7 @@ fun StudentInfoScreen(onBack: () -> Unit) {
 private fun InfoRow(label: String, value: String) {
     Row(
         modifier = Modifier
+            .settingsRow()
             .fillMaxWidth()
             .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,

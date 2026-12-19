@@ -22,14 +22,17 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.SnackbarVisuals
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import edu.jxslu.schedule.ui.common.AppTextButton as TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleColors
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
 import edu.jxslu.schedule.ui.theme.semanticColors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -195,8 +198,10 @@ private fun AppNoticeCard(data: SnackbarData) {
     val visuals = data.visuals
     val tone = (visuals as? AppNoticeVisuals)?.tone ?: NoticeTone.Info
     val scheme = MaterialTheme.colorScheme
+    val apple = LocalAppleStyle.current
+    val appleColors = LocalAppleColors.current
     val accent = tone.accentColor()
-    val shape = RoundedCornerShape(14.dp)
+    val shape = if (apple) RoundedCornerShape(22.dp) else RoundedCornerShape(14.dp)
 
     Row(
         modifier = Modifier
@@ -206,9 +211,10 @@ private fun AppNoticeCard(data: SnackbarData) {
             .widthIn(max = 560.dp)
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 8.dp)
+            .then(if (apple) Modifier.shadow(6.dp, shape, clip = false) else Modifier)
             .clip(shape)
-            .background(scheme.surfaceContainerHigh)
-            .border(1.dp, scheme.outlineVariant, shape)
+            .background(if (apple) appleColors.raisedSurface else scheme.surfaceContainerHigh)
+            .then(if (apple) Modifier else Modifier.border(1.dp, scheme.outlineVariant, shape))
             // 上下 14dp：正文行盒 20dp + 28dp = 卡片最小高 48dp，正好落在 M3 的触摸目标
             // 下限上。旧值 10dp 出来的 40dp 卡片在真机上读着扁（2026-09-29 用户反馈
             // 「气泡提醒太矮」）。带动作/关闭键时内容更高，卡片跟着长，不另设 heightIn。
@@ -225,7 +231,7 @@ private fun AppNoticeCard(data: SnackbarData) {
         Text(
             text = visuals.message,
             style = MaterialTheme.typography.bodyMedium,
-            color = scheme.onSurface,
+            color = if (apple) appleColors.labelPrimary else scheme.onSurface,
             // 长文案（失败原因）不该被截断：给足三行，仍超才省略。
             // 不要 heightIn(min=…)：被撑到比行盒高时 Text 内容贴顶绘制，
             // 文字中心会整体高于图标中心（单行 20sp 被撑到 24dp → 偏上 2dp），
@@ -235,7 +241,15 @@ private fun AppNoticeCard(data: SnackbarData) {
         )
         visuals.actionLabel?.let { label ->
             Spacer(Modifier.width(4.dp))
-            TextButton(onClick = { data.performAction() }) { Text(label) }
+            if (apple) {
+                AppleButton(
+                    text = label,
+                    onClick = { data.performAction() },
+                    variant = AppleButtonVariant.Tertiary,
+                )
+            } else {
+                TextButton(onClick = { data.performAction() }) { Text(label) }
+            }
         }
         // withDismissAction 是 SnackbarVisuals 的契约位：不渲染就等于静默吞掉调用方的诉求
         if (visuals.withDismissAction) {
@@ -246,7 +260,7 @@ private fun AppNoticeCard(data: SnackbarData) {
                 Icon(
                     HugeIcons.Cancel01,
                     contentDescription = "关闭",
-                    tint = scheme.onSurface.copy(alpha = 0.6f),
+                    tint = if (apple) appleColors.labelSecondary else scheme.onSurface.copy(alpha = 0.6f),
                     modifier = Modifier.size(16.dp),
                 )
             }
@@ -269,6 +283,15 @@ internal fun NoticeTone.icon(): ImageVector = when (this) {
 @Composable
 internal fun NoticeTone.accentColor(): Color {
     val scheme = MaterialTheme.colorScheme
+    if (LocalAppleStyle.current) {
+        val colors = LocalAppleColors.current
+        return when (this) {
+            NoticeTone.Info -> colors.tint
+            NoticeTone.Success -> colors.switchOn
+            NoticeTone.Warning -> colors.warning
+            NoticeTone.Error -> colors.destructive
+        }
+    }
     val semantic = MaterialTheme.semanticColors
     return when (this) {
         NoticeTone.Info -> scheme.primary

@@ -24,11 +24,11 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import edu.jxslu.schedule.ui.common.AppOutlinedButton as OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import edu.jxslu.schedule.ui.common.AppTextButton as TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -54,6 +54,8 @@ import edu.jxslu.schedule.ui.common.SkeletonBox
 import edu.jxslu.schedule.ui.common.lineHeightDp
 import edu.jxslu.schedule.ui.common.postNotice
 import edu.jxslu.schedule.ui.common.rememberAppHaptics
+import edu.jxslu.schedule.ui.theme.apple.AppleStyle
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.ArrowLeft01
 import me.rerere.hugeicons.stroke.CreditCard
@@ -179,7 +181,7 @@ private fun BalanceRow(
     onOpenStatement: () -> Unit,
     onRefresh: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(14.dp)
+    val shape = if (LocalAppleStyle.current) AppleStyle.CardShape else RoundedCornerShape(14.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -221,6 +223,7 @@ private fun PayCodeBody(
     onRetry: () -> Unit,
 ) {
     val onSurface = MaterialTheme.colorScheme.onSurface
+    val qrShape = if (LocalAppleStyle.current) AppleStyle.CardShape else RoundedCornerShape(14.dp)
     val error = state as? PayCodeUiState.Error
     val success = state as? PayCodeUiState.Success
     val showCode = success != null && bitmaps != null
@@ -239,13 +242,13 @@ private fun PayCodeBody(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
-                .clip(RoundedCornerShape(14.dp))
+                .clip(qrShape)
                 .then(
                     if (error != null) {
                         Modifier.border(
                             1.dp,
                             MaterialTheme.colorScheme.outlineVariant,
-                            RoundedCornerShape(14.dp),
+                            qrShape,
                         )
                     } else {
                         Modifier
@@ -278,7 +281,7 @@ private fun PayCodeBody(
                     modifier = Modifier.fillMaxSize(),
                 )
 
-                else -> SkeletonBox(Modifier.fillMaxSize(), RoundedCornerShape(14.dp))
+                else -> SkeletonBox(Modifier.fillMaxSize(), qrShape)
             }
         }
 

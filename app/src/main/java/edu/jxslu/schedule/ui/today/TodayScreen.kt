@@ -32,6 +32,8 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -50,6 +52,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -78,6 +81,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -150,7 +154,11 @@ import edu.jxslu.schedule.ui.water.WaterUiState
 import edu.jxslu.schedule.ui.water.WaterViewModel
 import edu.jxslu.schedule.ui.theme.Motion
 import edu.jxslu.schedule.ui.theme.apple.AppleStyle
+import edu.jxslu.schedule.ui.theme.apple.AppleGlassTopBar
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleBackdrop
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleColors
 import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
+import com.kyant.backdrop.backdrops.layerBackdrop
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -607,81 +615,78 @@ fun TodayScreen(
         }
     }
 
+    val apple = LocalAppleStyle.current
+    val appleBackdrop = LocalAppleBackdrop.current
+    val listState = rememberLazyListState()
+    val collapseThresholdPx = with(LocalDensity.current) { 8.dp.roundToPx() }
+    val listCollapsed by remember(listState, collapseThresholdPx) {
+        derivedStateOf {
+            listState.firstVisibleItemIndex > 0 ||
+                listState.firstVisibleItemScrollOffset > collapseThresholdPx
+        }
+    }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         // 顶部 inset 由外层消费（防顶栏双倍空白）；底部导航栏 inset 已由外层底栏
         // 高度提供，内层 contentWindowInsets 归零防底部双倍空白。
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            if (LocalAppleStyle.current) {
+            if (apple) {
                 // 苹果风大标题顶栏：状态栏避让仍走钉住的 pinnedStatusBars()，
                 // 菜单圆钮与标题同一行，日期 / 天气行与标题左缘对齐。
-                val appleDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-                val menuTop = if (appleDark) {
-                    Color(0xFF48484A).copy(alpha = 0.88f)
-                } else {
-                    Color.White.copy(alpha = 0.92f)
-                }
-                val menuBottom = if (appleDark) {
-                    Color(0xFF2C2C2E).copy(alpha = 0.88f)
-                } else {
-                    Color(0xFFE5E5EA).copy(alpha = 0.82f)
-                }
-                val menuRim = if (appleDark) Color.White.copy(alpha = 0.42f) else Color.White.copy(alpha = 0.95f)
-                val menuShade = if (appleDark) Color.Black.copy(alpha = 0.35f) else Color.Black.copy(alpha = 0.12f)
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.background)
-                        .windowInsetsPadding(pinnedStatusBars())
-                        .padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 8.dp),
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .drawBehind {
-                                    drawCircle(brush = Brush.verticalGradient(listOf(menuTop, menuBottom)))
-                                    val stroke = 1.dp.toPx()
-                                    drawCircle(
-                                        brush = Brush.verticalGradient(
-                                            listOf(menuRim, Color.Transparent, menuShade),
-                                        ),
-                                        radius = size.minDimension / 2f - stroke / 2f,
-                                        style = Stroke(width = stroke),
-                                    )
-                                },
-                            contentAlignment = Alignment.Center,
-                        ) {
+                // 大标题始终常显：滚动只改变玻璃材质，不淡出、不收成小标题（2026-12-19 用户口径）。
+                val colors = LocalAppleColors.current
+                AppleGlassTopBar(scrolled = listCollapsed) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .windowInsetsPadding(pinnedStatusBars())
+                            .padding(start = 12.dp, end = 16.dp, top = 2.dp, bottom = 8.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
                             IconButton(
                                 onClick = onOpenDrawer,
-                                modifier = Modifier.fillMaxSize(),
+                                modifier = Modifier.size(44.dp),
                             ) {
-                                Icon(
-                                    imageVector = HugeIcons.Menu01,
-                                    contentDescription = "打开生活侧栏",
-                                    tint = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.size(18.dp),
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .background(colors.fillSecondary),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = HugeIcons.Menu01,
+                                        contentDescription = "打开生活侧栏",
+                                        tint = colors.labelPrimary,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.width(6.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.tab_today),
+                                    style = MaterialTheme.typography.headlineSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 30.sp,
+                                        lineHeight = 36.sp,
+                                        letterSpacing = 0.sp,
+                                    ),
+                                    color = colors.labelPrimary,
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                TodayHeaderSubtitle(
+                                    state = state,
+                                    weatherLine = weatherLine,
+                                    onOpenWeather = onOpenWeather,
+                                    onOpenWeek = onOpenWeek,
+                                    quickHaptics = quickHaptics,
                                 )
                             }
                         }
-                        Spacer(Modifier.width(10.dp))
-                        Text(
-                            text = stringResource(R.string.tab_today),
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = MaterialTheme.colorScheme.onBackground,
-                        )
                     }
-                    Spacer(Modifier.height(1.dp))
-                    TodayHeaderSubtitle(
-                        state = state,
-                        weatherLine = weatherLine,
-                        onOpenWeather = onOpenWeather,
-                        onOpenWeek = onOpenWeek,
-                        quickHaptics = quickHaptics,
-                        modifier = Modifier.padding(start = 46.dp),
-                    )
                 }
             } else {
                 TopAppBar(
@@ -733,10 +738,19 @@ fun TodayScreen(
         // 指示器整条滑入轨迹都在顶栏后面（`pullToRefreshIndicator` 里
         // translationY = fraction × threshold − 自身高度，拉满也只到阈值处，比顶栏矮），
         // 要拖过阈值一大截才露出半圈，读起来就是「拉了半天没反应」——2026-09-23 定位。
+        val topInset = if (apple) padding.calculateTopPadding() else 0.dp
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
+                .then(
+                    if (apple) {
+                        Modifier
+                            .then(if (appleBackdrop != null) Modifier.layerBackdrop(appleBackdrop) else Modifier)
+                            .background(MaterialTheme.colorScheme.background)
+                    } else {
+                        Modifier.padding(padding)
+                    },
+                )
                 .pullToRefresh(
                     isRefreshing = refreshHold.isRefreshing,
                     state = pullRefreshState,
@@ -770,6 +784,7 @@ fun TodayScreen(
                 state.loading -> TodayLoadingContent(
                     updateManifest = availableUpdate,
                     onOpenUpdate = openUpdateDetails,
+                    topInset = topInset,
                 )
 
                 // 学期已配好、但今天已过最后一周：多半是切到了旧学期的课表。
@@ -801,6 +816,7 @@ fun TodayScreen(
                         onOpenGuess = openGuess,
                         updateManifest = availableUpdate,
                         onOpenUpdate = openUpdateDetails,
+                        topInset = topInset,
                     )
                 }
 
@@ -816,6 +832,7 @@ fun TodayScreen(
                     onOpenGuess = openGuess,
                     updateManifest = availableUpdate,
                     onOpenUpdate = openUpdateDetails,
+                    topInset = topInset,
                 )
 
                 state.totalCourseCount == 0 -> TodayEmptyContent(
@@ -830,10 +847,13 @@ fun TodayScreen(
                     onOpenGuess = openGuess,
                     updateManifest = availableUpdate,
                     onOpenUpdate = openUpdateDetails,
+                    topInset = topInset,
                 )
 
                 else -> TodayContent(
                     state = state,
+                    listState = listState,
+                    topInset = topInset,
                     homework = homework,
                     textbookTitles = textbookTitles,
                     onOpenCourse = { detailCourse = it },
@@ -891,7 +911,9 @@ fun TodayScreen(
             PullToRefreshDefaults.Indicator(
                 state = pullRefreshState,
                 isRefreshing = refreshHold.isRefreshing,
-                modifier = Modifier.align(Alignment.TopCenter),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = topInset),
                 threshold = TodayPullRefreshThreshold,
             )
         }
@@ -1153,6 +1175,7 @@ private fun TodayCenteredShell(
     topContent: (@Composable () -> Unit)? = null,
     /** 贴底常驻内容（收件箱卡，含报修状态行）：空态也要有（余额预警不依赖学期）。 */
     bottomContent: (@Composable () -> Unit)? = null,
+    topInset: Dp = 0.dp,
     content: @Composable () -> Unit,
 ) {
     // 顶部/底部的避让由外层刷新容器给（2026-09-23 起），这里不再吃 Scaffold 的 padding
@@ -1163,7 +1186,7 @@ private fun TodayCenteredShell(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(bottom = clearance),
+            .padding(top = topInset, bottom = clearance),
     ) {
         topContent?.invoke()
         // fillMaxWidth 必须带：Box 默认 wrap 内容、crossAxis 左对齐，
@@ -1185,11 +1208,13 @@ private fun TodayCenteredShell(
 private fun TodayLoadingContent(
     updateManifest: UpdateManifest?,
     onOpenUpdate: () -> Unit,
+    topInset: Dp = 0.dp,
 ) {
     TodayCenteredShell(
         topContent = updateManifest?.let { manifest ->
             { UpdateTodayCard(version = manifest.version, onClick = onOpenUpdate) }
         },
+        topInset = topInset,
     ) {
         LoadingHint("正在读取本机课表")
     }
@@ -1216,6 +1241,7 @@ private fun TodayEmptyContent(
     onOpenGuess: (GuessPick) -> Unit = {},
     updateManifest: UpdateManifest? = null,
     onOpenUpdate: () -> Unit = {},
+    topInset: Dp = 0.dp,
 ) {
     val bottom: @Composable () -> Unit = {
         Column {
@@ -1235,6 +1261,7 @@ private fun TodayEmptyContent(
             { UpdateTodayCard(version = manifest.version, onClick = onOpenUpdate) }
         },
         bottomContent = bottom,
+        topInset = topInset,
     ) {
         EmptyHint(title, body, actionLabel, onAction)
     }
@@ -1243,6 +1270,8 @@ private fun TodayEmptyContent(
 @Composable
 private fun TodayContent(
     state: TodayState,
+    listState: LazyListState,
+    topInset: Dp,
     homework: PendingHomework,
     textbookTitles: Map<String, List<String>>,
     /** 有可更新版本时的顶部橙色矮卡；始终排在今日页所有卡片之前。 */
@@ -1369,8 +1398,9 @@ private fun TodayContent(
     }
     Column(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
+            state = listState,
             modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(bottom = 16.dp + clearance),
+            contentPadding = PaddingValues(top = topInset, bottom = 16.dp + clearance),
         ) {
             // 更新卡固定为今日页第一项：先于进行中服务卡与课程区，随列表滚动。
             updateManifest?.let { manifest ->

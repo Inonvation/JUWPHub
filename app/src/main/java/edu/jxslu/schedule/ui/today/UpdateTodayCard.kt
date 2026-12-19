@@ -22,6 +22,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import edu.jxslu.schedule.ui.common.rememberAppHaptics
+import edu.jxslu.schedule.ui.theme.apple.AppleStyle
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
 import edu.jxslu.schedule.ui.theme.semanticColors
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.ArrowRight01
@@ -41,7 +43,7 @@ fun UpdateTodayCard(
 ) {
     val haptics = rememberAppHaptics()
     val warning = MaterialTheme.semanticColors.warning
-    val shape = RoundedCornerShape(14.dp)
+    val shape = if (LocalAppleStyle.current) AppleStyle.CardShape else RoundedCornerShape(14.dp)
     val container = warning.copy(alpha = 0.16f)
     val rim = warning.copy(alpha = 0.32f)
 

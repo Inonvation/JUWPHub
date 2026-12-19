@@ -23,7 +23,7 @@ import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
 
 /**
  * 二级页 / 设置页顶栏统一入口：默认主题保持原 Material3 `TopAppBar`，
- * 苹果风切到 [ApplePageTopBar]（44dp、onSurface 返回箭头、16sp 半粗标题）。
+ * 苹果风切到 [ApplePageTopBar]（44dp、居中 17sp SemiBold 标题、`tint` 返回键）。
  *
  * `windowInsets` / `titleStyle` / `backIcon` 只在默认主题分支生效，用来保证未启用苹果风时
  * 每个页面与迁移前完全一致；苹果分支统一使用自己的导航栏规格。
@@ -42,6 +42,8 @@ fun AppTopBar(
     subtitleColor: Color = Color.Unspecified,
     backIcon: ImageVector = Icons.AutoMirrored.Filled.ArrowBack,
     backContentDescription: String = "返回",
+    /** 仅苹果风生效：长列表滚动后顶栏底边出现细线；静态页保持默认 false。 */
+    scrolled: Boolean = false,
 ) {
     if (LocalAppleStyle.current) {
         ApplePageTopBar(
@@ -49,6 +51,7 @@ fun AppTopBar(
             onBack = onBack,
             modifier = modifier,
             subtitle = subtitle,
+            scrolled = scrolled,
             backContentDescription = backContentDescription,
             actions = actions,
         )

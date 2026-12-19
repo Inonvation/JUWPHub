@@ -11,14 +11,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
+import edu.jxslu.schedule.ui.common.AppButton as Button
+import edu.jxslu.schedule.ui.common.AppCheckbox as Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.RadioButton
+import edu.jxslu.schedule.ui.common.AppModalBottomSheet as ModalBottomSheet
+import edu.jxslu.schedule.ui.common.AppOutlinedButton as OutlinedButton
+import edu.jxslu.schedule.ui.common.AppRadioButton as RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable

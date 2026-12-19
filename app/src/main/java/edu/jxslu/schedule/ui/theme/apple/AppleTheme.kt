@@ -33,10 +33,10 @@ internal object AppleStyle {
     val CardShape = RoundedCornerShape(22.dp)
 
     /** iOS 系统蓝：只给选中态和高亮，不作为全局主色。 */
-    fun accent(dark: Boolean): Color = if (dark) Color(0xFF0A84FF) else Color(0xFF007AFF)
+    fun accent(dark: Boolean): Color = appleColors(dark).tint
 
     /** iOS 开关的开启绿。 */
-    fun positive(dark: Boolean): Color = if (dark) Color(0xFF30D158) else Color(0xFF34C759)
+    fun positive(dark: Boolean): Color = appleColors(dark).switchOn
 }
 
 /** 苹果风的浅 / 深色方案；独立成函数，测试可以直接钉住“主色必须是中性色”。 */
@@ -53,6 +53,8 @@ internal fun AppleTheme(
     }
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val colorScheme = appleColorScheme(dark)
+    val colors = appleColors(dark)
+    val materialTier = rememberAppleMaterialTier()
     MaterialTheme(
         colorScheme = colorScheme,
         // 字号与默认主题完全一致：此前 AppleTypography 把 title/body/label 普遍放大 1~3sp，
@@ -63,6 +65,8 @@ internal fun AppleTheme(
         CompositionLocalProvider(
             LocalContentColor provides colorScheme.onBackground,
             LocalAppleStyle provides true,
+            LocalAppleColors provides colors,
+            LocalAppleMaterialTier provides materialTier,
             LocalSemanticColors provides if (dark) AppleDarkSemantic else AppleLightSemantic,
             content = content,
         )

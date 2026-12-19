@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -27,6 +28,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,9 +40,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import edu.jxslu.schedule.Graph
 import edu.jxslu.schedule.data.jw.JwUrls
@@ -59,6 +63,10 @@ import edu.jxslu.schedule.ui.common.rememberResumeTick
 import edu.jxslu.schedule.ui.jwvw.JwImportOutcomeEffect
 import edu.jxslu.schedule.ui.jwvw.JwWebActionButton
 import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
+import edu.jxslu.schedule.ui.theme.apple.AppleGlassTopBar
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleBackdrop
+import edu.jxslu.schedule.ui.theme.Motion
+import com.kyant.backdrop.backdrops.layerBackdrop
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -141,49 +149,77 @@ fun JwHubScreen(
     )
 
     val apple = LocalAppleStyle.current
+    val appleBackdrop = LocalAppleBackdrop.current
+    val listState = rememberLazyListState()
+    val collapseThresholdPx = with(LocalDensity.current) { 8.dp.roundToPx() }
+    val collapsed by remember(listState, collapseThresholdPx) {
+        derivedStateOf {
+            listState.firstVisibleItemIndex > 0 ||
+                listState.firstVisibleItemScrollOffset > collapseThresholdPx
+        }
+    }
+    val topBarContent: @Composable () -> Unit = {
+        TopAppBar(
+            windowInsets = pinnedStatusBars(),
+            colors = if (apple) {
+                TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent)
+            } else {
+                TopAppBarDefaults.topAppBarColors()
+            },
+            title = {
+                Column {
+                    Text(
+                        text = "教务",
+                        style = if (apple) {
+                            MaterialTheme.typography.headlineSmall.copy(
+                                fontSize = 30.sp,
+                                lineHeight = 36.sp,
+                                letterSpacing = 0.sp,
+                            )
+                        } else {
+                            MaterialTheme.typography.titleLarge
+                        },
+                        fontWeight = if (apple) FontWeight.Bold else FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = stats.header,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+                    )
+                }
+            },
+            actions = {
+                // 2026-11-08 用户口径：这一格去**校园门户**（工作台 / 服务 / 应用），
+                // 不是强智教务主页。门户自己会跳统一认证，Browse 窗口的自动登录照旧接管。
+                JwWebActionButton("校园门户", JwUrls.PORTAL, description = "打开学校智慧校园门户")
+            },
+        )
+    }
     Scaffold(
         contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
         snackbarHost = { AppSnackbarHost(snackbar) },
         topBar = {
-            TopAppBar(
-                windowInsets = pinnedStatusBars(),
-                colors = if (apple) {
-                    TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent)
-                } else {
-                    TopAppBarDefaults.topAppBarColors()
-                },
-                title = {
-                    Column {
-                        Text(
-                            text = "教务",
-                            style = if (apple) {
-                                MaterialTheme.typography.headlineSmall
-                            } else {
-                                MaterialTheme.typography.titleLarge
-                            },
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Text(
-                            text = stats.header,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
-                        )
-                    }
-                },
-                actions = {
-                    // 2026-11-08 用户口径：这一格去**校园门户**（工作台 / 服务 / 应用），
-                    // 不是强智教务主页。门户自己会跳统一认证，Browse 窗口的自动登录照旧接管。
-                    JwWebActionButton("校园门户", JwUrls.PORTAL, description = "打开学校智慧校园门户")
-                },
-            )
+            if (apple) {
+                AppleGlassTopBar(scrolled = collapsed) { topBarContent() }
+            } else {
+                topBarContent()
+            }
         },
     ) { padding ->
+        val topInset = if (apple) padding.calculateTopPadding() else 0.dp
         LazyColumn(
-            modifier = Modifier.padding(padding),
+            modifier = if (apple) {
+                Modifier
+                    .then(if (appleBackdrop != null) Modifier.layerBackdrop(appleBackdrop) else Modifier)
+                    .background(MaterialTheme.colorScheme.background)
+            } else {
+                Modifier.padding(padding)
+            },
+            state = listState,
             contentPadding = PaddingValues(
                 start = 16.dp,
                 end = 16.dp,
-                top = 4.dp,
+                top = topInset + 4.dp,
                 bottom = 20.dp + clearance,
             ),
             verticalArrangement = Arrangement.spacedBy(10.dp),
