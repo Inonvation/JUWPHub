@@ -7,7 +7,8 @@ description: Use this skill when the user asks to publish a release, cut a versi
 
 基于 git log 生成更新日志，构建正式签名 APK，然后用 GitHub CLI 创建 Release。
 
-**每次发版都必须走完 Step 1–7；Step 4 的日志必须等用户确认后才能继续。**
+**每次发版都必须走完 Step 1–7。日志在 Step 3 先贴给用户，贴完立刻继续构建（不等回复）；
+创建 Release 前必须得到用户对最终日志的明确确认。**
 
 ## Step 1 · 前置检查（不通过就停下报告）
 
@@ -36,19 +37,7 @@ git fetch origin && git status -sb
 gh release list --limit 5
 ```
 
-## Step 3 · 门禁：测试与构建全绿
-
-**测试不过就不要构建、更不要发版。**
-
-```powershell
-.\gradlew.bat :app:testDebugUnitTest :app:assembleRelease --console=plain
-```
-
-- 汇总结果读 `app/build/test-results/testDebugUnitTest/*.xml`（看 `failures` / `errors` 属性），
-  中文断言消息要按 UTF-8 读取，否则乱码。
-- Gradle 成功时不打印用例数，别以为没跑。
-
-## Step 4 · 生成更新日志（用户确认后方可继续）
+## Step 3 · 先输出更新日志（贴完立刻继续，不等回复）
 
 ```powershell
 git log <上一个tag>..HEAD --oneline --no-merges
@@ -73,7 +62,22 @@ git log <上一个tag>..HEAD --oneline --no-merges
 - xxx
 ```
 
-**生成后必须把日志贴给用户确认，得到明确同意后才能创建 Release。**
+**日志必须用回复正文完整贴出**（2026-12-24 用户口径：不要只塞进提问弹窗或选项说明里）。
+贴出后**无需等待同意，立刻进入 Step 4 开始构建**，让用户审查日志与构建并行进行。
+
+## Step 4 · 门禁：测试与构建全绿（与用户审查日志并行）
+
+**测试不过就不要构建、更不要发版。**
+
+```powershell
+.\gradlew.bat :app:testDebugUnitTest :app:assembleRelease --console=plain
+```
+
+- 汇总结果读 `app/build/test-results/testDebugUnitTest/*.xml`（看 `failures` / `errors` 属性），
+  中文断言消息要按 UTF-8 读取，否则乱码。
+- Gradle 成功时不打印用例数，别以为没跑。
+- 构建期间用户可能对日志提出增删改：记下来合并成最终版，在 Step 7 前再贴一次确认；
+  用户读过日志不等于同意发布，不能默认放行。
 
 ## Step 5 · 校验 APK（签名 + 版本）
 
@@ -137,7 +141,11 @@ git push origin main
 
 推送成功后再进入 Step 7。
 
-## Step 7 · 创建 Release
+## Step 7 · 创建 Release（须先拿到用户对日志的明确确认）
+
+**前置条件：用户已明确确认最终版更新日志**（回复"确认/可以发"，或直接给出改好的文案）。
+Step 1–6 可以先做完；用户还没回复时停在这里等，不得自行创建 Release。
+确认后的最终日志就是 Release 正文与 `latest.json` 的 `notes`，两处必须一字不差。
 
 标签与标题都用版本号（不带 `v`，不带应用名），正文用中文日志 + 免责声明。
 预发布在命令末尾加 `--prerelease`；它只是 GitHub 侧标记，**不改 `latest.json`**（见 Step 7.5）。
@@ -184,7 +192,7 @@ jsdelivr → raw 兜底）。发版时必须
   "version": "<新版本号>",
   "apk": "JUWPHub-<版本号>.apk",
   "sha256": "<Step 7 回读的 digest，去掉 sha256: 前缀、小写>",
-  "notes": "<Step 4 用户已确认的更新日志原文>",
+  "notes": "<Step 3 贴出并经用户确认的最终更新日志原文>",
   "mirrorPrefix": "<mirrorPrefixes 的第一个，给只认单字段的旧版客户端>",
   "mirrorPrefixes": [
     "<国内镜像前缀 1，https 开头、带结尾 />",
@@ -217,6 +225,7 @@ jsdelivr → raw 兜底）。发版时必须
 ## 硬性禁止
 
 - 禁止跳过测试或带失败测试发版
+- 禁止在更新日志贴给用户之前就开始构建 release 包（先贴日志，再构建，两者并行）
 - 禁止在用户未确认更新日志前创建 Release
 - 禁止上传 `release.jks` / `keystore.properties` / 任何含学号或 token 的文件
 - 禁止用 debug 签名包对外分发（debug 与 release 签名不同，用户无法覆盖安装）
