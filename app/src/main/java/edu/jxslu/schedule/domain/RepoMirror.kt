@@ -10,8 +10,9 @@ package edu.jxslu.schedule.domain
  * ② 无代理环境下 `raw.githubusercontent.com` 直连经常不可达，且旧实现单源网络异常
  *    会中断整轮轮询——源顺序必须把公共加速源排前面、逐源容错。
  *
- * 源顺序按**实测可达性**排定（2026-10-06，无代理直连网络）：
- * 1. `ghfast.top` / `gh-proxy.com`——gh-proxy 类加速（经 raw），直连最快（~1s）且内容即时；
+ * 源顺序按**实测可达性**排定（2026-10-06，无代理直连网络；2026-12-24 移除已下线的
+ * `ghfast.top`）：
+ * 1. `gh-proxy.com`——gh-proxy 类加速（经 raw），直连最快（~1s）且内容即时；
  * 2. `cdn.jsdelivr.net` / `fastly.jsdelivr.net`——全球 CDN（~3s；分支引用有小时级缓存，
  *    故排在加速源之后）；
  * 3. `raw.githubusercontent.com`——原源，仅作兜底（无代理环境经常不可达，有代理时可用）。
@@ -31,7 +32,6 @@ object RepoMirror {
 
     /** 按可达性排序的源前缀表（顺序即尝试顺序）。 */
     private val SOURCE_PREFIXES: List<String> = listOf(
-        "https://ghfast.top/$RAW_BASE",
         "https://gh-proxy.com/$RAW_BASE",
         "https://cdn.jsdelivr.net/gh/$REPO@$BRANCH",
         "https://fastly.jsdelivr.net/gh/$REPO@$BRANCH",

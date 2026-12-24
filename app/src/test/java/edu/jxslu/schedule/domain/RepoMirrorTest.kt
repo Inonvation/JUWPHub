@@ -32,7 +32,7 @@ class RepoMirrorTest {
     fun `proxy accelerators come before raw fallback`() {
         val urls = RepoMirror.urls("a/b.json")
         // 首个源须是 gh-proxy 加速（无代理直连实测可达 ~1s）
-        assertTrue(urls.first().startsWith("https://ghfast.top/https://raw.githubusercontent.com/"))
+        assertTrue(urls.first().startsWith("https://gh-proxy.com/https://raw.githubusercontent.com/"))
         assertTrue(urls.any { it.startsWith("https://gh-proxy.com/https://raw.githubusercontent.com/") })
         // jsdelivr 次之；raw 原源兜底最后
         assertTrue(urls.any { it.contains("cdn.jsdelivr.net") })
@@ -48,7 +48,7 @@ class RepoMirrorTest {
         )
         assertFalse(UpdateCheck.LIST_URLS.isEmpty())
         assertTrue(UpdateCheck.LIST_URLS.none { it.contains("jsdelivr.net") })
-        assertTrue(UpdateCheck.LIST_URLS.first().startsWith("https://ghfast.top/"))
+        assertTrue(UpdateCheck.LIST_URLS.first().startsWith("https://gh-proxy.com/"))
         assertTrue(UpdateCheck.LIST_URLS.last().startsWith("https://raw.githubusercontent.com/"))
     }
 }
