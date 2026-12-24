@@ -129,6 +129,7 @@ import edu.jxslu.schedule.data.qiekj.QiekjWateringSession
 import edu.jxslu.schedule.ui.common.ResumedTickerEffect
 import edu.jxslu.schedule.ui.common.AppCardRow
 import edu.jxslu.schedule.ui.common.AppCardDefaults
+import edu.jxslu.schedule.ui.announcement.AnnouncementEntryButton
 import edu.jxslu.schedule.ui.common.AppHaptics
 import edu.jxslu.schedule.ui.common.AppConfirmDialog
 import edu.jxslu.schedule.ui.common.AppNoticeVisuals
@@ -233,6 +234,8 @@ fun TodayScreen(
     onOpenDormRepair: () -> Unit = {},
     /** 收件箱卡「查看更多」：打开收件箱页（DESIGN §3.24，2026-10-21 起唯一入口在卡片上） */
     onOpenInbox: () -> Unit = {},
+    /** 今日页右上角公告入口：打开公告中心（DESIGN §3.34） */
+    onOpenAnnouncements: () -> Unit = {},
     /** 顶栏天气提示那一行（DESIGN §3.29）：天气句点它进天气详情页 */
     onOpenWeather: () -> Unit = {},
     /** 顶栏课表提示（南北楼 / 实验课）：课表句点它进课表页（2026-10-20） */
@@ -384,6 +387,10 @@ fun TodayScreen(
     // 「稍后更新」收起卡片时把正在退场的弹层内容一起抽空。
     val updateCenter = remember(context) { Graph.updateCenter(context) }
     val availableUpdate by updateCenter.available.collectAsStateWithLifecycle()
+    // 公告未读数：进程级 AnnouncementCenter 的 Room 快照；null（首帧未到）按 0 显示角标。
+    val announcementCenter = remember(context) { Graph.announcementCenter(context) }
+    val announcementSnapshot by announcementCenter.snapshot.collectAsStateWithLifecycle()
+    val announcementUnread = announcementSnapshot?.unreadCount ?: 0
     var updateDetailsManifest by remember { mutableStateOf<UpdateManifest?>(null) }
     val openUpdateDetails: () -> Unit = {
         availableUpdate?.let { updateDetailsManifest = it }
@@ -685,6 +692,12 @@ fun TodayScreen(
                                     quickHaptics = quickHaptics,
                                 )
                             }
+                            AnnouncementEntryButton(
+                                unreadCount = announcementUnread,
+                                onClick = onOpenAnnouncements,
+                                contentColor = colors.labelPrimary,
+                                containerColor = colors.fillSecondary,
+                            )
                         }
                     }
                 }
@@ -711,6 +724,13 @@ fun TodayScreen(
                                 modifier = Modifier,
                             )
                         }
+                    },
+                    actions = {
+                        AnnouncementEntryButton(
+                            unreadCount = announcementUnread,
+                            onClick = onOpenAnnouncements,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                        )
                     },
                 )
             }

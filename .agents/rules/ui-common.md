@@ -70,7 +70,8 @@
 - 三态顺序由骨架保证：**loading > empty > content**，两者都在视口内居中（illParentMaxSize）。
   loading / empty 是**声明**，不要写进 content 里自己判——那会让两者同时成立，
   又回到「先渲染空态再跳数据」。
-- 刷新动作统一 PageRefreshAction(busy, onClick)：busy 时换成 20dp 转圈，不是只把图标置灰。
+- 仍需顶栏刷新动作的页面用 PageRefreshAction(busy, onClick)：busy 时换成 20dp 转圈，
+  不是只把图标置灰；列表型 / 表单型页面优先用下拉刷新（见下节）。
 - 迁移时顺手把该页的 DialogWindowFadeEffect() 挪进弹窗内容槽（见下一节）。
   样板：ui/scholar/ScholarScreen.kt（原先是裸 SnackbarHost + 首帧一屏纯空白 + 自造空态）。
 - 新页面偏离以上任何一条，要显式传参并在 KDoc 写理由。
@@ -103,8 +104,10 @@
   `verticalScroll` 或 `LazyColumn`（天气页空态就是这么做的，今日页那三态还没套）。
 - 驻留**只在 UI 层做一处**：不要再往 ViewModel 里写 `delay(650)` 那套（原先天气页写过，
   已搬走）。
-- **`PageScaffoldColumn` 已内置**（传了 `onRefresh` 才包 `PullToRefreshBox` + 驻留）：
-  这类页面只传 `refreshing` / `onRefresh`，**别在调用方再接一遍 hold**（U净 就是这种）。
+- **`PageScaffold` / `PageScaffoldColumn` 均已内置**（传了 `onRefresh` 才包
+  `PullToRefreshBox` + 驻留）：这类页面只传 `refreshing` / `onRefresh`，**别在调用方再接
+  一遍 hold**（公告中心、U净就是这种）。`PageScaffold` 的空态 / 加载态会自动套至少一屏高
+  的可滚动槽，保证静态内容也能接住下拉；未传 `onRefresh` 的页面保持原布局不变。
 
 ## 卡片观感只有两处定义（描边卡 / 状态英雄卡）
 

@@ -30,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import edu.jxslu.schedule.ui.theme.apple.AppleMotion
 import edu.jxslu.schedule.ui.theme.apple.LocalAppleColors
@@ -45,6 +46,8 @@ internal fun AppleSegmentedControl(
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    /** 公告中心等独立页签可传 48dp 满足最小触控区；默认保留设置行里的 36dp 观感。 */
+    height: Dp = 36.dp,
 ) {
     if (options.isEmpty()) return
     val colors = LocalAppleColors.current
@@ -52,15 +55,15 @@ internal fun AppleSegmentedControl(
     val selected = selectedIndex.coerceIn(0, count - 1)
     val shape = RoundedCornerShape(10.dp)
     val indicatorShape = RoundedCornerShape(8.dp)
+    val trackPadding = 2.dp
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .height(36.dp)
+            .height(height)
             .clip(shape)
-            .background(colors.fillPrimary)
-            .padding(2.dp),
+            .background(colors.fillPrimary),
     ) {
-        val segmentWidth = maxWidth / count.toFloat()
+        val segmentWidth = (maxWidth - trackPadding * 2) / count.toFloat()
         val indicatorOffset by animateDpAsState(
             targetValue = segmentWidth * selected,
             animationSpec = spring(
@@ -69,14 +72,21 @@ internal fun AppleSegmentedControl(
             ),
             label = "appleSegmentedIndicator",
         )
+        // 白色托片内缩 2dp 保持原观感；外层轨道不裁掉触摸区，分段点击覆盖完整高度。
         Box(
             modifier = Modifier
-                .offset(x = indicatorOffset)
-                .width(segmentWidth)
-                .fillMaxHeight()
-                .shadow(elevation = 1.dp, shape = indicatorShape, clip = false)
-                .background(colors.raisedSurface, indicatorShape),
-        )
+                .fillMaxSize()
+                .padding(trackPadding),
+        ) {
+            Box(
+                modifier = Modifier
+                    .offset(x = indicatorOffset)
+                    .width(segmentWidth)
+                    .fillMaxHeight()
+                    .shadow(elevation = 1.dp, shape = indicatorShape, clip = false)
+                    .background(colors.raisedSurface, indicatorShape),
+            )
+        }
         Row(Modifier.fillMaxSize()) {
             options.forEachIndexed { index, label ->
                 val active = index == selected

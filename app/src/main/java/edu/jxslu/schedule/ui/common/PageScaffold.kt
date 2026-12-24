@@ -3,11 +3,14 @@ package edu.jxslu.schedule.ui.common
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -163,6 +166,10 @@ fun RowScope.PageRefreshAction(
  * ```
  *
  * [content] 只在 `loading == false && empty == null` 时执行，所以不用自己判空。
+ *
+ * 下拉刷新（2026-12-24 补齐列表型骨架）：传了 [onRefresh] 才包一层 [PullToRefreshBox]，
+ * 未传的页面一个像素都不变。刷新指示器驻留统一走 [rememberRefreshHold]；空态 / 加载态
+ * 额外套一层可滚动容器，否则没有可滚动子节点就接不住下拉手势。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -177,6 +184,10 @@ fun PageScaffold(
     loading: Boolean = false,
     loadingText: String = "正在读取…",
     empty: PageEmpty? = null,
+    /** 下拉刷新状态；仅 [onRefresh] 非 null 时生效。 */
+    refreshing: Boolean = false,
+    /** 传了才启用下拉刷新（口径同 [PageScaffoldColumn]）。 */
+    onRefresh: (() -> Unit)? = null,
     /**
      * 列表内边距。默认 [PageDefaults.ContentPadding]（16/12）。
      * 迁移老页面时传它原来的值，保证「只换骨架、不动排版」——观感要改是另一件事。
@@ -215,43 +226,85 @@ fun PageScaffold(
         //
         // 判定顺序保持原样（loading 优先于 empty）：首帧两个条件可能同时成立，
         // 先给"正在读取"才是对的。
-        if (!loading && empty != null) {
-            Box(
-                Modifier.fillMaxSize().padding(padding),
-                contentAlignment = Alignment.Center,
-            ) {
-                EmptyHint(
-                    title = empty.title,
-                    body = empty.body,
-                    actionLabel = empty.actionLabel,
-                    onAction = empty.onAction,
-                )
-            }
-        } else {
-            // `Crossfade` 只做透明度：它把两屏叠在同一处、取较大者作为自身尺寸，两屏都是
-            // `fillMaxSize` 所以尺寸恒定，不会出现"内容高度跳一下"的布局动画（那正是
-            // `AnimatedContent` 默认 `SizeTransform` 会干的事，这里不用它）。
-            Crossfade(
-                targetState = loading,
-                modifier = Modifier.fillMaxSize().padding(padding),
-                animationSpec = Motion.reveal(),
-                label = "pageLoading",
-            ) { isLoading ->
-                if (isLoading) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        LoadingHint(loadingText)
-                    }
-                } else {
-                    LazyColumn(
-                        state = state,
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = contentPadding,
-                        verticalArrangement = Arrangement.spacedBy(spacing),
-                    ) {
-                        content()
+        val pageContent: @Composable (Boolean) -> Unit = { refreshable ->
+            if (!loading && empty != null) {
+                PageStaticSlot(refreshable = refreshable) {
+                    EmptyHint(
+                        title = empty.title,
+                        body = empty.body,
+                        actionLabel = empty.actionLabel,
+                        onAction = empty.onAction,
+                    )
+                }
+            } else {
+                // `Crossfade` 只做透明度：它把两屏叠在同一处、取较大者作为自身尺寸，两屏都是
+                // `fillMaxSize` 所以尺寸恒定，不会出现"内容高度跳一下"的布局动画（那正是
+                // `AnimatedContent` 默认 `SizeTransform` 会干的事，这里不用它）。
+                Crossfade(
+                    targetState = loading,
+                    modifier = Modifier.fillMaxSize(),
+                    animationSpec = Motion.reveal(),
+                    label = "pageLoading",
+                ) { isLoading ->
+                    if (isLoading) {
+                        PageStaticSlot(refreshable = refreshable) {
+                            LoadingHint(loadingText, modifier = Modifier.fillMaxWidth())
+                        }
+                    } else {
+                        LazyColumn(
+                            state = state,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = contentPadding,
+                            verticalArrangement = Arrangement.spacedBy(spacing),
+                        ) {
+                            content()
+                        }
                     }
                 }
             }
+        }
+        if (onRefresh == null) {
+            Box(Modifier.fillMaxSize().padding(padding)) { pageContent(false) }
+        } else {
+            // 驻留口径同 PageScaffoldColumn：只有 onRefresh 能点亮，busy 只续命。
+            val refreshHold = rememberRefreshHold(busy = refreshing)
+            PullToRefreshBox(
+                isRefreshing = refreshHold.isRefreshing,
+                onRefresh = {
+                    refreshHold.begin()
+                    onRefresh()
+                },
+                modifier = Modifier.fillMaxSize().padding(padding),
+            ) {
+                pageContent(true)
+            }
+        }
+    }
+}
+
+/**
+ * 加载 / 空态的静态槽。普通 Box 不可滚动，外面挂了 PullToRefreshBox 也接不住下拉；
+ * 启用下拉时改为「至少一屏高的可滚动 Column」，居中仍按视口高度算。
+ */
+@Composable
+private fun PageStaticSlot(
+    refreshable: Boolean,
+    content: @Composable () -> Unit,
+) {
+    if (!refreshable) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { content() }
+        return
+    }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .heightIn(min = maxHeight),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            content()
         }
     }
 }

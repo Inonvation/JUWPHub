@@ -8,6 +8,14 @@ plugins {
     id("com.google.devtools.ksp")
 }
 
+// 公告与版本日志的离线基线：仓库里的 docs-public/announce/feed.json 是唯一来源，
+// 构建时复制为 assets/announce_feed.json（不手抄第二份）。新安装没联网也能看历史版本日志。
+val syncAnnounceFeedAssets = tasks.register<Copy>("syncAnnounceFeedAssets") {
+    from(rootProject.file("docs-public/announce/feed.json"))
+    into(layout.buildDirectory.dir("generated/announceAssets"))
+    rename { "announce_feed.json" }
+}
+
 // 正式签名配置从仓库根的 keystore.properties 读取（该文件与 release.jks 均不入库）。
 // 缺失时回退 debug 签名，保证 clone 本仓库的人仍能 assembleRelease 做本地调试。
 val keystorePropsFile = rootProject.file("keystore.properties")
@@ -121,6 +129,11 @@ android {
         // 「关于」卡片用 BuildConfig.VERSION_NAME 取版本，不再手写字符串
         buildConfig = true
     }
+    sourceSets {
+        getByName("main") {
+            assets.srcDir(layout.buildDirectory.dir("generated/announceAssets"))
+        }
+    }
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
@@ -133,6 +146,10 @@ android {
             useLegacyPackaging = true
         }
     }
+}
+
+tasks.named("preBuild") {
+    dependsOn(syncAnnounceFeedAssets)
 }
 
 // Room schema 导出目录（2026-11-06）：`exportSchema = true` 后 KSP 把每一版的 schema JSON

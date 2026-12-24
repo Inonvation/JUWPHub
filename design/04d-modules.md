@@ -1715,3 +1715,75 @@ blocked 时也不武装开水胶囊的一次性令牌（`WaterAutoStart`），�
 
 **测试**：`NetworkSnapshotTest` 钉住判定组合（含无网络、空值、`"null"`、`0.0.0.0:0`）；
 真机按 `.agents/rules/vpn-guard.md` 的清单点验。
+
+### 4.53 应用公告与版本更新日志（2026-12-24；UI 见 §3.34）
+
+**数据源**：公开仓库 `docs-public/announce/feed.json`，`schema` 固定为 `1`：
+
+```json
+{
+  "schema": 1,
+  "notices": [
+    {
+      "id": "唯一英文 slug",
+      "title": "标题",
+      "body": "Markdown 原文",
+      "publishedAt": "2026-12-24T18:00:00+08:00",
+      "level": "normal | important",
+      "linkLabel": "可选按钮文案",
+      "linkUrl": "https://github.com/Inonvation/JUWPHub/…"
+    }
+  ],
+  "releases": [
+    { "version": "3.8.0", "releasedAt": "2026-12-24", "notes": "Markdown 原文" }
+  ]
+}
+```
+
+- 公告 `id` 全局唯一、不可复用；版本号唯一、三段数字。`publishedAt` 必须带时区偏移。
+  单条脏数据由客户端丢弃，整份 JSON / schema 不合法返回空；未知字段忽略。
+- 公告正文、版本日志、原「发现新版本」详情 `UpdateDetailsSheet` 的 `notes`、启动弹窗正文
+  统一走 `ui/common/MarkdownView`。公告标题与版本号是纯文本。Markdown 里的链接由
+  `AnnouncementLinks.sanitize` 过白名单后才可点（只放行
+  `https://github.com/Inonvation/JUWPHub` 及子路径；点段按解码后路径判定，编码的 `..`、
+  `/`、反斜杠都不放行）；不合格链接不响应，按钮链接不展示。
+- 公告中心的版本日志会过滤末尾免责声明：`Announcement.stripReleaseDisclaimer` 仅裁掉
+  最后一个以「非江西水利电力大学官方应用」开头的段落及其前面的 `---` 分隔线。`parseFeed`
+  与 `AnnouncementReleaseEntity.toDomain` 都调用它，旧库已有日志无需迁移或重新同步；
+  源 feed 仍保留免责声明原文。普通分隔线、正文中间提到的同样文字不裁。
+- 远端取数复用 `MirrorHedgeFetcher`（与检查更新共用并发对冲，最多 2 个在飞、6 秒内
+  首个合法响应胜出）；地址走 `RepoMirror.freshUrls`，排除 jsDelivr 等长缓存源。
+  `AnnouncementCenter` 在冷启动 / 回前台节流 10 分钟拉取，失败静默、保留本地历史；
+  页面下拉刷新绕过节流并提示成功 / 失败，顶栏不设刷新图标。防护（VPN / 代理）拦截解除且
+  主界面在前台时补查。`feed.json` 必须先推到 `main`，否则所有镜像 404、下拉会失败。
+- 不接厂商推送、不做后台轮询、不收集设备标识；公告数据完全公开。
+
+**本地存储（Room v22）**：新增 `announcement_notices`、`announcement_releases`、
+`announcement_meta` 三表（迁移 `MIGRATION_21_22`，只加表，不 destructive）。
+
+- **只增不删**：`AnnouncementDao` 没有任何 DELETE；页面没有删除入口；远端 feed 删掉条目只停止
+  向新安装用户投递，已落库记录永久保留。
+- **合并用 IGNORE**：同一 `id` / `version` 重复拉到不覆盖正文、不改变已读状态（已发布内容不可改；
+  更正发新公告）。`readAt` 为 null = 未读，非 null = 已读时刻。
+- **首次公告基线**：第一次成功同步 feed 时，把当时 feed 里已有公告全部按已读插入，并在
+  `announcement_meta` 写 `notices_baseline_done=1`。用 meta 标记而不是 `noticeCount == 0`，
+  因为 feed 一开始没有公告时，第一条真正的新公告不能被误当历史基线。基线之后新公告才未读。
+- **版本日志基线**：构建任务 `syncAnnounceFeedAssets` 把仓库 `feed.json` 复制为 APK asset
+  `announce_feed.json`。首次启动且 `announcement_releases` 为空时，把 asset 里的版本日志
+  全部按已读写入（新安装 / 首次升级到带本功能的版本不弹历史日志）；之后已有记录再启动时，
+  asset 中新增的版本未读；远端 feed 里比当前构建更新的版本日志也以未读插入（已有行忽略）。
+  若 asset 缺失 / 损坏，首次成功的远端 `applyFeed` 在本地仍无任何日志时同样按已读基线写入，
+  之后新增版本才未读，避免历史版本全部变成未读。
+- **弹窗队列**：`AnnouncementCenter.pendingPopups(currentVersionName)` 取未读公告（旧→新）
+  与 `normalizeVersion(currentVersion)=当前版本` 的未读日志（排最前），按
+  `Announcement.buildPopupQueue` 组装。进程内只组装一次，关闭不标已读，确认才标已读。
+- **全部已读**：`markAllNoticesRead` + `markAllReleasesRead` 一次写两个页签；不删行。
+
+**发版接入**：`.agents/skills/publish-release/SKILL.md` Step 7.5 要求正式发版把最终确认的
+更新日志同时写入 Release 正文、`latest.json.notes` 与 `feed.json.releases[].notes`
+（版本、Asia/Shanghai 发版日期、Markdown 原文，三处一字不差）。**不要提前把草稿版本条目写进 feed 再构建**：asset 基线会被
+IGNORE 保留，草稿一旦进包就改不掉；等最终日志确认后再追加正式条目。新版本条目即便不在
+旧 APK 的 asset 里，正式发版后首次联网同步也会以未读补入并触发「本次更新内容」弹窗。
+
+**测试**：`AnnouncementTest`（feed 解析 / 排序 / 链接白名单 / 弹窗队列 / 真实 feed 校验）、
+`AnnouncementRepositoryTest`（首次基线 / 增量 / 已读不回退 / 全部已读不删行）。

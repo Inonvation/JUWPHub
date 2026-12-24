@@ -93,6 +93,7 @@ import edu.jxslu.schedule.data.net.NetworkGuard
 import edu.jxslu.schedule.data.qiekj.QiekjAutoSignInRunner
 import edu.jxslu.schedule.ui.reminder.QiekjSignInNoticeBus
 import edu.jxslu.schedule.ui.reminder.QiekjSignInNoticeHost
+import edu.jxslu.schedule.ui.announcement.AnnouncementPopupHost
 import edu.jxslu.schedule.data.prefs.OnboardingSyncOutcome
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
 import edu.jxslu.schedule.ui.common.washerScanIntent
@@ -299,6 +300,9 @@ class MainActivity : ComponentActivity() {
         // 更新检查在回前台时立即发起（IO 线程，不占首帧）；10 分钟内不重复请求，
         // 失败后的短退避与「稍后更新」都由 UpdateCenter 统一处理。
         Graph.updateCenter(this).onForeground()
+        // 公告：冷启动 / 回前台拉取 feed 并（仅进程首次启动）组装未读弹窗队列；
+        // 10 分钟节流、断网静默、离线先显本地历史，全部由 AnnouncementCenter 负责。
+        Graph.announcementCenter(this).onForeground()
         // 桌面小组件（DESIGN §3.6）：回前台补一次刷新。此前只有冷启动（Application.onCreate）
         // 和写库才刷，进程活着时从桌面点进来再退出去，卡片上的倒计时/状态停在上次快照上。
         // refreshNow 内部先查有没有实例，没实例是廉价空跑；无网络、无新增唤醒。
@@ -328,6 +332,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         Graph.updateCenter(this).onBackground()
+        Graph.announcementCenter(this).onBackground()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -1732,6 +1737,10 @@ internal fun JuwApp(
                             onOpenInbox = {
                                 SubpageActivity.start(context, SubpageScreen.INBOX)
                             },
+                            // 今日页右上角公告：公告中心（公告 + 版本更新日志双页签）
+                            onOpenAnnouncements = {
+                                SubpageActivity.start(context, SubpageScreen.ANNOUNCEMENTS)
+                            },
                             // 天气详情（DESIGN §3.29，2026-10-11）：顶栏天气句的落点
                             onOpenWeather = {
                                 SubpageActivity.start(context, SubpageScreen.WEATHER)
@@ -1920,6 +1929,9 @@ internal fun JuwApp(
         // 胖乖自动签到成功（2026-10-24）：onResume 协程经 QiekjSignInNoticeBus 落到这里，
         // 走同一条 shellSnackbar 底部提示卡通道
         QiekjSignInNoticeHost(snackbar = shellSnackbar, scope = shellScope)
+        // 冷启动未读公告弹窗：挂在主界面根层，压在主界面与侧栏之上；
+        // 只在主窗口出现（二级页窗口不挂，避免同一弹窗在两个窗口各弹一次）。
+        AnnouncementPopupHost()
     }
 }
 

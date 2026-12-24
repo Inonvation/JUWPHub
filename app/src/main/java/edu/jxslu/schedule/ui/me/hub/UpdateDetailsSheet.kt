@@ -41,10 +41,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import edu.jxslu.schedule.data.repo.UpdateMirrorPicker
+import edu.jxslu.schedule.domain.AnnouncementLinks
 import edu.jxslu.schedule.domain.UpdateCheck
 import edu.jxslu.schedule.domain.UpdateManifest
 import edu.jxslu.schedule.startActivityOutsideApp
 import edu.jxslu.schedule.ui.common.InlineNoticeRow
+import edu.jxslu.schedule.ui.common.MarkdownView
 import edu.jxslu.schedule.ui.common.NoticeTone
 import edu.jxslu.schedule.ui.common.rememberSheetDismisser
 import edu.jxslu.schedule.ui.theme.semanticColors
@@ -133,12 +135,21 @@ fun UpdateDetailsSheet(
                 )
             }
             if (manifest.notes.isNotBlank()) {
-                Text(
-                    manifest.notes,
-                    style = MaterialTheme.typography.bodyLarge,
+                // 更新日志统一按 Markdown 渲染（与公告中心、启动弹窗同一套 MarkdownView）。
+                // 长日志在小屏可滚；正文里的链接同样只允许跳项目 GitHub 仓库白名单。
+                MarkdownView(
+                    markdown = manifest.notes,
                     modifier = Modifier
                         .heightIn(max = 320.dp)
                         .verticalScroll(rememberScrollState()),
+                    onLinkClick = { url ->
+                        val safe = AnnouncementLinks.sanitize(url)
+                        openFailure = if (safe == null) {
+                            "该链接不在允许范围内"
+                        } else {
+                            openUrl(context, safe)
+                        }
+                    },
                 )
             }
             if (UpdateCheck.hasUsableDigest(manifest)) {

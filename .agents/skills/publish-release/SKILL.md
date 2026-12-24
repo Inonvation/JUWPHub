@@ -145,7 +145,8 @@ git push origin main
 
 **前置条件：用户已明确确认最终版更新日志**（回复"确认/可以发"，或直接给出改好的文案）。
 Step 1–6 可以先做完；用户还没回复时停在这里等，不得自行创建 Release。
-确认后的最终日志就是 Release 正文与 `latest.json` 的 `notes`，两处必须一字不差。
+确认后的最终日志同时是 Release 正文、`latest.json` 的 `notes` 与 `docs-public/announce/feed.json`
+里该版本的 `notes`，三处必须一字不差。
 
 标签与标题都用版本号（不带 `v`，不带应用名），正文用中文日志 + 免责声明。
 预发布在命令末尾加 `--prerelease`；它只是 GitHub 侧标记，**不改 `latest.json`**（见 Step 7.5）。
@@ -176,7 +177,9 @@ gh api repos/Inonvation/JUWPHub/releases/tags/<版本号> `
   Where-Object { $_.LastWriteTime -gt (Get-Item app\build\outputs\apk\release\app-release.apk).LastWriteTime }`
   —— 有输出就说明 APK 过期，必须重新 `assembleRelease`。
 
-## Step 7.5 · 更新 App 内「检查更新」清单（docs-public/update/latest.json）
+## Step 7.5 · 更新 App 内「检查更新」清单与公告版本日志
+
+### 7.5.1 检查更新清单（docs-public/update/latest.json）
 
 **只有正式发布才更新这份清单。** 预发布（`gh release create --prerelease`）不改
 `latest.json`，保持上一正式版——App 不读 GitHub 的 prerelease 标记，清单一旦指向预发布，
@@ -212,6 +215,34 @@ jsdelivr → raw 兜底）。发版时必须
   应回 `206`/`200` 且类型为 APK 或 `application/octet-stream`；至少保留 3 个可用前缀。
   公共加速站可能整站下线（2026-12-17 `ghfast.top` DNS 失效），**清单可随时单独改、不用发版**。
 - 提交随 Step 6 一起推（tag 指向的提交里必须带着新清单）。
+
+### 7.5.2 公告中心的版本更新日志（docs-public/announce/feed.json）
+
+App 公告中心（DESIGN §4.53）从 `docs-public/announce/feed.json` 读取公告与各版本更新日志。
+**只有正式发版且最终日志已经过用户确认后**，才把这一版追加到 `releases` 数组最前（数组始终
+按版本号从新到旧）；预发布不改 feed：
+
+```json
+{
+  "version": "<新版本号>",
+  "releasedAt": "<Asia/Shanghai 发版日期 yyyy-MM-dd>",
+  "notes": "<Step 3 贴出并经用户确认的最终更新日志原文（Markdown）>"
+}
+```
+
+- 只改 `schema` / `notices` / `releases` 三个顶层字段；不要动历史版本条目，不要改已发布公告
+  `id` 或正文，公告更正另发新条目。`notes` 与 Release 正文、`latest.json.notes` 一字不差。
+- **不要把草稿版本条目提前写进 feed 再构建 APK**：Gradle `syncAnnounceFeedAssets` 会把构建
+  当时的 feed 复制为 APK 内的离线基线，客户端合并版本日志用 IGNORE（不覆盖不改已读），
+  草稿一旦进包就改不回来。按现有顺序：Step 4 构建时 feed 里还只有旧版本；用户确认最终日志后
+  才在 Step 7.5.2 追加正式条目并提交推送。新条目不在旧 APK 的 asset 里不影响使用——发版后
+  客户端首次联网同步会把它作为未读版本日志补入，并触发一次「本次更新内容」弹窗。
+- 提交并推送（与 `latest.json` 同一次发版提交），保证 tag 指向的提交带着新条目。
+- 校验收尾（至少跑仓库数据单测）：
+
+```powershell
+.\gradlew.bat :app:testDebugUnitTest --offline --tests "edu.jxslu.schedule.domain.AnnouncementTest"
+```
 
 ## Step 8 · 发布后
 

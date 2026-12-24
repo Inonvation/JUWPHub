@@ -164,11 +164,16 @@ fun AppInfoDialog(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     dismissLabel: String = "知道了",
+    /**
+     * 点返回 / 点弹窗外时的动作；不传 = 与 [onDismiss] 相同。
+     * 公告弹窗用它区分「我知道了 = 已读」与「先关掉 = 未读，下次再弹」。
+     */
+    onDismissRequest: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     AlertDialog(
         modifier = modifier,
-        onDismissRequest = onDismiss,
+        onDismissRequest = onDismissRequest ?: onDismiss,
         title = { Text(title) },
         text = {
             // 弹窗过渡落在内容槽第一行（见 .agents/rules/ui-common.md）

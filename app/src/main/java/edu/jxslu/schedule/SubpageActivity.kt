@@ -80,6 +80,7 @@ import edu.jxslu.schedule.ui.wenqu.WenquGrabScreen
 import edu.jxslu.schedule.ui.wenqu.WenquRecordsScreen
 import edu.jxslu.schedule.ui.wenqu.WenquScreen
 import edu.jxslu.schedule.ui.wenqu.WenquSettingsScreen
+import edu.jxslu.schedule.ui.announcement.AnnouncementScreen
 import kotlinx.coroutines.launch
 
 /** 二级页种类；通过 extra 传给 [SubpageActivity]，值必须与 enum 名一致。 */
@@ -234,6 +235,8 @@ enum class SubpageScreen {
     /** 收件箱页（考试/成绩/调课/轮次/余额的留痕，DESIGN §3.24 / §4.38）；
      *  入口 = 今日页收件箱卡的「查看更多」（2026-10-21 起） */
     INBOX,
+    /** 公告中心（公告 + 各版本更新日志，DESIGN §3.34 / §4.53）；入口 = 今日页右上角铃铛 */
+    ANNOUNCEMENTS,
     /** 课表页分享弹层第 4 行 → 导出为图片（预览本周课表，保存到相册 / 分享，DESIGN §4.12，2026-10-09） */
     SCHEDULE_SHARE,
     /** 天气详情（实时 · 今天/明天提醒 · 未来 7 天与 24 小时，DESIGN §3.29，2026-10-11） */
@@ -446,6 +449,7 @@ class SubpageActivity : ComponentActivity() {
             SubpageScreen.AI_SETTINGS -> AiSettingsScreen(onBack = onBack)
             SubpageScreen.AI_HISTORY -> AiHistoryScreen(onBack = onBack)
             SubpageScreen.INBOX -> InboxScreen(onBack = onBack)
+            SubpageScreen.ANNOUNCEMENTS -> AnnouncementScreen(onBack = onBack)
             // focusItemId 对 SCHEDULE_SHARE 复用为「进页时预览哪一周」（课表页分享弹层第 4 行）
             SubpageScreen.SCHEDULE_SHARE ->
                 ScheduleShareScreen(

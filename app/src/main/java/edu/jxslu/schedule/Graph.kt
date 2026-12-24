@@ -45,6 +45,9 @@ import edu.jxslu.schedule.data.wenqu.WenquRepository
 import edu.jxslu.schedule.data.weather.WeatherRepository
 import edu.jxslu.schedule.data.repo.AiApplyHistoryStore
 import edu.jxslu.schedule.data.repo.AiImageStore
+import edu.jxslu.schedule.data.repo.AnnouncementCenter
+import edu.jxslu.schedule.data.repo.AnnouncementClient
+import edu.jxslu.schedule.data.repo.AnnouncementRepository
 import edu.jxslu.schedule.data.repo.AttachmentStore
 import edu.jxslu.schedule.data.repo.CampusCalendarStore
 import edu.jxslu.schedule.data.repo.CrashReporter
@@ -139,6 +142,12 @@ object Graph {
 
     @Volatile
     private var updateCenter: UpdateCenter? = null
+
+    @Volatile
+    private var announcementCenter: AnnouncementCenter? = null
+
+    @Volatile
+    private var announcementRepositoryCache: AnnouncementRepository? = null
 
     @Volatile
     private var qiekjRepository: QiekjRepository? = null
@@ -342,6 +351,31 @@ object Graph {
                 client = UpdateCheckClient(),
                 prefs = displayPrefs(context),
             ).also { updateCenter = it }
+        }
+
+    /**
+     * 公告与版本日志单例：冷启动弹窗、今日页角标、公告页数据源共用。
+     * 离线基线是构建时打进 `assets/announce_feed.json` 的同一份 feed。
+     */
+    fun announcementCenter(context: Context): AnnouncementCenter =
+        announcementCenter ?: synchronized(this) {
+            announcementCenter ?: AnnouncementCenter(
+                scope = appScope,
+                repository = announcementRepository(context),
+                client = AnnouncementClient(),
+            ).also { announcementCenter = it }
+        }
+
+    private fun announcementRepository(context: Context): AnnouncementRepository =
+        announcementRepositoryCache ?: synchronized(this) {
+            announcementRepositoryCache ?: run {
+                val app = context.applicationContext
+                AnnouncementRepository(JuwDatabase.get(app).announcementDao()) {
+                    runCatching {
+                        app.assets.open("announce_feed.json").bufferedReader().use { it.readText() }
+                    }.getOrNull()
+                }.also { announcementRepositoryCache = it }
+            }
         }
 
     /**

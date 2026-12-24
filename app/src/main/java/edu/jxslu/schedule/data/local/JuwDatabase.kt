@@ -15,7 +15,7 @@ import edu.jxslu.schedule.domain.TimetablePrefs
  * [JuwDatabase.ALL_MIGRATIONS]；③ 把这里 +1。`JuwMigrationChainTest` 会挡住「只改版本不写迁移」——
  * 那种错在开发机的全新安装上永远不报，只在**升级设备**上开库即崩。
  */
-internal const val DB_VERSION = 21
+internal const val DB_VERSION = 22
 
 @Database(
     entities = [
@@ -37,6 +37,9 @@ internal const val DB_VERSION = 21
         DateOverrideEntity::class,
         CurriculumCourseEntity::class,
         KqcxOrderEntity::class,
+        AnnouncementNoticeEntity::class,
+        AnnouncementReleaseEntity::class,
+        AnnouncementMetaEntity::class,
     ],
     version = DB_VERSION,
     // 2026-11-06 起导出 schema（app/schemas/）并入库：Room 的运行时校验只在升级设备上跑，
@@ -61,6 +64,7 @@ abstract class JuwDatabase : RoomDatabase() {
     abstract fun dateOverrideDao(): DateOverrideDao
     abstract fun curriculumDao(): CurriculumDao
     abstract fun kqcxOrderDao(): KqcxOrderDao
+    abstract fun announcementDao(): AnnouncementDao
 
     companion object {
 
@@ -653,6 +657,41 @@ abstract class JuwDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v21 → v22（2026-12-24）：新表 `announcement_notices` / `announcement_releases`
+         * （公告与版本更新日志，DESIGN §4.53）。非 destructive，只加表。
+         *
+         * 可空列（linkLabel / linkUrl / readAt）实体没有 Kotlin 默认值，迁移照写裸
+         * `TEXT` / `INTEGER`；两表都没有 @Index，迁移也不建索引。
+         */
+        private val MIGRATION_21_22 = object : Migration(21, 22) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS announcement_notices (" +
+                        "id TEXT NOT NULL PRIMARY KEY, " +
+                        "title TEXT NOT NULL, " +
+                        "body TEXT NOT NULL, " +
+                        "publishedAt INTEGER NOT NULL, " +
+                        "level TEXT NOT NULL, " +
+                        "linkLabel TEXT, " +
+                        "linkUrl TEXT, " +
+                        "readAt INTEGER)",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS announcement_releases (" +
+                        "version TEXT NOT NULL PRIMARY KEY, " +
+                        "releasedAt TEXT NOT NULL, " +
+                        "notes TEXT NOT NULL, " +
+                        "readAt INTEGER)",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS announcement_meta (" +
+                        "key TEXT NOT NULL PRIMARY KEY, " +
+                        "value TEXT NOT NULL)",
+                )
+            }
+        }
+
         @Volatile
         private var instance: JuwDatabase? = null
 
@@ -682,6 +721,7 @@ abstract class JuwDatabase : RoomDatabase() {
             MIGRATION_18_19,
             MIGRATION_19_20,
             MIGRATION_20_21,
+            MIGRATION_21_22,
         )
 
         fun get(context: Context): JuwDatabase =
