@@ -28,8 +28,8 @@ import edu.jxslu.schedule.ui.jwvw.JwImportScreen
  * [EXTRA_BROWSE_URL] / [EXTRA_BROWSE_TITLE] 只对 [JwImportMode.Browse] 有意义：从各业务页
  * 的「网页核对」入口直接打开目标页，复用本窗口的电脑版预览、统一认证、返回与错误处理。
  *
- * 动画与 [SubpageActivity] 同款：打开 = 新窗口从右缘推入覆盖主窗口（slide_in_right），
- * 关闭 = 向右滑出（slide_out_right），主窗口全程原地不动。此前该窗口没配转场，
+ * 动画与 [SubpageActivity] 同款：打开 = 新窗口从右缘推入、主窗口左移 30% 作视差；
+ * 关闭 = 顶层向右滑出、主窗口从 −30% 回位（2026-12-25 起为 iOS 式视差转场）。此前该窗口没配转场，
  * 教务导入是从主界面进入频率最高的页面，缺席反而最扎眼。
  */
 class JwImportActivity : ComponentActivity() {

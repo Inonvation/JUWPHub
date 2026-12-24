@@ -1,5 +1,6 @@
 package edu.jxslu.schedule.ui.common
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,10 +13,12 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
+import edu.jxslu.schedule.ui.theme.Motion
 import edu.jxslu.schedule.ui.theme.apple.LocalAppleColors
 import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
 
@@ -47,8 +50,17 @@ fun AppFilterChip(
         return
     }
     val colors = LocalAppleColors.current
-    val background = if (selected) colors.tint.copy(alpha = 0.12f) else colors.fillSecondary
-    val content = if (selected) colors.tint else colors.labelPrimary
+    // 选中/取消选中不再硬切：底色与文字色走 180ms 状态过渡（与 AppCard 高亮同档）。
+    val background by animateColorAsState(
+        targetValue = if (selected) colors.tint.copy(alpha = 0.12f) else colors.fillSecondary,
+        animationSpec = Motion.state(),
+        label = "appleChipBackground",
+    )
+    val content by animateColorAsState(
+        targetValue = if (selected) colors.tint else colors.labelPrimary,
+        animationSpec = Motion.state(),
+        label = "appleChipContent",
+    )
     Box(
         modifier = modifier
             .clip(AppleChipShape)

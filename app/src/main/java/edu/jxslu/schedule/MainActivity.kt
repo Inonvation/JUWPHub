@@ -467,6 +467,17 @@ private data class ThemeSnapshot(
 private var themeSnapshot: ThemeSnapshot? = null
 
 /**
+ * 主题风格「重启生效」（2026-12-25 真机反馈）：进程内只读一次启动时的持久值并冻结。
+ * 外观页切换主题风格只落盘 + 提示，不触发 JuwRoot 换肤；所有窗口（主界面 / 设置 / 二级页）
+ * 本次进程保持同一风格，下次冷启动才生效。与「启动页」同属重启生效项，但主题作用于全部
+ * 窗口，所以冻结在进程级而不是窗口级。只读 [startupSnapshotBlocking]（进程首读的同一份）。
+ */
+private var effectiveThemeStyle: ThemeStyle? = null
+
+internal fun effectiveThemeStyleBlocking(): ThemeStyle =
+    effectiveThemeStyle ?: startupSnapshotBlocking().prefs.themeStyle.also { effectiveThemeStyle = it }
+
+/**
  * 启动期一次性预载的显示偏好 + 首启标记（2026-10-02 立，2026-11-06 收口）。
  *
  * 2026-12-24 补：`displayDataStore` 的进程首读已前移到 `JuwApplication.onCreate`
@@ -529,7 +540,8 @@ internal fun JuwRoot(content: @Composable () -> Unit) {
     val dynamicColor = prefs?.dynamicColor ?: snapshot.dynamicColor
     val palette = prefs?.themePalette ?: snapshot.palette
     val fontScaleLocked = prefs?.fontScaleLocked ?: snapshot.fontScaleLocked
-    val themeStyle = prefs?.themeStyle ?: snapshot.themeStyle
+    // 主题风格重启生效：不读实时 prefs.themeStyle，进程内冻结为启动时的值（见 effectiveThemeStyleBlocking）。
+    val themeStyle = remember { effectiveThemeStyleBlocking() }
     // 真值到达（或用户改了）就回写快照，供下一个窗口的首帧直接用
     if (prefs != null) {
         themeSnapshot = ThemeSnapshot(themeMode, dynamicColor, palette, fontScaleLocked, themeStyle)

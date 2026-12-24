@@ -71,6 +71,15 @@ fun AppCheckbox(
         ),
         label = "appleCheckboxPress",
     )
+    // 勾选标记弹入（不重排）：0→1 缩放 + 淡入，取消时随选中底一起收起。
+    val checkProgress by animateFloatAsState(
+        targetValue = if (checked) 1f else 0f,
+        animationSpec = spring(
+            dampingRatio = AppleMotion.PressSpringDampingRatio,
+            stiffness = AppleMotion.PressSpringStiffness,
+        ),
+        label = "appleCheckProgress",
+    )
     Box(
         modifier = modifier
             .size(44.dp)
@@ -107,7 +116,15 @@ fun AppCheckbox(
             contentAlignment = Alignment.Center,
         ) {
             if (checked) {
-                Canvas(Modifier.size(12.dp)) {
+                Canvas(
+                    Modifier
+                        .size(12.dp)
+                        .graphicsLayer {
+                            scaleX = checkProgress
+                            scaleY = checkProgress
+                            alpha = checkProgress
+                        },
+                ) {
                     val path = Path().apply {
                         moveTo(size.width * 0.06f, size.height * 0.52f)
                         lineTo(size.width * 0.40f, size.height * 0.84f)
@@ -164,6 +181,14 @@ fun AppRadioButton(
         ),
         label = "appleRadioPress",
     )
+    val dotProgress by animateFloatAsState(
+        targetValue = if (selected) 1f else 0f,
+        animationSpec = spring(
+            dampingRatio = AppleMotion.PressSpringDampingRatio,
+            stiffness = AppleMotion.PressSpringStiffness,
+        ),
+        label = "appleRadioDotProgress",
+    )
     Box(
         modifier = modifier
             .size(44.dp)
@@ -203,6 +228,11 @@ fun AppRadioButton(
                 Box(
                     modifier = Modifier
                         .size(8.dp)
+                        .graphicsLayer {
+                            scaleX = dotProgress
+                            scaleY = dotProgress
+                            alpha = dotProgress
+                        }
                         .clip(CircleShape)
                         .background(Color.White),
                 )

@@ -1,6 +1,6 @@
 ﻿# 仿 iOS 27 Liquid Glass 主题调研与 JUWPHub 优化方案
 
-> 状态：**已落地（P0–P3）**。2026-12-18 完成；真机点验项见 §10 末尾。
+> 状态：**已落地（P0–P3）+ 2026-12-25 深化（§11）+ 真机反馈修正（§12）**。2026-12-18 完成；2026-12-25 调整返回钮几何、补交互与转场细节，并按真机反馈提速转场、补液态玻璃与主题风格重启生效；点验项见 §10 末尾、§11、§12。
 > 调研日期：2026-12-18。Apple 规范以官方 HIG / WWDC / 支持文档为准；开源项目的版本、LICENSE、Star 数是当日 GitHub 页面或 API 的读数，会变化。
 > 边界：保留默认主题；保留现有苹果风底栏已经调好的几何与交互参数；不引入高版本依赖硬升级；`minSdk 26` 不变。
 
@@ -253,3 +253,86 @@ JUWPHub 现在有苹果风的**配色和少数组件外壳**，还没有形成�
 - **2026-12-19 底栏再调（用户反馈）**：`AppleDockOuterHorizontalPaddingDp` 42→48dp、`AppleDockMaxWidthDp` 340→320dp（411dp 手机栏宽 327.4→315.4dp，缩短约 12dp）；`AppleDockPressedHeightScale` 1.56→1.46（按下水滴高 74.88→70.08dp，仍高于同倍 1.393 的 66.86dp）。只改 `AppleDockGeometry.kt` 常量与文档/单测，不改动画与分层结构；`AppleDockGeometryTest` 7 例同步更新。
 - **2026-12-19 底栏再收 + 课表顶栏还原**：`AppleDockOuterHorizontalPaddingDp` 48→54dp、`AppleDockMaxWidthDp` 320→310dp（411dp 手机栏宽 315.4→303.4dp，再短约 12dp）；课表页移除 `AppleGlassTopBar`，恢复原 `WeekTopBar` 进 Scaffold topBar，去掉 `weekCollapsed` / `topInset` / 顶部让位，照原样吃 Scaffold padding；为底栏玻璃仍保留 WeekScreen 正文+背景的 `layerBackdrop`（课表背景图继续画在捕获层内，MainActivity 的 `WeekBackgroundLayer` 仅默认主题用）。`AppleGlassTopBar` 现在只服务 Today / JwHub。
 - **2026-12-19 提交前审查修正**：① 三页不再共用同一份 `LayerBackdrop`：MainActivity 给 Today / Week / JwHub 各建一份，按路由用 `CompositionLocalProvider(LocalAppleBackdrop provides …)` 下发，底栏按当前路由取对应那一份。原因：NavHost 淡入淡出时新旧两页同时组合，共用一份会并发写同一个 GraphicsLayer，旧页 `onDetach` 还会把 `layerCoordinates` 清空，底栏/顶栏可能丢失模糊捕获。② `SettingSwitchRow` 调用 `AppSwitch` 时传 `dimWhenDisabled = false`：整行禁用透明度由 Row 统一乘 0.45，避免和开关内部再乘一次叠成约 0.20。
+
+## 11. 2026-12-25 深化：返回键几何、交互动效与转场
+
+> 触发：用户反馈「每个界面的左上角返回按钮太靠边」「各种操作返回的交互细节动画不够」「组件尽量参考成熟组件库」。
+> 调研日期 2026-12-25；官方 HIG 只给原则（≥44pt 命中区、交互式玻璃点击缩放回弹），下方返回钮 16pt / 40–44dp、视差 30%、弹簧数值均来自第三方实测或开源库源码，**不是 Apple 公布值**。来源见本节末尾。
+
+### 11.1 调研结论（官方 + 开源库）
+
+- **官方口径**：Liquid Glass 是功能层材质，只用于导航/控件；`regular` 负责可读性，`clear` 只用于媒体背景且亮背景要加 35% 暗遮罩；避免 glass-on-glass。iOS 27 改的是材质渲染（更强扩散、暗色边缘 + 更亮高光）、透明度滑杆与滚动时工具栏一致性，**交互结构、转场方式与控件尺寸没有公开变化**。
+- **返回钮**（第三方对 iOS 26/27 真机界面实测）：Ø44pt 玻璃圆钮、只放 chevron、距屏幕左缘 **16pt**，与右侧动作同边距；官方硬约束是命中区 ≥44×44pt。
+- **导航转场**（Glasmio 对 iOS 27 `_UINavigationParallaxTransition` 的逆向）：前景页满宽位移；下层页同向位移约 **30% 屏宽**；无缩放；非交互转场为临界阻尼弹簧（response ≈ 0.3s）；根 Tab 之间是淡入淡出。
+- **按压**：交互式玻璃按钮点击时缩放回弹；Kyant0 `InteractiveHighlight` 按压进度 `spring(0.5, 300)`；列表行/普通内容卡片不做缩放，只做 ≤6–8% 背景高亮。
+- **开关**（compose-hig `CupertinoSwitch` / Kyant0 `LiquidToggle`）：拖动跟手 `fraction += dx / dragWidth`、夹 0..1，松手 ≥0.5 吸附到 1；状态真正变化时发 `SelectionChanged` 触感。
+- **分段控件**（compose-hig `CupertinoSegmentedControl`）：拖动 `dx / itemStep` 跟手，松手四舍五入吸附并回调一次；静止托片为不透明纯色，不做折射。
+
+### 11.2 开源库横评（2026-12-25 核对）
+
+| 项目 | 许可 / 最新版本 | 工具链门槛 | 本轮怎么用 |
+|---|---|---|---|
+| [Kyant0/AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass) | Apache-2.0 / backdrop 2.0.2（2026-12-02） | Compose 1.13 | 继续用已 vendored 的 1.0.6，不升级；参考 `LiquidToggle` / `LiquidButton` / `InteractiveHighlight` 的拖动与按压参数 |
+| [ienground/compose-hig](https://github.com/ienground/compose-hig) | Apache-2.0 / v27.3.0（2026-12-15） | Kotlin 2.5.0、CMP 1.13、minSdk 29 | 只读参考：`CupertinoSwitch` / `CupertinoSegmentedControl` 的拖动跟手与吸附；不引依赖 |
+| [NEORUAA/Glasmio](https://github.com/NEORUAA/Glasmio) | Apache-2.0 / 0.1.7（2026-12-16） | JDK 21、API 31+、NDK/CMake | 参数来源：`ios-navigation-motion.md`（视差 30%、弹簧）、`native-materials.md`（按压缩放/高光）、`design-reference.md`（控件几何）；不引依赖 |
+| [compose-miuix-ui/miuix](https://github.com/compose-miuix-ui/miuix) | Apache-2.0 / 0.9.5-rc06 | Kotlin 2.5 / CMP 1.13 | 视觉语言不对口（MIUI/HyperOS），不作基准 |
+| [itshedimisawi/vitro](https://github.com/itshedimisawi/vitro)、[styropyr0/PrismalAGSL](https://github.com/styropyr0/PrismalAGSL) | Apache-2.0 / MIT | Compose 1.11–1.12+、Kotlin 2.4+ | 只读参考降级分档；不引依赖 |
+
+结论不变：**当前 Kotlin 2.1.21 + Compose BOM 2024.10 + minSdk 26 一个都不能直接消费**；继续把调研当参数表，不新增依赖。
+
+### 11.3 本轮落地清单
+
+| 区域 | 改动 | 文件 |
+|---|---|---|
+| 返回钮几何 | 顶栏 44dp 不变；返回钮触控 44dp、可视圆底 36→**40dp**，外框 start padding 4→**14dp**（圆底左缘 8→**16dp**，与页面 16dp 左边距、今日页菜单钮一致）；右侧动作 end padding 4→**12dp**，使 48dp 动作按钮中心（36dp）与返回钮中心对齐 | `ui/theme/apple/AppleChrome.kt`、`AppleMotion.kt`（`AppleChromeMetrics`） |
+| 返回钮按压 | 裸 `IconButton`（M3 涟漪）→ 自绘 `AppleCircleBackButton`：缩到 0.92 弹簧回弹 + `haptics.tap()`；2026-12-25 晚按真机反馈改为 Kyant drawBackdrop 液态玻璃（vibrancy/blur/按压 lens/Highlight/Shadow，自捕获圆底，无 tint 描边），见 §12 | `AppleChrome.kt` |
+| 引导页顶栏 | 苹果风下 `OnboardingTopBar` 的「上一步」复用同一枚 `AppleCircleBackButton` 与 14dp start padding；默认主题保持原 4dp + 裸 IconButton | `ui/onboarding/OnboardingScreen.kt` |
+| 二级页顶栏细线 | `scrolled` 细线由突变改为 160ms 淡入淡出（绘制期读动画值，不重组） | `AppleChrome.kt` |
+| 窗口转场 | 打开：`slide_in_right`（100%→0，240ms）+ 主窗口 `slide_out_left`（0→−30%，240ms）；关闭：`slide_in_from_left`（−30%→0，200ms）+ `slide_out_right`（0→100%，200ms）；两侧统一 `interpolator/ios_nav_ease.xml`（cubic-bezier(0.32,0.72,0,1)）。API ≤33 的 `overridePendingTransition` 同步两侧资源；`stay_still` 仅用于拉起外部应用期间抑制；`SettingsActivity.start` 补 `applySubpageOpenTransition`（≤33 进入动画） | `WindowTransitions.kt`、`res/anim/*`、`res/interpolator/ios_nav_ease.xml`、`SettingsActivity.kt` |
+| 开关 | 新增按住拇指横向拖动跟手：按住行程 26dp（拇指 30dp 按住态），`appleSwitchDragFraction` 折算并夹 0..1；松手按「高速甩动 ±400dp/s 优先，否则行程过半」吸附，弹簧 500/0.85 归位；触感收进 `AppSwitch`（两种主题都在值真正变化时 `haptics.toggle()` 一次），`SettingSwitchRow` / `EbikeSettingsSheet` 删除重复触感 | `ui/common/AppSwitch.kt`、`SettingsUi.kt`、`EbikeSettingsSheet.kt` |
+| 分段控件 | `AppleSegmentedControl` 支持横向拖动跨段：托片绘制期读 `indicator`/`dragFraction` 跟手，松手 `appleSegmentedSnapTarget` 四舍五入吸附并只回调一次 `onSelect`；拖动跨段发 `haptics.dragTick()`；选中触感统一收进 `SettingChoiceRow`（两种主题一次），外观页删除 3 处重复 `haptics.toggle()` | `ui/common/AppleSegmentedControl.kt`、`SettingsUi.kt`、`AppearanceSettingsScreen.kt` |
+| 按钮按压 | `AppleButton` 与 `AppButtons` 的苹果风分支叠按压缩放 0.97（弹簧 700/0.7，缩放层在最外层让底色一起缩）；`appPressable` 新增可选 `interactionSource`（复用按压源），抬手高亮曲线改 decelerate；列表行/卡片仍只做底色覆盖不缩放 | `ui/common/AppleButton.kt`、`AppButtons.kt`、`AppPressable.kt` |
+| 选择控件/Chip | Checkbox 勾、Radio 圆点改为 0→1 缩放淡入；FilterChip 选中/未选底色与文字色走 `Motion.state()` 180ms 过渡 | `AppSelectionControls.kt`、`AppChip.kt` |
+| 清理 | 删除全仓 0 调用的 `PageBackButton` 与 `KvcxOrdersScreen` 未用 import（返回钮只剩 `AppleCircleBackButton` 一条路径） | `PageScaffold.kt`、`KvcxOrdersScreen.kt` |
+
+**明确未做**：不引任何新依赖；不升级 vendored backdrop；不改已验收的玻璃底栏参数；不改 Tab 切换（保持 180ms 交叉淡入淡出）；不做 App 自驱跟手返回、不做 iOS 边缘滑动返回；不重写 M3 `ModalBottomSheet`（其内部动画无公开 spec 入口）；不改 `XgForm` / `JwImport` 等顶栏按钮的业务语义；未逐个迁移 97 处裸 `IconButton` 与 78 处手写 `clickable`（留待后续按页面收敛）。
+
+### 11.4 验证
+
+- 单测：新增 `AppleMotionTest` 4 例（返回钮 16dp 几何与中心对齐、按压缩放 token、开关拖动折算夹紧、分段四舍五入吸附）；全量 `2579 tests / 0 failures`。
+- 构建：`:app:assembleDebug --offline` 通过；`scripts/check-motion-literals.ps1` 0 命中；`scripts/find_duplicate_kt.ps1` 无新增重复。
+- 模拟器冒烟（API 35 `jw35`，浅色，无窗口）：默认主题设置页仍为 M3 原样；切苹果风后设置页 / 外观页返回圆钮左缘约 16dp、标题居中、开关绿色；`input swipe` 实测开关拖动关→开、启动页分段拖动 今日→课表→今日、点返回回到设置页均生效，logcat 无 FATAL。
+- 未验：真机手感（按压回弹、拖动跟手、触感强度）、转场视差在真机 / HyperOS 预测性返回下的实际观感、深色主题、API ≤33 的 `overridePendingTransition` 两侧资源、系统「关闭动画」下表现、帧率对比。
+
+### 11.5 来源（访问日期 2026-12-25）
+
+- Apple HIG：[Materials](https://developer.apple.com/design/human-interface-guidelines/materials)、[Buttons](https://developer.apple.com/design/human-interface-guidelines/buttons)、[Toggles](https://developer.apple.com/design/human-interface-guidelines/toggles)、[Segmented controls](https://developer.apple.com/design/human-interface-guidelines/segmented-controls)、[Motion](https://developer.apple.com/design/human-interface-guidelines/motion)、[Playing haptics](https://developer.apple.com/design/human-interface-guidelines/playing-haptics)；[WWDC25 284](https://developer.apple.com/videos/play/wwdc2025/284/)、[WWDC25 219](https://developer.apple.com/videos/play/wwdc2025/219/)、[WWDC26 Keynote](https://developer.apple.com/videos/play/wwdc2026/101/)
+- 第三方实测/逆向：[Glasmio ios-navigation-motion.md](https://github.com/NEORUAA/Glasmio/blob/main/docs/ios-navigation-motion.md)、[native-materials.md](https://github.com/NEORUAA/Glasmio/blob/main/docs/native-materials.md)、[design-reference.md](https://github.com/NEORUAA/Glasmio/blob/main/docs/design-reference.md)、[Message UI 实测](https://imessage.swerdlow.dev/components/ios-details)
+- 开源实现：[compose-hig CupertinoSwitch.kt](https://github.com/ienground/compose-hig/blob/main/hig/src/commonMain/kotlin/zone/ien/hig/CupertinoSwitch.kt)、[CupertinoSegmentedControl.kt](https://github.com/ienground/compose-hig/blob/main/hig/src/commonMain/kotlin/zone/ien/hig/CupertinoSegmentedControl.kt)、[Kyant0 LiquidToggle.kt](https://github.com/Kyant0/AndroidLiquidGlass/blob/kmp/app/src/commonMain/kotlin/com/kyant/backdrop/catalog/components/LiquidToggle.kt)、[InteractiveHighlight.kt](https://github.com/Kyant0/AndroidLiquidGlass/blob/kmp/app/src/commonMain/kotlin/com/kyant/backdrop/catalog/utils/InteractiveHighlight.kt)
+
+## 12. 2026-12-25 真机反馈修正（第二轮）
+
+> 真机（Redmi K70，debug 包）点验后的五条反馈：① 进入/返回动画太慢；② VPN/代理检测行的副标题折成两行；③ 返回钮不要蓝色描边、要像导航栏那样的液态玻璃，开关也要有液态玻璃效果；④ 主题风格切换应重启生效并提示；⑤ 组件尽量用现成组件库的实现。
+
+### 12.1 改动
+
+| 反馈 | 处理 | 文件 |
+|---|---|---|
+| 转场太慢 | 打开 340→**240ms**、关闭 300→**200ms**，视差与 stay_still 同步收紧；曲线仍为 interpolator/ios_nav_ease（cubic-bezier(0.32,0.72,0,1)） | es/anim/slide_in_right.xml、slide_out_right.xml、slide_out_left.xml、slide_in_from_left.xml、stay_still.xml、WindowTransitions.kt |
+| 设置副标题折两行 | SettingItem / SettingSwitchRow / SettingChoiceRow 的副标题统一 maxLines = 1 + Ellipsis（全局生效）；VPN 行改为「检测到 VPN 或代理时暂停联网」，主设置页与外观页其余超长副标题同步精简；规则写入 ui-common.md：设置说明控制在一行以内 | ui/common/SettingsUi.kt、ui/me/SettingsScreen.kt、ui/me/hub/AppearanceSettingsScreen.kt、.agents/rules/ui-common.md |
+| 返回钮蓝色描边 | 去掉 order(tint 16%)；AppleCircleBackButton 改为 Kyant backdrop drawBackdrop 液态玻璃：40dp 圆底基色自捕获（layerBackdrop）→ 玻璃层兄弟节点采样，ibrancy + blur + 按压 lens、Highlight.Default 亮边、轻投影、按压内阴影，表面色 glassSurface（浅：白 66%，深：白 10%），按压时表面变清透并缩到 0.92 | ui/theme/apple/AppleChrome.kt、AppleTokens.kt |
+| 开关要有液态玻璃 | 按上游 LiquidToggle 思路：轨道（60×30dp 胶囊）挂 layerBackdrop 自捕获，拇指改为 drawBackdrop 玻璃层——静置表面纯白，按住/拖动时表面随 pressProgress 淡出、lens 折射轨道色并叠内阴影与高光；轨道/拇指改为兄弟节点，避免自采样递归；几何、拖动跟手与触感不变 | ui/common/AppSwitch.kt |
+| 主题风格应重启生效 | JuwRoot 不再读实时 prefs.themeStyle，改为 effectiveThemeStyleBlocking()：进程内只取一次启动快照并冻结（所有窗口一致）；外观页「主题风格」tag 改「重启生效」、副标题改「苹果风配色与组件，重启应用后生效」，选中即落盘并提示「已保存，重启应用后生效」；ppleStyle 取冻结值，不即时换肤 | MainActivity.kt、ui/me/hub/AppearanceSettingsScreen.kt、DisplayPrefsModels.kt、ThemeStyle.kt |
+
+关于「用现成组件库」：上游 Kyant0 2.x 的 LiquidToggle / LiquidButton 需要 Compose 1.13（本项目 BOM 2024.10 / Compose 1.7.4），不能直接引依赖；本轮把其**实现方式**移植到已 vendored 的 backdrop 1.0.6 API 上（drawBackdrop + layerBackdrop + Highlight/Shadow/InnerShadow + lens/blur，与玻璃底栏同源），没有新增第三方依赖。上游 LiquidToggle 采样整页 backdrop，这里只采样控件自身基色层（不录整页），静止拇指仍为纯白（与 Glasmio 实测 iOS 一致），按压时才显出折射。
+
+### 12.2 验证
+
+- 全量单测 2579 tests / 0 failures；:app:assembleDebug --offline 通过。
+- 模拟器（API 35 jw35，浅色苹果风）实测：外观页/设置页返回圆钮为无蓝边的玻璃圆钮（白色高光边 + 轻阴影）；按住「触感反馈」开关 500ms 截图，拇指变为半透明玻璃并透出绿色轨道；切换「默认主题」后弹出「已保存，重启应用后生效」且页面保持苹果风（不即时换肤），再切回「苹果风」；设置页 VPN 行与其余副标题全部单行；logcat 无 FATAL / StackOverflow。
+- 未验：真机转场 240/200ms 的实际手感与帧率、按压玻璃折射强度、深色主题玻璃表面、API ≤33 无 lens 时的观感（退化为 Highlight + 表面色）、主题风格「冷启动后生效」的真机复验（模拟器只验到提示与不即时换肤）。
+
+### 12.3 来源
+
+- Kyant0 上游组件源码（2026-12-25 读取）：[LiquidToggle.kt](https://github.com/Kyant0/AndroidLiquidGlass/blob/kmp/app/src/commonMain/kotlin/com/kyant/backdrop/catalog/components/LiquidToggle.kt)、[LiquidButton.kt](https://github.com/Kyant0/AndroidLiquidGlass/blob/kmp/app/src/commonMain/kotlin/com/kyant/backdrop/catalog/components/LiquidButton.kt)、[InteractiveHighlight.kt](https://github.com/Kyant0/AndroidLiquidGlass/blob/kmp/app/src/commonMain/kotlin/com/kyant/backdrop/catalog/utils/InteractiveHighlight.kt)
+- 本项目 vendored 库：pp/src/main/java/com/kyant/backdrop/（backdrop 1.0.6，Apache-2.0，见 	hird_party/kyant-backdrop/README.md）

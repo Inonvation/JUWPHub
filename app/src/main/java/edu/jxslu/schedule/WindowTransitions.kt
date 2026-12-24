@@ -14,9 +14,16 @@ import android.os.Build
  * - **API 33 及以下**：平台没有这套机制，照旧由启动方 / 关闭方调 `overridePendingTransition`。
  *
  * **不动的那一侧要给 [R.anim.stay_still]，不能传 0**（2026-09-26 修：二级页返回没有
- * 跟手预览）。覆盖语义只需要那一侧「不动」，但 0 的含义是「这一侧没有动画资源」，
- * 跟手预览两边都得有可驱动的动画才接力得出来；缺一侧时手势全程没有预览、松手才切页。
- * 静止动画是 0 → 0 位移，与传 0 的观感一致。
+ * 跟手预览）。0 的含义是「这一侧没有动画资源」，跟手预览两边都得有可驱动的动画才接力
+ * 得出来；缺一侧时手势全程没有预览、松手才切页。静止动画是 0 → 0 位移。
+ *
+ * **2026-12-25 起改为 iOS 式视差转场**：打开 = 新窗口从右缘整页推入 + 下方主窗口左移
+ * 30%（`slide_out_left`）；关闭 = 顶层窗口右滑退出 + 下方主窗口从 -30% 回位
+ * （`slide_in_from_left`）。两侧共用 `interpolator/ios_nav_ease`（cubic-bezier
+ * (0.32, 0.72, 0, 1)）与 240/200ms（2026-12-25 真机反馈“太慢”后由 340/300ms 收紧）。
+ * 依据：第三方对 iOS 27 导航转场的实测（前景满宽位移、
+ * 下层约 30% 同向视差、无缩放、临界阻尼弹簧）。只做窗口级平移，不改页面自身组合状态；
+ * 拉起外部应用期间仍用 [R.anim.stay_still] 把两侧都压成静止。
  *
  * **别在 34+ 上调 `overridePendingTransition`**：那是已废弃 API，只要调了，系统就认为这个
  * App 没适配预测性返回，把手势预览整个关掉。2026-09-23 在 Redmi K70（Android 16）上对比过：
@@ -24,16 +31,16 @@ import android.os.Build
  */
 internal fun Activity.enablePredictiveBackTransitions() {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-        // 打开：新窗口从右缘推入，主窗口原地不动
+        // 打开：新窗口从右缘推入，主窗口左移 30% 作视差
         overrideActivityTransition(
             Activity.OVERRIDE_TRANSITION_OPEN,
             R.anim.slide_in_right,
-            R.anim.stay_still,
+            R.anim.slide_out_left,
         )
-        // 关闭：被露出的主窗口原地不动，本窗口向右滑出
+        // 关闭：被露出的主窗口从左侧视差位回位，本窗口向右滑出
         overrideActivityTransition(
             Activity.OVERRIDE_TRANSITION_CLOSE,
-            R.anim.stay_still,
+            R.anim.slide_in_from_left,
             R.anim.slide_out_right,
         )
     }
@@ -44,7 +51,7 @@ internal fun applySubpageOpenTransition(context: Context) {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
     (context as? Activity)?.let {
         @Suppress("DEPRECATION")
-        it.overridePendingTransition(R.anim.slide_in_right, 0)
+        it.overridePendingTransition(R.anim.slide_in_right, R.anim.slide_out_left)
     }
 }
 
@@ -52,7 +59,7 @@ internal fun applySubpageOpenTransition(context: Context) {
 internal fun applySubpageCloseTransition(activity: Activity) {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
     @Suppress("DEPRECATION")
-    activity.overridePendingTransition(0, R.anim.slide_out_right)
+    activity.overridePendingTransition(R.anim.slide_in_from_left, R.anim.slide_out_right)
 }
 
 /**

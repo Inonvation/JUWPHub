@@ -1,4 +1,4 @@
-﻿# 导航 · 窗口 · 二级页
+# 导航 · 窗口 · 二级页
 
 作用域：改 `MainActivity` / `SubpageActivity` 的启动姿势、二级页过渡、悬浮导航栏、课表页背景图的层级时读。规格见 DESIGN §3.1 / §4.21 / §4.22。
 
@@ -141,6 +141,7 @@
 
 ## 二级页过渡分两套
 
+- **2026-12-25 起是 iOS 式视差转场**（`WindowTransitions.kt` + `res/anim/`，参数依据见 `design/ios27-glass-theme-plan.md` §11）：打开 = 新窗口 `slide_in_right`（100%→0，**240ms**）+ 下方主窗口 `slide_out_left`（0→−30%，240ms）；关闭 = 顶层 `slide_out_right`（0→100%，**200ms**）+ 下方主窗口 `slide_in_from_left`（−30%→0，200ms）。两侧统一用 `res/interpolator/ios_nav_ease.xml`（cubic-bezier(0.32,0.72,0,1)，近似 iOS 非交互临界阻尼弹簧）。**2026-12-25 真机反馈“太慢”后由 340/300ms 收紧到 240/200ms，别再调慢**。API ≤33 的 `overridePendingTransition` 也传两侧资源；`SettingsActivity.start` 已补 `applySubpageOpenTransition`。只做窗口级平移，不改页面组合状态；`stay_still` 现在只用于拉起外部应用期间抑制本窗口过渡（`suppressTransitionsForExternalLaunch`），不要再把它当正常打开/关闭过渡传回去。
 - **二级页过渡分两套**（2026-09-23，DESIGN §3.1，实现在 `WindowTransitions.kt`）：
   API 34+ 由窗口自己 `overrideActivityTransition` 声明，API 33 及以下才用 `overridePendingTransition`。
   **34+ 上调旧 API 会把跟手预览关掉**：它是已废弃 API，调了等于声明「未适配」，

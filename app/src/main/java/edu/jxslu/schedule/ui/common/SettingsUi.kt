@@ -44,6 +44,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -440,6 +441,9 @@ fun SettingItem(
                 style = MaterialTheme.typography.bodySmall,
                 color = secondarySettingColor(),
                 modifier = Modifier.padding(top = 2.dp),
+                // 设置说明一律单行（2026-12-25 用户口径）：超出省略，不允许折成两行撑高行高。
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
         if (value != null) {
@@ -526,7 +530,6 @@ fun SettingSwitchRow(
     /** false 时禁用但仍保持完整对比度（如苹果风固定开启、不可关闭的开关）。 */
     dimWhenDisabled: Boolean = true,
 ) {
-    val haptics = rememberAppHaptics()
     Row(
         modifier = modifier
             .settingsRow(if (icon != null) 42 else 0)
@@ -548,6 +551,8 @@ fun SettingSwitchRow(
                     style = MaterialTheme.typography.bodySmall,
                     color = secondarySettingColor(),
                     modifier = Modifier.padding(top = 2.dp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -557,10 +562,8 @@ fun SettingSwitchRow(
             // 整行禁用态的透明度由外层 Row 的 alpha 统一控制；AppSwitch 自己再 dim 一次会叠成
             // 0.45×0.45≈0.20，比同行标题淡一档。`dimWhenDisabled` 在本行的语义已由上方 `.then(...)` 处理。
             dimWhenDisabled = false,
-            onCheckedChange = {
-                haptics.toggle()
-                onCheckedChange(it)
-            },
+            // 触感由 AppSwitch 在值真正变化时统一触发（2026-12-25），调用方不再重复震。
+            onCheckedChange = onCheckedChange,
         )
     }
 }
@@ -583,6 +586,13 @@ fun SettingChoiceRow(
     /** 标题右侧的作用域 / 生效时机标签（如「重启生效」），见 [SettingsTag]。 */
     titleTag: String? = null,
 ) {
+    val haptics = rememberAppHaptics()
+    // 两种主题的选中触感都在这里统一触发一次：默认主题的 M3 分段按钮本身不震，
+    // 苹果风由 AppleSegmentedControl 在点按/拖动落定时回调本 lambda（拖动跨格另走 dragTick）。
+    val selectWithHaptic: (Int) -> Unit = { index ->
+        haptics.toggle()
+        onSelect(index)
+    }
     Column(modifier = modifier.settingsRow(if (icon != null) 42 else 0).fillMaxWidth()) {
         // 标题块与 [SettingSwitchRow] / [SettingItem] 同行高：图标底座与标题的落点
         // 与卡内其余行一致，不会因为下面多一条分段控件而整体上浮
@@ -601,11 +611,13 @@ fun SettingChoiceRow(
                 TaggedTitle(title = title, tag = titleTag)
                 if (subtitle != null) {
                     Text(
-                    subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = secondarySettingColor(),
-                    modifier = Modifier.padding(top = 2.dp),
-                )
+                        subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = secondarySettingColor(),
+                        modifier = Modifier.padding(top = 2.dp),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }
@@ -614,7 +626,7 @@ fun SettingChoiceRow(
             AppleSegmentedControl(
                 options = options,
                 selectedIndex = selectedIndex,
-                onSelect = onSelect,
+                onSelect = selectWithHaptic,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 8.dp, bottom = SettingsRowVerticalPadding),
@@ -626,7 +638,7 @@ fun SettingChoiceRow(
                 options.forEachIndexed { index, label ->
                     SegmentedButton(
                         selected = index == selectedIndex,
-                        onClick = { onSelect(index) },
+                        onClick = { selectWithHaptic(index) },
                         // 不显示选中对勾：选中段自带填充色，图标徒增视觉噪音
                         icon = {},
                         shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size),

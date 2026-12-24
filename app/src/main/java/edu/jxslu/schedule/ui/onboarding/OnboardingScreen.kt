@@ -138,6 +138,9 @@ import edu.jxslu.schedule.ui.common.emphasizedText
 import edu.jxslu.schedule.ui.jwvw.JwImportResultBus
 import edu.jxslu.schedule.ui.theme.rememberAnimationsEnabled
 import edu.jxslu.schedule.ui.theme.semanticColors
+import edu.jxslu.schedule.ui.theme.apple.AppleChromeMetrics
+import edu.jxslu.schedule.ui.theme.apple.AppleCircleBackButton
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -591,19 +594,30 @@ private fun OnboardingTopBar(
     showSkip: Boolean,
     onSkipAll: () -> Unit,
 ) {
+    val apple = LocalAppleStyle.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 2.dp),
+            .padding(
+                // 苹果风与二级页顶栏同一枚圆钮、同一视觉左边距（16dp）；默认主题保持原 4dp。
+                start = if (apple) AppleChromeMetrics.BackStartPaddingDp.dp else 4.dp,
+                end = if (apple) AppleChromeMetrics.ActionsEndPaddingDp.dp else 4.dp,
+                top = 4.dp,
+                bottom = 2.dp,
+            ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (showBack) {
-            IconButton(onClick = onBack) {
-                Icon(
-                    HugeIcons.ArrowLeft02,
-                    contentDescription = "上一步",
-                    modifier = Modifier.size(22.dp),
-                )
+            if (apple) {
+                AppleCircleBackButton(onClick = onBack, contentDescription = "上一步")
+            } else {
+                IconButton(onClick = onBack) {
+                    Icon(
+                        HugeIcons.ArrowLeft02,
+                        contentDescription = "上一步",
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
             }
         } else {
             Spacer(Modifier.width(44.dp))

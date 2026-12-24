@@ -1,6 +1,10 @@
 package edu.jxslu.schedule.ui.common
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -18,15 +22,19 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import edu.jxslu.schedule.ui.theme.apple.AppleMotion
 import edu.jxslu.schedule.ui.theme.apple.LocalAppleColors
 import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
 
@@ -169,13 +177,32 @@ private fun AppleFilledButtonBox(
     }
     val dimmed = colors == null && !enabled
     val padding = contentPadding ?: AppleButtonDefaultPadding
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    // 与 AppleButton 同一按压语言：按下轻缩 0.97 并弹簧回弹；缩放层在最外层，底色与文字一起缩。
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled) AppleMotion.PressScaleButton else 1f,
+        animationSpec = spring(
+            dampingRatio = AppleMotion.PressSpringDampingRatio,
+            stiffness = AppleMotion.PressSpringStiffness,
+        ),
+        label = "appleFilledButtonScale",
+    )
     Row(
         modifier = modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .alpha(if (dimmed) 0.45f else 1f)
             .defaultMinSize(minHeight = 44.dp)
             .clip(shape)
             .background(container, shape)
-            .appPressable(enabled = enabled, onClick = onClick)
+            .appPressable(
+                enabled = enabled,
+                onClick = onClick,
+                interactionSource = interactionSource,
+            )
             .padding(padding),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,

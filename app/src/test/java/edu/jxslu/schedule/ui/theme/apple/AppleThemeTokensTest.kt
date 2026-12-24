@@ -49,4 +49,15 @@ class AppleThemeTokensTest {
             assertEquals(colors.switchOn, AppleStyle.positive(dark))
         }
     }
+
+    @Test
+    fun `小尺寸玻璃控件的表面色浅深各自独立`() {
+        val light = appleColors(dark = false)
+        val dark = appleColors(dark = true)
+        // 返回圆钮玻璃表面：浅色偏白半透、深色只叠很淡的白（2026-12-25 液态玻璃返回钮/开关）。
+        // Color 的 alpha 以 8 位存储（0.66 → 168/255 ≈ 0.6588），容差放到 0.01。
+        assertEquals(0.66f, light.glassSurface.alpha, 0.01f)
+        assertEquals(0.10f, dark.glassSurface.alpha, 0.01f)
+        assertTrue(light.glassSurface.alpha > dark.glassSurface.alpha)
+    }
 }

@@ -142,6 +142,8 @@ fun EmptyHint(
             body,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+            // 正文多行时与标题同轴居中（2026-12-25：今日页空态改成流式后正文折行，左对齐显得歪）。
+            textAlign = TextAlign.Center,
         )
         if (actionLabel != null && onAction != null) {
             Spacer(modifier = Modifier.height(12.dp))

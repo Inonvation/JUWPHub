@@ -7,6 +7,8 @@ package edu.jxslu.schedule.domain
  *   底部导航栏按苹果风渲染，尚未单独改造的业务页面先继承苹果配色与圆角。
  *
  * [id] 是落盘稳定标识，只增不改；颜色与圆角在 `ui/theme/apple/`。
+ * 2026-12-25 起切换后**重启生效**（外观页提示「已保存，重启应用后生效」），进程内由
+ * `effectiveThemeStyleBlocking()` 冻结。
  */
 enum class ThemeStyle(val id: String, val label: String) {
     Default("default", "默认主题"),

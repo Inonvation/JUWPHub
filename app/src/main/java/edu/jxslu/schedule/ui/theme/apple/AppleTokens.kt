@@ -45,6 +45,11 @@ internal data class AppleColors(
     /** API 26–30 / 省电 / 低内存的 C 档：不透明磨砂替代，禁止再裸出 40% 透明底。 */
     val glassFallback: Color,
     val glassFallbackRim: Color,
+    /**
+     * 小尺寸液态玻璃控件（返回圆钮等）叠在 backdrop 上的表面色：
+     * 浅色偏白半透、深色只叠一层很淡的白。按压时表面会再变清透，让折射与高光透出来。
+     */
+    val glassSurface: Color,
     val purple: Color,
     val gray: Color,
 )
@@ -69,6 +74,7 @@ private val AppleLightColors = AppleColors(
     glassTint = Color(0xFFFAFAFA).copy(alpha = 0.40f),
     glassFallback = Color(0xFFFAFAFA).copy(alpha = 0.96f),
     glassFallbackRim = Color(0xFF000000).copy(alpha = 0.08f),
+    glassSurface = Color.White.copy(alpha = 0.66f),
     purple = Color(0xFFAF52DE),
     gray = Color(0xFF8E8E93),
 )
@@ -91,6 +97,7 @@ private val AppleDarkColors = AppleColors(
     glassTint = Color(0xFF121212).copy(alpha = 0.40f),
     glassFallback = Color(0xFF1C1C1E).copy(alpha = 0.96f),
     glassFallbackRim = Color(0xFFFFFFFF).copy(alpha = 0.16f),
+    glassSurface = Color.White.copy(alpha = 0.10f),
     purple = Color(0xFFBF5AF2),
     gray = Color(0xFF98989D),
 )

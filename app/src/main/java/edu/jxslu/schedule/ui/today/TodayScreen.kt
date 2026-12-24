@@ -18,6 +18,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -34,8 +35,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -1186,23 +1189,20 @@ private fun QzxyEntrySheetHost(
 }
 
 /**
- * 今日页居中态（加载/空态）共用外壳：`weight(1f)` 居中区 + 贴底固定区。
- * 抽出统一壳是为了防再犯「Box 少 fillMaxWidth 贴左」的错——居中容器只有一处定义。
+ * 今日页加载态外壳：`weight(1f)` 居中区（加载态没有贴底区）。
+ * 空态自 2026-12-25 起改走 [TodayEmptyFlow]：空态提示不再垂直居中占满整屏、
+ * 收件箱卡也不再被顶到屏幕底部。抽出统一壳是为了防再犯「Box 少 fillMaxWidth 贴左」的错。
  */
 @Composable
 private fun TodayCenteredShell(
     /** 顶部更新卡：有可更新版本时压在居中提示之上，空态 / 加载态也保持今日页第一项。 */
     topContent: (@Composable () -> Unit)? = null,
-    /** 贴底常驻内容（收件箱卡，含报修状态行）：空态也要有（余额预警不依赖学期）。 */
-    bottomContent: (@Composable () -> Unit)? = null,
     topInset: Dp = 0.dp,
     content: @Composable () -> Unit,
 ) {
     // 顶部/底部的避让由外层刷新容器给（2026-09-23 起），这里不再吃 Scaffold 的 padding
     val clearance = LocalBottomBarClearance.current
-    // 净空垫在整列底部，而不是只垫居中区：空态/加载态的贴底收件箱卡也在这列里，
-    // 只垫居中区时卡的最后一行会被悬浮胶囊压住（2026-11-05 用户报「界面被挤压」）。
-    // 两种写法下居中区的高度相同（都少掉 clearance 这一段），居中内容的位置不变。
+    // 净空垫在整列底部，居中区高度少掉 clearance 这一段，居中内容的位置不变。
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -1219,7 +1219,33 @@ private fun TodayCenteredShell(
         ) {
             content()
         }
-        bottomContent?.invoke()
+    }
+}
+
+/**
+ * 今日页空态（未开学 / 课表为空 / 不在本学期）的流式外壳（2026-12-25）。
+ *
+ * 此前空态与加载态共用 [TodayCenteredShell]：空态提示被 `weight(1f)` 放在整屏正中，
+ * 收件箱卡钉在悬浮底栏上方，中间留出一大片空白，像两段互不相干的内容。
+ * 现在改成自然流：顶部可选更新卡 → 固定呼吸位 → 空态提示 → 推荐卡 → 收件箱卡，
+ * 全部紧挨着排在标题下方；内容超过一屏时可滚动，底部照旧让出悬浮底栏净空
+ * （`LocalBottomBarClearance`，不垫的话最后一行会被胶囊压住）。
+ */
+@Composable
+private fun TodayEmptyFlow(
+    topContent: (@Composable () -> Unit)? = null,
+    topInset: Dp = 0.dp,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val clearance = LocalBottomBarClearance.current
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(top = topInset, bottom = clearance),
+    ) {
+        topContent?.invoke()
+        content()
     }
 }
 
@@ -1241,9 +1267,8 @@ private fun TodayLoadingContent(
 }
 
 /**
- * 空态（未开学 / 课表为空）：居中提示 + 底部固定区。
- * 快捷方式网格与开水卡在空态也上桌（DESIGN §3.3/§3.8）——假期恰是取件码高频时段，
- * 课表为空不等于入口该消失。
+ * 空态（未开学 / 课表为空）：流式提示 + 紧跟其后的推荐 / 收件箱卡（2026-12-25 起不再贴底）。
+ * 「猜你想用」与收件箱卡在空态也上桌——余额预警、取件码这些信息不依赖学期。
  */
 @Composable
 private fun TodayEmptyContent(
@@ -1263,27 +1288,26 @@ private fun TodayEmptyContent(
     onOpenUpdate: () -> Unit = {},
     topInset: Dp = 0.dp,
 ) {
-    val bottom: @Composable () -> Unit = {
-        Column {
-            // 推荐卡的落点与正常内容一致：收件箱列表正上方；空态也挂，因为它只依赖时间 / 课程 / 订单
-            guessPick?.let { pick ->
-                GuessYouWantCard(pick = pick, onClick = { onOpenGuess(pick) })
-            }
-            InboxTodayCard(
-                repair = repair,
-                onOpenInbox = onOpenInbox,
-                onOpenRepair = onOpenRepair,
-            )
-        }
-    }
-    TodayCenteredShell(
+    TodayEmptyFlow(
         topContent = updateManifest?.let { manifest ->
             { UpdateTodayCard(version = manifest.version, onClick = onOpenUpdate) }
         },
-        bottomContent = bottom,
         topInset = topInset,
     ) {
+        // 固定呼吸位：空态提示落在标题下方偏上的位置，不再随屏幕高度漂到正中。
+        Spacer(Modifier.height(40.dp))
         EmptyHint(title, body, actionLabel, onAction)
+        Spacer(Modifier.height(8.dp))
+        // 推荐卡的落点与正常内容一致：收件箱列表正上方；空态也挂，因为它只依赖时间 / 课程 / 订单。
+        guessPick?.let { pick ->
+            GuessYouWantCard(pick = pick, onClick = { onOpenGuess(pick) })
+        }
+        InboxTodayCard(
+            repair = repair,
+            onOpenInbox = onOpenInbox,
+            onOpenRepair = onOpenRepair,
+        )
+        Spacer(Modifier.height(16.dp))
     }
 }
 

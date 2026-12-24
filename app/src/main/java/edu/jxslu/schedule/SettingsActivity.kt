@@ -47,6 +47,9 @@ class SettingsActivity : ComponentActivity() {
         fun start(context: Context) {
             if (!LaunchGate.allow("settings")) return
             context.startActivity(Intent(context, SettingsActivity::class.java))
+            // API ≤33 由启动方声明打开过渡（与 JwImport / Transcript / XgForm 等一致）；
+            // 34+ 由新窗口自己的 overrideActivityTransition 声明，这里直接返回。
+            applySubpageOpenTransition(context)
         }
     }
 }

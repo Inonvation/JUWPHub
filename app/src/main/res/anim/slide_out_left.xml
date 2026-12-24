@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 打开二级页时下方主窗口的视差：向左让出 30% 屏宽（iOS 导航推入的实测比例约 30%，无缩放）。
+     只做窗口级平移，不改变页面自身的组合与状态。 -->
+<set xmlns:android="http://schemas.android.com/apk/res/android">
+    <translate
+        android:fromXDelta="0%"
+        android:toXDelta="-30%"
+        android:duration="240"
+        android:interpolator="@interpolator/ios_nav_ease" />
+</set>

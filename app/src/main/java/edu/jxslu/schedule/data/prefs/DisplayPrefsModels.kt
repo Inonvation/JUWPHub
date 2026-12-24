@@ -38,9 +38,10 @@ data class DisplayPrefs(
     /** 内置主题配色（DESIGN §3.3）。全局项；动态取色开着时被忽略。默认晴空蓝。 */
     val themePalette: ThemePalette = ThemePalette.SkyBlue,
     /**
-     * 主题风格（2026-12-17）。全局项，默认 [ThemeStyle.Default] = 原 Material3 观感；
+     * 主题风格（2026-12-17；2026-12-25 起**重启生效**）。全局项，默认 [ThemeStyle.Default] = 原 Material3 观感；
      * [ThemeStyle.Apple] 由 `JuwRoot` 统一应用到全部窗口，公共卡片 / 设置分组 / 二级页顶栏 /
-     * 底栏走苹果风，其余页面先继承苹果配色与圆角。
+     * 底栏走苹果风，其余页面先继承苹果配色与圆角。本值只在冷启动时被 `JuwRoot` 读取一次
+     * （进程内冻结），运行中改写只落盘，下次启动生效。
      */
     val themeStyle: ThemeStyle = ThemeStyle.Default,
     /**

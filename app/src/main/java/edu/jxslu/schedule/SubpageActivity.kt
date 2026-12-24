@@ -262,8 +262,8 @@ enum class SubpageScreen {
  * 数据仍走 Graph 单例 + 响应式流，窗口关闭后主界面自动刷新。
  *
  * 动画（res/anim，平台只有 fade 与左滑资源，右推入必须自备）：
- * 打开 = 新窗口从右缘平移推入覆盖主窗口（slide_in_right，主窗口 stay_still、原地不动）；
- * 关闭（页内返回或系统返回）= 向右滑出露出主窗口（slide_out_right），统一从
+ * 打开 = 新窗口从右缘整屏推入（slide_in_right），主窗口左移 30% 作视差（slide_out_left）；
+ * 关闭（页内返回或系统返回）= 顶层向右滑出（slide_out_right），主窗口从 −30% 回位（slide_in_from_left），统一从
  * [finish] 出口生效。打开侧由 [start] 出口触发，三个主 Tab 与全部二级页同一规格。
  */
 class SubpageActivity : ComponentActivity() {
@@ -597,7 +597,7 @@ class SubpageActivity : ComponentActivity() {
         // clearTop 与系统回收不走这里，记录必须留着，否则恢复不了。
         SubpageStack.onWindowFinished(request)
         super.finish()
-        // 顶层窗口向右滑出；露出的主窗口原地不动（stay_still / ≤33 的 legacy 路径传 0）。
+        // 顶层窗口向右滑出、下方主窗口从 −30% 视差位回位（34+ 窗口已声明，≤33 走 legacy 两侧资源）。
         // 34+ 由 enablePredictiveBackTransitions 声明，这里不碰旧 API
         applySubpageCloseTransition(this)
     }

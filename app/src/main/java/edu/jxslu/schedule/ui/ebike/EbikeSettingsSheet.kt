@@ -537,7 +537,6 @@ private fun MapSettingsSection(
     onHighlightBatchChange: (Boolean) -> Unit,
 ) {
     val enabled = amapChoice == AMAP_CHOICE_AGREED
-    val haptics = rememberAppHaptics()
     SettingsSection(
         title = "地图",
         subtitle = "只换底图与标记绘制方式；车辆数据、查询口径与缓存清理不受影响",
@@ -552,10 +551,8 @@ private fun MapSettingsSection(
             trailing = {
                 AppSwitch(
                     checked = enabled,
-                    onCheckedChange = {
-                        haptics.toggle()
-                        onAmapChoiceChange(it)
-                    },
+                    // 触感由 AppSwitch 统一触发（2026-12-25），这里不再重复震。
+                    onCheckedChange = onAmapChoiceChange,
                 )
             },
         )
@@ -566,10 +563,7 @@ private fun MapSettingsSection(
             subtitle = "第二批（车号 1000006xx 起）与第三批（车号 2 开头）的车号行左上角加一个三角，" +
                 "方便一眼挑出这两批车型",
             checked = highlightBatch,
-            onCheckedChange = {
-                haptics.toggle()
-                onHighlightBatchChange(it)
-            },
+            onCheckedChange = onHighlightBatchChange,
         )
     }
 }

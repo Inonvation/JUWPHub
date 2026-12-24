@@ -1,11 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 二级页关闭动画：顶层窗口向右滑出，露出其下保持不动（stay_still）的主窗口。
-     进（decelerate 减速停住）与出（accelerate 加速离场）曲线配对，
-     视觉上推入/退出速度在屏幕边缘衔接自然。 -->
+<!-- 二级页关闭动画：顶层窗口整页向右滑出，露出下方正在回位的页面。
+     200ms + iOS 同族减速曲线（2026-12-25 真机反馈后由 300ms 收到 200ms），比打开更快一档。 -->
 <set xmlns:android="http://schemas.android.com/apk/res/android">
     <translate
         android:fromXDelta="0"
         android:toXDelta="100%"
-        android:duration="240"
-        android:interpolator="@android:interpolator/accelerate_quad" />
+        android:duration="200"
+        android:interpolator="@interpolator/ios_nav_ease" />
 </set>

@@ -31,6 +31,11 @@ fun Modifier.appPressable(
     enabled: Boolean = true,
     onClickLabel: String? = null,
     onLongClick: (() -> Unit)? = null,
+    /**
+     * 调用方已持有按压交互源（例如按钮还要据此做按压缩放）时传入，组件复用同一个；
+     * 不传则内部自建。默认主题分支不使用它。
+     */
+    interactionSource: MutableInteractionSource? = null,
     onClick: () -> Unit,
 ): Modifier {
     val haptics = rememberAppHaptics()
@@ -60,20 +65,21 @@ fun Modifier.appPressable(
         }
     }
 
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
+    val source = remember(interactionSource) { interactionSource ?: MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
     val colors = LocalAppleColors.current
     val overlay by animateColorAsState(
         targetValue = if (pressed && enabled) colors.pressedOverlay else Color.Transparent,
         animationSpec = tween(
             durationMillis = if (pressed) AppleMotion.PressInMillis else AppleMotion.PressOutMillis,
-            easing = Motion.standard,
+            // 按下当帧跟手（standard），抬手用减速曲线收掉高亮，与 AppleButton 同一口径。
+            easing = if (pressed) Motion.standard else Motion.decelerate,
         ),
         label = "applePressOverlay",
     )
     val interaction = if (onLongClick == null) {
         Modifier.clickable(
-            interactionSource = interactionSource,
+            interactionSource = source,
             indication = null,
             enabled = enabled,
             onClickLabel = onClickLabel,
@@ -84,7 +90,7 @@ fun Modifier.appPressable(
         )
     } else {
         Modifier.combinedClickable(
-            interactionSource = interactionSource,
+            interactionSource = source,
             indication = null,
             enabled = enabled,
             onClickLabel = onClickLabel,

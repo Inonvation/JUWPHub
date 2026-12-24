@@ -48,6 +48,7 @@ import edu.jxslu.schedule.domain.StartPage
 import edu.jxslu.schedule.domain.ThemeMode
 import edu.jxslu.schedule.domain.ThemePalette
 import edu.jxslu.schedule.domain.ThemeStyle
+import edu.jxslu.schedule.effectiveThemeStyleBlocking
 import edu.jxslu.schedule.ui.common.AppNoticeVisuals
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
 import edu.jxslu.schedule.ui.common.AppTopBar
@@ -89,7 +90,8 @@ fun AppearanceSettingsScreen(
     ),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val appleStyle = state.displayPrefs.themeStyle == ThemeStyle.Apple
+    // 主题风格重启生效：这里看的是当前进程真正生效的冻结值，不是刚选中待重启的落盘值。
+    val appleStyle = effectiveThemeStyleBlocking() == ThemeStyle.Apple
     // 「猜你想用」开关（DESIGN §4.51）：单独一条流，不掺进 displayPrefs 合并模型
     val guessEnabled by viewModel.guessYouWantEnabled.collectAsStateWithLifecycle()
     val haptics = rememberAppHaptics()
@@ -124,21 +126,23 @@ fun AppearanceSettingsScreen(
                     options = ThemeMode.entries.map { it.label },
                     selectedIndex = ThemeMode.entries.indexOf(state.themeMode),
                     onSelect = { index ->
-                        haptics.toggle()
                         viewModel.setThemeMode(ThemeMode.entries[index])
                     },
                 )
                 SettingChoiceRow(
                     title = "主题风格",
-                    titleTag = "实验",
-                    subtitle = "全应用启用苹果风配色与公共组件，默认主题保持原样",
+                    titleTag = "重启生效",
+                    subtitle = "苹果风配色与组件，重启应用后生效",
                     icon = HugeIcons.Blur,
                     iconTone = SettingIconTone.Purple,
                     options = ThemeStyle.entries.map { it.label },
                     selectedIndex = ThemeStyle.entries.indexOf(state.displayPrefs.themeStyle),
                     onSelect = { index ->
-                        haptics.toggle()
-                        viewModel.setThemeStyle(ThemeStyle.entries[index])
+                        val next = ThemeStyle.entries[index]
+                        if (next != state.displayPrefs.themeStyle) {
+                            viewModel.setThemeStyle(next)
+                            showNotice("已保存，重启应用后生效")
+                        }
                     },
                 )
                 SettingItem(
@@ -214,7 +218,6 @@ fun AppearanceSettingsScreen(
                     options = startPages.map { it.label },
                     selectedIndex = startPages.indexOf(effectiveStart),
                     onSelect = { index ->
-                        haptics.toggle()
                         viewModel.setStartPage(startPages[index])
                         showNotice("已保存，重启应用后生效")
                     },
@@ -224,9 +227,9 @@ fun AppearanceSettingsScreen(
             // 首页展示型推荐（DESIGN §3.33 / §4.51）：默认开，关 → 开清空习惯数据。
             // 放「外观与交互」是用户口径（2026-11-17），虽然它不是纯观感项，但同属今日页展示。
             SettingsSection(title = "今日页") {
-                SettingSwitchRow(
-                    title = "猜你想用",
-                    subtitle = "收件箱上方按时段推荐；按真实订单学习习惯，关闭再开启会清空记录",
+        SettingSwitchRow(
+            title = "猜你想用",
+            subtitle = "收件箱上方按时段推荐",
                     checked = guessEnabled,
                     onCheckedChange = { enabled ->
                         viewModel.setGuessYouWantEnabled(enabled)

@@ -1,4 +1,4 @@
-﻿# DESIGN §3.1–§3.3 · 界面规格：导航 · 视觉 · 关键屏
+# DESIGN §3.1–§3.3 · 界面规格：导航 · 视觉 · 关键屏
 
 > 本文档是 [DESIGN.md](../DESIGN.md) 的拆分件。代码注释里的「DESIGN §x.y」章节号一字未改，索引见 DESIGN.md 的映射表。
 
@@ -164,8 +164,9 @@
   （2026-10-21 起这条对侧栏所有入口一致）。
 - **外观与交互**（`APPEARANCE_SETTINGS`）：主题与字体（外观主题、主题配色 §3.3
   「主题配色」、动态取色 Material You、触感反馈、固定字体大小）＋导航
-  （悬浮导航栏 §4.22、启动页）。悬浮导航栏与启动页**重启生效**，标题旁
-  挂「重启生效」tag。
+  （悬浮导航栏 §4.22、启动页）。主题风格（2026-12-25 起）、悬浮导航栏、启动页
+  **重启生效**，标题旁挂「重启生效」tag。主题风格切换只落盘并提示「已保存，重启应用后生效」，
+  当前进程内由 `effectiveThemeStyleBlocking()` 冻结为启动时的值（所有窗口一致，不即时换肤）。
 - **功能**：天气（§3.29）、快捷方式（§3.8）、百宝箱开关（§4.47）、VPN / 代理检测开关
   （§4.52，默认开启；关闭后不检测、不拦截）直接放在根页；
   AI 调课服务（§4.39）与智能调课（§4.39）归「课表」节。- **课表**：
@@ -253,13 +254,13 @@ launcher：选中车后先收地图，**今日页接住车号再开出码页**�
 「背景」组例外——没设过背景图时保持展开，否则这一组唯一的入口（选图）会藏在
 折叠头后面。**不删任何开关**（2026-11-06 用户约束）：精简只做归组与折叠。
 
-**窗口转场（P6，2026-09-19）**——最简原始的右滑覆盖，不做视差/缩放：
+**窗口转场（P6，2026-09-19；2026-12-25 改为 iOS 式视差）**：
 
 | 场景 | 规格 |
 |------|------|
 | Tab 间切换 | 180ms 交叉淡入淡出——三个 Tab 平级，横向滑动会误导层级（2026-11-06 复核：仍为现状；`docs/motion-polish-plan.md` 阶段 1.1 的 fade-through 方案**不做**，用户当日决定） |
-| 打开二级页（SubpageActivity / JwImportActivity / TranscriptActivity） | 新窗口从右缘平移推入覆盖主窗口，280ms 减速曲线（`res/anim/slide_in_right`）；主窗口给 `res/anim/stay_still`（0→0 静止动画 = 原地不动，纯覆盖，非左右推移） |
-| 关闭二级页（页内返回 / 系统返回，统一走 `finish()`） | 窗口向右滑出，240ms 加速曲线（`res/anim/slide_out_right`），主窗口给 `stay_still`。**2026-11-06 试过 App 自驱跟手，当天回退**：二级页在独立不透明窗口里看不到下层页面，整页平移只能读成「错位停在右半边」，整屏 alpha 还导致掉帧。见下方「跟手返回」 |
+| 打开二级页（SubpageActivity / JwImportActivity / TranscriptActivity / Settings 等） | 新窗口从右缘整屏推入（`res/anim/slide_in_right`，100%→0，240ms）；下方主窗口同时左移 30% 作视差（`res/anim/slide_out_left`，0→−30%，240ms）。两侧统一 `res/interpolator/ios_nav_ease.xml`（cubic-bezier(0.32,0.72,0,1)）。2026-12-25 真机反馈「太慢」后由 340ms 收到 240ms |
+| 关闭二级页（页内返回 / 系统返回，统一走 `finish()`） | 顶层窗口向右滑出（`res/anim/slide_out_right`，0→100%，200ms）；下方主窗口从 −30% 回位（`res/anim/slide_in_from_left`，200ms），同曲线。API ≤33 的 `overridePendingTransition` 同样传两侧资源；`SettingsActivity.start` 已补 `applySubpageOpenTransition`。参数依据见 `ios27-glass-theme-plan.md` §11（第三方实测 iOS 27：前景满宽位移、下层约 30% 同向视差、无缩放）。**2026-11-06 试过 App 自驱跟手，当天回退**：二级页在独立不透明窗口里看不到下层页面，整页平移只能读成「错位停在右半边」，整屏 alpha 还导致掉帧。见下方「跟手返回」 |
 
 **动效口径（2026-11-06，`ui/theme/Motion.kt`）**——此前全 App 有 142 处 `tween(字面量)`、23 个不同值，
 同一件事在不同页面用不同时长（「展开」在课表页 250ms、设置页 200ms、今日页 340ms）。
@@ -282,8 +283,9 @@ launcher：选中车后先收地图，**今日页接住车号再开出码页**�
 
 配套三条：
 
-- **按压反馈**：`rememberPressScale(interaction)` 按下 0.96。此前只有 3 处卡片自己接了
-  `collectIsPressedAsState`，其余可点卡片「点了没动静」，用户只能靠下一屏是否变化判断点没点上。
+- **按压反馈**：苹果风由 `appPressable` 叠覆盖色（无涟漪、抬手 decelerate），`AppleButton` / `AppButton`
+  系列 / `AppleCircleBackButton` 再叠按压缩放（0.97 / 0.92，弹簧 700/0.7），token 在
+  `ui/theme/apple/AppleMotion.kt`；列表行与卡片只做底色覆盖、不缩放。默认主题保留原 ripple 与各处自有按压。
 - **无限动画跟随系统「关闭动画」**：`rememberAnimationsEnabled()`（读 `ANIMATOR_DURATION_SCALE`）。
   Compose 的 `rememberInfiniteTransition` 不跟随系统设置，用户明确关掉动画后屏幕上仍有东西在动。
   只用于无限循环，**不**关一次性过渡（那是状态变化的交代）。
@@ -295,14 +297,15 @@ launcher：选中车后先收地图，**今日页接住车号再开出码页**�
 
 **不动的那一侧要给 `stay_still`，不能传 0**（2026-09-26 修：二级页返回没有跟手预览）：
 0 的含义是「这一侧没有动画资源」，跟手预览（预测性返回）需要两侧都有可按进度驱动的
-动画资源才接力得出来——传 0 时手势滑到一半没有预览、松手才切页。静止动画是 0→0 位移，
-观感与传 0 完全一致。
+动画资源才接力得出来——传 0 时手势滑到一半没有预览、松手才切页。2026-12-25 起正常
+打开/关闭已是视差四件套（两侧都有真实位移动画）；`stay_still` 只用于拉起外部应用期间
+抑制本窗口过渡（`suppressTransitionsForExternalLaunch`），不要再当正常过渡传回去。
 
 实现分两套（`WindowTransitions.kt`，2026-09-23 起）：
 
 | 系统 | 做法 | 效果 |
 |------|------|------|
-| API 34+（Android 14） | 窗口自己在 `onCreate` 调 `overrideActivityTransition` 声明 OPEN/CLOSE 过渡 | **打开**：新页从右缘推入覆盖主窗口，主窗口原地不动（正常）。**关闭**：系统不会代播跨窗口跟手动画——见下方「跟手返回（2026-11-06 更正）」 |
+| API 34+（Android 14） | 窗口自己在 `onCreate` 调 `overrideActivityTransition` 声明 OPEN/CLOSE 过渡 | **打开**：新页从右缘推入，主窗口左移 30% 作视差（正常）。**关闭**：顶层右滑退出，主窗口从 −30% 回位（正常）。系统不会代播跨窗口跟手动画——见下方「跟手返回（2026-11-06 更正）」 |
 | API 33 及以下 | 启动方 / 关闭方调 `overridePendingTransition`（platform 没有新机制） | 手势结束后才播过渡 |
 
 **App 自己接管返回的页面没有系统跟手预览**：AndroidX activity 1.9.3 在 API 34+ 会把
@@ -404,7 +407,7 @@ action/category：小组件点击与通知跳板都不带，它们该正常起�
 | 色块质感 | 对齐 WakeUp：实色粉彩 + **按底色亮度自动取文字色**（onCourseColor；2026-10-18 修正：16 色粉彩配白字实测 2.07–3.45:1，全部低于 WCAG AA 大字下限 3:1，配深色字为 5.05–8.39:1）、**白色虚线描边可关（默认关）**、内容顶部起排（课名 → @地点）、教师沉到块底、色块四周只留 1dp（几乎填满格子）、无左侧强调条。此前居中排版让多行课名的块上下留白不均、教师位置漂移；现居中/顶部起排均可在显示设置切换（默认居中） |
 | 深色 | 跟随系统 + 手动覆盖 |
 | 字体 | 系统字体栈（**不内置字体**，release 包约 5.5MB）；排版表全角色显式钉死在 `ui/theme/Type.kt`（数值 = material3 1.3.0 生效值，防依赖升级漂移）。**字体缩放锁定**（「固定字体大小」，2026-10-09，默认开）：全 App 文字按固定倍率渲染、不随系统「字体大小」缩放——**0.9×**（2026-10-09 真机核定：1.0× 观感偏大，收到 0.9×；倍率定义在 `domain/FontScalePolicy.LockedScale`，是观感基准，要改想清楚）。落点唯一——`JuwRoot` 覆盖 `LocalDensity.fontScale`；只覆盖 fontScale，密度（dp/px）与一切按 dp 的几何不受影响。字号按列宽分档见「课表字号」行 |
-| 苹果风主题（2026-12-17 实验，底栏按 iOS 26 液态玻璃重做） | 主题风格由 `ThemeStyle` 选择（`DisplayPrefs.themeStyle`，默认 `Default` 原 Material3；`Apple` 为实验苹果风，入口「设置 → 外观与交互 → 主题风格」）。苹果风代码独立在 `ui/theme/apple/`：`AppleTheme.kt` 以中性色为主（浅色底 `F2F2F7` / 白卡、深色底 `000000` / `1C1C1E` 卡，M3 `primary` / `secondary` / `tertiary` 全为石墨灰阶，浅色主色 `1C1C1E`、深色主色 `F2F2F7`），系统角色色由 `AppleTokens.kt` 的 `AppleColors` 提供，`tint` 只给返回、链接、主操作与选中；`AppPressable` 统一按压（默认主题保留 ripple，苹果风按压覆盖 + 触感、无涟漪）。`AppSwitch` 苹果分支是自绘 iOS 开关（60×30dp 轨道、26dp 白色拇指、按下延展 + 弹簧；不接 backdrop），触感由调用方给；默认主题仍走 M3 `Switch`；`primary` 仍保持中性石墨灰，正文、图标、未迁移控件默认不受影响。沿用默认 `JuwTypography` 字号（不放大）、22dp 圆角无描边无投影 grouped 卡片；`JuwRoot` 在 `themeStyle == Apple` 时统一包住全部 Activity；`LocalAppleStyle` 让 `AppCard` / `SectionHeader` / `InboxTodayCard`、设置分组 `SettingsSection` 与设置副标题全局切换为苹果风。设置行图标底座默认主题保持 34dp 浅蓝底描边图标，苹果风改 30dp 语义色底 + 白色图标（`SettingIconTone`，未指定时系统灰），不再整页图标同染一个蓝；`SettingChoiceRow` 在苹果风走 `AppleSegmentedControl`（单一灰底轨道 + 白色托片、弹簧位移，无对勾/竖线），默认主题仍走 M3 `SingleChoiceSegmentedButtonRow`；苹果风下「主题配色」「动态取色」置灰并由 iOS 系统色接管。全应用所有使用 Material `TopAppBar` 的页面（设置、教务、成绩、选课、作业、笔记、天气、水务、问渠、百宝箱等）都改走 `AppTopBar`：苹果分支为 44dp（带副标题时 52dp）、`tint` 返回键、居中 17sp SemiBold 标题的 `ApplePageTopBar`，默认主题仍走原 M3 `TopAppBar`。今日页与教务主页继续用自己的大标题顶栏。今日页顶栏 36dp 玻璃菜单圆钮 + 30sp Bold 标题，教务顶栏透明 30sp Bold 大标题。`AppleButton` 已接确认/信息弹层与 Snackbar 操作（胶囊、Tertiary 文本操作）；Snackbar 苹果分支改 22dp 圆角、无描边、轻阴影、操作字 `tint`。底部弹层统一走 `AppModalBottomSheet`（苹果风 38dp 顶角、不透明分组底、36×5dp grabber；默认主题转调 M3）；`AlertDialog` 走 `AppAlertDialog`（34dp 圆角、`raisedSurface`、0 tonal elevation）；`Checkbox` / `RadioButton` 走 `AppCheckbox` / `AppRadioButton`（苹果风 22dp 圆形、无涟漪、44dp 触控）。`Slider` 走 `AppSlider`（4dp 圆角轨道、28dp 白拇指、按下轻放大，交互与无障碍仍由 M3 Slider 承担）；`FilterChip` / `AssistChip` 走 `AppFilterChip` / `AppAssistChip`（32dp 胶囊、选中 `tint` 12% 底 + tint 字、未选 `fillSecondary` + `labelPrimary`）；`OutlinedTextField` 走 `AppOutlinedTextField`（12dp 圆角、`fillSecondary` 填充底，未聚焦无描边、聚焦 `tint` 描边、错误 `destructive`），输入法/键盘动作/语义不变；默认主题全部原样转调 M3。`SettingsSection` 苹果分支只在相邻两个「设置行」（`settingsRow` 标记）之间画 0.5dp `separator` 细线，线左缘对齐行首文字（有图标 42dp、无图标 0），上下沿、说明 / 注释 / 表单 / 预览等非行内容一律不画；`SettingsRows` 统一承载 100+ 分组，并在独立行组（快趣筛选弹层）复用；快趣出行底部面板的停车点 / 按车辆 / 还车点行在苹果风用 `RideListDivider` 画发丝线；`AppCardDivider` / `SettingsDivider` 苹果风统一 `separator` 0.5dp。默认主题仍是原无分隔线样式。顶层今日 / 教务顶栏走 `AppleGlassTopBar`：使用当前页自己的 `LocalAppleBackdrop`（MainActivity 给今日 / 课表 / 教务各建一份，底栏按当前路由采样对应那一份；转场时新旧页并发组合不会争写同一个录制层、旧页 detach 也不会清掉新页坐标），正文在顶栏下方滚动；未滚动为低存在感玻璃（blur 6dp、tint 20%），滚动后过渡到 regular（blur 16dp、tint 84%），不画底线、不带默认高光与阴影（2026-12-19 用户口径：顶栏不要分割线）；A/B 档用 drawBackdrop + vibrancy + blur，C 档或无捕获回退不透明 grouped 底；静态二级页不启用玻璃顶栏。课表页不使用玻璃顶栏（2026-12-19 用户要求恢复原来的 `WeekTopBar`，仍在 Scaffold topBar，不计算 topInset；为底栏捕获保留正文+背景 `layerBackdrop`，该子树内不放 drawBackdrop）。每屏只在**正文区**挂自己的 `Modifier.layerBackdrop(appleBackdrop)`（三页各自一份，按路由下发），顶栏必须在捕获层之外绘制，防止 drawBackdrop 自采样祖先层触发 RenderNode 递归；苹果风课表背景图因此在 WeekScreen 正文层内绘制（默认主题仍走 MainActivity 的 WeekBackgroundLayer）。今日页菜单圆钮改为标准 36dp `fillSecondary` 圆底按钮（44dp 触控、labelPrimary 图标）。`Button` / `TextButton` / `OutlinedButton` 统一走 `AppButtons.kt` 的 `AppButton` / `AppTextButton` / `AppOutlinedButton`（苹果风胶囊、44dp 最小高、16sp SemiBold、无涟漪，调用方显式传的 `ButtonColors` 沿用）；`AppSwitch` 支持固定开启项全彩禁用（`dimWhenDisabled=false`）；顶层大标题始终常显，不做滚动淡出 / 收起（2026-12-19 用户口径）；`DropdownMenu`、`DatePickerDialog`、`DatePicker` 走 `AppDropdownMenu` / `AppDatePickerDialog` / `AppDatePicker`；长列表二级页（`PageScaffold` 自动 + 收件箱 / 笔记库 / 作业库 / 成绩页）滚动后 `ApplePageTopBar` 底边出 0.5dp 细线，静态设置页仍不启用；收件箱多选取消至 0 项仍保持多选并显示「已选择 N 项」。`AppleTabBar.kt` + `AppleDockGeometry.kt` + `AppleDockDrag.kt` 按手机上酷安 16.6.5 的 iOS 26 风格重写（2026-12-18 第三次）：底层移植 Kyant0/AndroidLiquidGlass 的 backdrop（`com.kyant.backdrop`，Apache-2.0，源码在 app/src/main/java/com/kyant/backdrop，许可证 third_party/kyant-backdrop/LICENSE；1.0.6 源码针对本项目 Compose 1.7.4 / Kotlin 2.1.21 的 5 处本地适配见 `.agents/rules/nav-window.md`）。底栏为悬浮玻璃胶囊：左右各 54dp、最大宽 310dp（411dp 手机上约 303.4dp）、高 56dp，内缩 4dp 放 48dp 高的一排图标+标签（图标 28dp、标签 10sp/12sp、间距 2dp）；2026-12-18 用户反馈原 21dp 铺满屏的宽度太长，按 Kyant 示例的 36dp 水平留白收窄，2026-12-19 先收到 48dp、再按用户要求收到 54dp；深色叠 `#121212@40%`、浅色叠 `#FAFAFA@40%`。玻璃胶囊常驻 vibrancy + blur(8dp) + lens(24dp, 24dp)。选中项是一块 48dp 高、宽 = 一格的玻璃透镜：静置叠白/黑 10%（深色白、浅色黑）作选中托片；按下进度 0→1 时折射 10dp / 弯折 14dp 并开启色散；宽度 ×78/56 ≈ 1.393，高度单独 ×`AppleDockPressedHeightScale = 1.46`（48dp → 70.08dp，比 56dp 胶囊上下各探出约 7.04dp；同倍只有 66.86dp；2026-12-19 按用户「放大高度降低一点」从 1.56 收回）；出现高光/投影/内阴影并叠 3% 黑。按住期间可见行选中色关闭（`lensPressed = pressProgress >= 0.2f`），只有透镜遮住的强调色副本在胶囊内透出蓝色。透镜采样「页面 `LayerBackdrop` + 隐藏的 accent 色图标副本 `tabsBackdrop`」的合成，因此透镜里透出被放大（按下时 1.2×）并染成选中色的导航栏图标与文字；模糊与折射都由 backdrop 完成，苹果分支不再用 Haze、不再手动录 GraphicsLayer。运动：位置 spring(1,1000)、速度 spring(.5,300)、按压 spring(1,1000)、缩放 X spring(.6,250)/Y spring(.7,250)，速度驱动两轴反向的果冻形变，整条底栏随拖动最多平移 4dp；整条底栏最上层透明手势层在 Initial 阶段消费，按下任意格透镜立即浮起并滑到该格、拖动按触点绝对位置跟手、松手吸附最近格（外部切页仍走 press→滑→release）。`AppBottomBar` 在苹果风下不论「悬浮导航栏」开关都走同一副悬浮形态；苹果风下该设置项固定显示为开启且不可关闭（`MainActivity` 以 `appleTheme || savedFloatingNavBar` 生效，不改写落盘值，切回默认主题保留原选择）；主页面内容铺到底栏后方（今日列表 `contentPadding`、课表页扣网格净空 + 底部 `Spacer`），默认主题仍走原 M3 分支 |
+| 苹果风主题（2026-12-17，底栏按 iOS 26 液态玻璃重做；2026-12-25 返回钮/开关补液态玻璃、主题风格改重启生效） | 主题风格由 `ThemeStyle` 选择（`DisplayPrefs.themeStyle`，默认 `Default` 原 Material3；`Apple` 为实验苹果风，入口「设置 → 外观与交互 → 主题风格」，2026-12-25 起**重启生效**）。苹果风代码独立在 `ui/theme/apple/`：`AppleTheme.kt` 以中性色为主（浅色底 `F2F2F7` / 白卡、深色底 `000000` / `1C1C1E` 卡，M3 `primary` / `secondary` / `tertiary` 全为石墨灰阶，浅色主色 `1C1C1E`、深色主色 `F2F2F7`），系统角色色由 `AppleTokens.kt` 的 `AppleColors` 提供，`tint` 只给返回、链接、主操作与选中；`AppPressable` 统一按压（默认主题保留 ripple，苹果风按压覆盖 + 触感、无涟漪）。`AppSwitch` 苹果分支是自绘 iOS 开关（60×30dp 轨道、26dp 白色拇指、按下延展 + 弹簧；2026-12-25 起拇指为 Kyant drawBackdrop 液态玻璃、按住时折射轨道色，支持拖动跟手；触感由组件在值真正变化时统一触发）；默认主题仍走 M3 `Switch`；`primary` 仍保持中性石墨灰，正文、图标、未迁移控件默认不受影响。沿用默认 `JuwTypography` 字号（不放大）、22dp 圆角无描边无投影 grouped 卡片；`JuwRoot` 在 `themeStyle == Apple` 时统一包住全部 Activity；`LocalAppleStyle` 让 `AppCard` / `SectionHeader` / `InboxTodayCard`、设置分组 `SettingsSection` 与设置副标题全局切换为苹果风。设置行图标底座默认主题保持 34dp 浅蓝底描边图标，苹果风改 30dp 语义色底 + 白色图标（`SettingIconTone`，未指定时系统灰），不再整页图标同染一个蓝；`SettingChoiceRow` 在苹果风走 `AppleSegmentedControl`（单一灰底轨道 + 白色托片、弹簧位移，无对勾/竖线；2026-12-25 起支持横向拖动跨段、松手吸附、跨段 dragTick），默认主题仍走 M3 `SingleChoiceSegmentedButtonRow`；苹果风下「主题配色」「动态取色」置灰并由 iOS 系统色接管。全应用所有使用 Material `TopAppBar` 的页面（设置、教务、成绩、选课、作业、笔记、天气、水务、问渠、百宝箱等）都改走 `AppTopBar`：苹果分支为 44dp（带副标题时 52dp）、`tint` 返回键、居中 17sp SemiBold 标题的 `ApplePageTopBar`，默认主题仍走原 M3 `TopAppBar`。今日页与教务主页继续用自己的大标题顶栏。今日页顶栏 36dp 玻璃菜单圆钮 + 30sp Bold 标题，教务顶栏透明 30sp Bold 大标题。`AppleButton` 已接确认/信息弹层与 Snackbar 操作（胶囊、Tertiary 文本操作）；Snackbar 苹果分支改 22dp 圆角、无描边、轻阴影、操作字 `tint`。底部弹层统一走 `AppModalBottomSheet`（苹果风 38dp 顶角、不透明分组底、36×5dp grabber；默认主题转调 M3）；`AlertDialog` 走 `AppAlertDialog`（34dp 圆角、`raisedSurface`、0 tonal elevation）；`Checkbox` / `RadioButton` 走 `AppCheckbox` / `AppRadioButton`（苹果风 22dp 圆形、无涟漪、44dp 触控）。`Slider` 走 `AppSlider`（4dp 圆角轨道、28dp 白拇指、按下轻放大，交互与无障碍仍由 M3 Slider 承担）；`FilterChip` / `AssistChip` 走 `AppFilterChip` / `AppAssistChip`（32dp 胶囊、选中 `tint` 12% 底 + tint 字、未选 `fillSecondary` + `labelPrimary`）；`OutlinedTextField` 走 `AppOutlinedTextField`（12dp 圆角、`fillSecondary` 填充底，未聚焦无描边、聚焦 `tint` 描边、错误 `destructive`），输入法/键盘动作/语义不变；默认主题全部原样转调 M3。`SettingsSection` 苹果分支只在相邻两个「设置行」（`settingsRow` 标记）之间画 0.5dp `separator` 细线，线左缘对齐行首文字（有图标 42dp、无图标 0），上下沿、说明 / 注释 / 表单 / 预览等非行内容一律不画；`SettingsRows` 统一承载 100+ 分组，并在独立行组（快趣筛选弹层）复用；快趣出行底部面板的停车点 / 按车辆 / 还车点行在苹果风用 `RideListDivider` 画发丝线；`AppCardDivider` / `SettingsDivider` 苹果风统一 `separator` 0.5dp。默认主题仍是原无分隔线样式。顶层今日 / 教务顶栏走 `AppleGlassTopBar`：使用当前页自己的 `LocalAppleBackdrop`（MainActivity 给今日 / 课表 / 教务各建一份，底栏按当前路由采样对应那一份；转场时新旧页并发组合不会争写同一个录制层、旧页 detach 也不会清掉新页坐标），正文在顶栏下方滚动；未滚动为低存在感玻璃（blur 6dp、tint 20%），滚动后过渡到 regular（blur 16dp、tint 84%），不画底线、不带默认高光与阴影（2026-12-19 用户口径：顶栏不要分割线）；A/B 档用 drawBackdrop + vibrancy + blur，C 档或无捕获回退不透明 grouped 底；静态二级页不启用玻璃顶栏。课表页不使用玻璃顶栏（2026-12-19 用户要求恢复原来的 `WeekTopBar`，仍在 Scaffold topBar，不计算 topInset；为底栏捕获保留正文+背景 `layerBackdrop`，该子树内不放 drawBackdrop）。每屏只在**正文区**挂自己的 `Modifier.layerBackdrop(appleBackdrop)`（三页各自一份，按路由下发），顶栏必须在捕获层之外绘制，防止 drawBackdrop 自采样祖先层触发 RenderNode 递归；苹果风课表背景图因此在 WeekScreen 正文层内绘制（默认主题仍走 MainActivity 的 WeekBackgroundLayer）。今日页菜单圆钮改为标准 36dp `fillSecondary` 圆底按钮（44dp 触控、labelPrimary 图标）。`Button` / `TextButton` / `OutlinedButton` 统一走 `AppButtons.kt` 的 `AppButton` / `AppTextButton` / `AppOutlinedButton`（苹果风胶囊、44dp 最小高、16sp SemiBold、无涟漪，调用方显式传的 `ButtonColors` 沿用）；`AppSwitch` 支持固定开启项全彩禁用（`dimWhenDisabled=false`）；顶层大标题始终常显，不做滚动淡出 / 收起（2026-12-19 用户口径）；`DropdownMenu`、`DatePickerDialog`、`DatePicker` 走 `AppDropdownMenu` / `AppDatePickerDialog` / `AppDatePicker`；长列表二级页（`PageScaffold` 自动 + 收件箱 / 笔记库 / 作业库 / 成绩页）滚动后 `ApplePageTopBar` 底边出 0.5dp 细线，静态设置页仍不启用；收件箱多选取消至 0 项仍保持多选并显示「已选择 N 项」。`AppleTabBar.kt` + `AppleDockGeometry.kt` + `AppleDockDrag.kt` 按手机上酷安 16.6.5 的 iOS 26 风格重写（2026-12-18 第三次）：底层移植 Kyant0/AndroidLiquidGlass 的 backdrop（`com.kyant.backdrop`，Apache-2.0，源码在 app/src/main/java/com/kyant/backdrop，许可证 third_party/kyant-backdrop/LICENSE；1.0.6 源码针对本项目 Compose 1.7.4 / Kotlin 2.1.21 的 5 处本地适配见 `.agents/rules/nav-window.md`）。底栏为悬浮玻璃胶囊：左右各 54dp、最大宽 310dp（411dp 手机上约 303.4dp）、高 56dp，内缩 4dp 放 48dp 高的一排图标+标签（图标 28dp、标签 10sp/12sp、间距 2dp）；2026-12-18 用户反馈原 21dp 铺满屏的宽度太长，按 Kyant 示例的 36dp 水平留白收窄，2026-12-19 先收到 48dp、再按用户要求收到 54dp；深色叠 `#121212@40%`、浅色叠 `#FAFAFA@40%`。玻璃胶囊常驻 vibrancy + blur(8dp) + lens(24dp, 24dp)。选中项是一块 48dp 高、宽 = 一格的玻璃透镜：静置叠白/黑 10%（深色白、浅色黑）作选中托片；按下进度 0→1 时折射 10dp / 弯折 14dp 并开启色散；宽度 ×78/56 ≈ 1.393，高度单独 ×`AppleDockPressedHeightScale = 1.46`（48dp → 70.08dp，比 56dp 胶囊上下各探出约 7.04dp；同倍只有 66.86dp；2026-12-19 按用户「放大高度降低一点」从 1.56 收回）；出现高光/投影/内阴影并叠 3% 黑。按住期间可见行选中色关闭（`lensPressed = pressProgress >= 0.2f`），只有透镜遮住的强调色副本在胶囊内透出蓝色。透镜采样「页面 `LayerBackdrop` + 隐藏的 accent 色图标副本 `tabsBackdrop`」的合成，因此透镜里透出被放大（按下时 1.2×）并染成选中色的导航栏图标与文字；模糊与折射都由 backdrop 完成，苹果分支不再用 Haze、不再手动录 GraphicsLayer。运动：位置 spring(1,1000)、速度 spring(.5,300)、按压 spring(1,1000)、缩放 X spring(.6,250)/Y spring(.7,250)，速度驱动两轴反向的果冻形变，整条底栏随拖动最多平移 4dp；整条底栏最上层透明手势层在 Initial 阶段消费，按下任意格透镜立即浮起并滑到该格、拖动按触点绝对位置跟手、松手吸附最近格（外部切页仍走 press→滑→release）。`AppBottomBar` 在苹果风下不论「悬浮导航栏」开关都走同一副悬浮形态；苹果风下该设置项固定显示为开启且不可关闭（`MainActivity` 以 `appleTheme || savedFloatingNavBar` 生效，不改写落盘值，切回默认主题保留原选择）；主页面内容铺到底栏后方（今日列表 `contentPadding`、课表页扣网格净空 + 底部 `Spacer`），默认主题仍走原 M3 分支 |
 | 课表字号 | 网格行高按可用高度算死（11 行约 45–50dp），格子里的文字却是 sp，极端字号下会顶出色块，因此网格内**单独定字号**：无极滑块，单位是**课名目标字号（dp），范围 8–14dp**（真机确认 12dp 起课名开始明显截断，上限收到 14），网格内其余文字按同一倍率等比缩放；未调过时跟随**当前生效的字体缩放**（`FontScalePolicy`，锁定开启 = 0.9× → 课名基准 × 0.9；关掉锁定则跟随系统，仍按基准 × 系统倍率夹取）；用户拖动后即为权威值（绝对 dp，不随系统/列数漂移），可一键还原。「跟随」槽措辞跟着锁定态走：锁定显示「默认」，未锁定显示「跟随系统」。存储键 `grid_font_dp`；旧倍率键 `grid_font_scale` 仅作读路径折算迁移（×11sp 基准） |
 | 图标 | HugeIcons stroke 2px；禁止 emoji 当功能图标 |
 | 加载态（2026-09-20 统一） | 全屏/整页级加载统一 `ui/common/LoadingHint`：**水滴呼吸动画**（`Droplet` 主色 34dp，scale 1→1.12 + alpha 0.72→1，700ms 往复）+ 主文案（bodyMedium）+ 可选副文案（bodySmall 55%），内容双居中。替代裸 `CircularProgressIndicator`（无品牌感）与「`EmptyHint` 文字版当加载态」（不居中、无加载感）。**行内小 spinner 不收编**（按钮内、行尾的 16–24dp 进度指示保持 M3 默认）。居中陷阱：外层容器在 Column 里用 `weight(1f)` 占位时必须同时 `fillMaxWidth()`——Box 默认 wrap 内容、crossAxis 左对齐，今日页加载态左偏即此根因 |
@@ -618,9 +621,12 @@ action/category：小组件点击与通知跳板都不带，它们该正常起�
 - 空态：无课 +「从教务导入」CTA；「尚未开学/未配置学期」给「去设置学期」CTA（跳课表设置）；
   **「当前课表不在本学期」**（学期配好了但今天已过最后一周，多半是切到了旧学期的课表，
   2026-11-05）点名该课表的开学日与总周数，给「去课表页」CTA（换课表 / 改正开学日两条出路
-  都写在正文里）；空态页的贴底收件箱列表也吃 `LocalBottomBarClearance`（净空垫在
-  `TodayCenteredShell` 整列底部，不能只垫居中区，否则最后一行被悬浮胶囊压住）；
-  加载中给进度指示，不留白屏（底部固定区 2026-10-20 已删除，空态不再有 dock）
+  都写在正文里）。**2026-12-25 起空态不再贴底**：此前与加载态共用 `TodayCenteredShell`
+  （`weight(1f)` 居中 + 收件箱卡钉底），空态提示悬在整屏正中、收件箱被顶到悬浮底栏上方，
+  中间一大片空白（真机反馈“排版好丑”）。现改走 `TodayEmptyFlow` 流式布局：更新卡 →
+  40dp 呼吸位 → `EmptyHint`（正文多行居中）→ 猜你想用卡 → 收件箱卡，紧挨着排在标题下方，
+  整列 `verticalScroll` 且底部照旧吃 `LocalBottomBarClearance`（不垫会被悬浮胶囊压住）；
+  `TodayCenteredShell` 只服务加载态（不再有 `bottomContent`）。加载中给进度指示，不留白屏。
 - **底部固定区（2026-10-20 已整体删除，内容全部迁入左侧栏；以下为历史规格，仅供回查）**
   = 钉在滚动区下方（2026-09-19 自「列表尾部两项」改，用户要求底部区置底；
   2026-09-22 起整块是带外缩进的卡片，不再与屏幕底边齐平，见下方「dock 形态」，**位置仍固定在底部**）：

@@ -20,7 +20,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -98,14 +97,6 @@ data class PageEmpty(
     val actionLabel: String? = null,
     val onAction: (() -> Unit)? = null,
 )
-
-/** 二级页统一返回键：`AutoMirrored`（RTL 会翻转）+ 48dp 命中区（IconButton 默认）。 */
-@Composable
-fun PageBackButton(onBack: () -> Unit) {
-    IconButton(onClick = onBack) {
-        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-    }
-}
 
 /**
  * 顶栏「刷新 / 重新导入」动作的统一形态（放在 [PageScaffold] 的 actions 槽里）。

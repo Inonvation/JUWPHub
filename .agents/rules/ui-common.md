@@ -1,4 +1,4 @@
-﻿# 通用 UI 组件（卡片 · 弹层 · 提示）
+# 通用 UI 组件（卡片 · 弹层 · 提示）
 
 作用域：新增或修改弹层、卡片、区块标题、一次性提示时读。视觉规格见 DESIGN §3.2。
 
@@ -13,6 +13,10 @@
 > 外壳统一：`ui/common/AppBottomSheet.kt` 的 `AppModalBottomSheet`。默认主题原样转调 M3；苹果风为 38dp 顶角、不透明分组底、36×5dp grabber，不叠玻璃。业务代码不要再直接 import M3 `ModalBottomSheet`（各页已别名导入该封装）。IME 时序仍只走 `ImeAwareModalBottomSheet`，不要把两者混用。
 >
 > 其余苹果风公共控件统一在 `ui/common/` 转接（业务页面继续用 `FilterChip` / `AssistChip` / `Slider` / `OutlinedTextField` / `Checkbox` / `RadioButton` 原名，但导入已分别是 `AppFilterChip` / `AppAssistChip` / `AppSlider` / `AppOutlinedTextField` / `AppCheckbox` / `AppRadioButton` 的别名）：`AppSlider` 4dp 轨道 + 28dp 白拇指；`AppFilterChip` / `AppAssistChip` 32dp 胶囊，无 M3 对勾与描边；`AppOutlinedTextField` 12dp 圆角 + `fillSecondary` 填充底、未聚焦透明描边、聚焦 `tint` 描边；`AppCheckbox`/`AppRadioButton` 22dp 圆形、44dp 触控。**`onCheckedChange = null` / `onClick = null` 时不能挂禁用 `toggleable`/`selectable`**：禁用 clickable 仍会吞点击，收件箱多选右侧圆圈曾因此只能点卡片才生效；两个封装现已改为只展示时不加任何指针修饰。新增控件若需要 `onXxx = null` 表示只展示，按同一口径处理。
+>
+> 2026-12-25 起：`AppSwitch` 支持按住拇指左右拖动跟手（按住行程 26dp，松手高速甩动优先、否则行程过半吸附），`AppleSegmentedControl` 支持横向拖动跨段（松手四舍五入吸附，跨段 `dragTick`）。**触感归属**：开关的 `haptics.toggle()` 由 `AppSwitch` 在值真正变化时统一触发；分段行选中触感由 `SettingChoiceRow` 统一触发一次（公告页的 `AppleSegmentedControl` 由调用方 `haptics.tap()`）；调用方不要再在 `onCheckedChange` / `onSelect` 里重复 `haptics.toggle()`。
+>
+> **液态玻璃控件（2026-12-25 真机反馈）**：返回圆钮 `AppleCircleBackButton` 与开关拇指都用已 vendored 的 Kyant `drawBackdrop`（与玻璃底栏同一套材质：vibrancy + blur + 按压 lens + Highlight/Shadow/InnerShadow），不再用 tint 描边。两者都是**自捕获**——只录控件自身的圆形/胶囊基色层（`layerBackdrop`），玻璃层作为兄弟节点采样它；不要把玻璃层放进捕获层的子树（自采样递归），也不要为每个开关/按钮录整页。开关静置表面纯白，按住/拖动时表面淡出、折射轨道色（上游 `LiquidToggle` 同款思路）。
 >
 > `Button` / `TextButton` / `OutlinedButton` 已统一别名到 `AppButton` / `AppTextButton` / `AppOutlinedButton`（`ui/common/AppButtons.kt`）：默认主题仍转调 M3，苹果风为胶囊 + 44dp 最小高 + 16sp SemiBold + `appPressable` 无水波；wrapper 的 `shape` / `colors` / `contentPadding` 默认 null 表示不传，调用方显式给 `ButtonColors` 时苹果分支沿用其 container/content/disabled 色，不要为了“看起来统一”丢掉危险/强调按钮语义。`DropdownMenu` / `DatePickerDialog` / `DatePicker` 已别名到 `AppDropdownMenu` / `AppDatePickerDialog` / `AppDatePicker`（18dp/28dp 圆角、`raisedSurface`、无 tonal elevation，日期选中/今天走 `tint`）；新浮层别再直接 import M3 原控件。
 
@@ -176,8 +180,7 @@
   **猜你想用卡**（它上方的卡片在变高度）。
   **今日页只剩服务卡条目保留位移动画**：它靠位移做「有订单时提到课程区之前」的换位
   （2026-10-22 用户口径），是明确需求；别把这一处也改成 null。
-- **按压反馈**：`rememberPressScale(interaction)`（0.96，走 `Motion.tap()`）。调用方必须自己建
-  `MutableInteractionSource` 并同时交给 `clickable(interactionSource = …)`，否则永远读不到按下态。
+- **按压反馈**：苹果风 token 在 `ui/theme/apple/AppleMotion.kt`（`PressScaleIcon=0.92`、`PressScaleButton=0.97`、`PressSpringStiffness/DampingRatio=700/0.7`、`PressInMillis/PressOutMillis=90/160`）。`appPressable` 负责覆盖色（无涟漪，抬手用 decelerate，受 `AppHaptics` 开关控制）；`AppleButton` / `AppButton` 系列 / `AppleCircleBackButton` 在其上叠按压缩放，**缩放层必须放在背景之前的最外层**（否则底色不跟着缩）。列表行与卡片只做底色覆盖、不缩放。全仓已无 `rememberPressScale`，不要再按旧写法引用。
 - **无限动画必须跟随系统「关闭动画」**：套 `rememberAnimationsEnabled()`，关掉时给静止态
   （保留元素、去掉循环）。**注意别破坏「绘制期读 State」**：原实现用 `by` 委托在
   `graphicsLayer`/`drawBehind` 的 lambda 里读值，改成组合期 `val x: Float = …` 会把每帧读提到
@@ -402,7 +405,9 @@
   1. **分区标题**（`SettingsSection.title`）：名词短语，≤ 6 字；
   2. **分区副标题**（`SettingsSection.subtitle`）：一句话说这组是什么，≤ 20 字，可省；
   3. **行副标题**（`SettingItem` / `SettingSwitchRow` / `SettingChoiceRow` 的 `subtitle`）：
-     一句话说「打开或点击后会发生什么」，≤ 25 字；
+     一句话说「打开或点击后会发生什么」，约 18 个汉字以内；**渲染强制单行**（`SettingsUi` 已统一
+     `maxLines = 1` + `Ellipsis`，2026-12-25 用户口径：设置说明控制在一行以内、不得折成两行），
+     放不下先精简文案，不要靠省略号藏关键信息；
   4. **分区注记**（`SettingsNote`，`ui/common/SettingsUi.kt`）：每区最多一条，≤ 30 字，
      只放跨行的前提或边界。
 - **「说明」型分区**：整块由短句组成时允许 2~4 条，每条 ≤ 30 字（带项目符号的列表另算，

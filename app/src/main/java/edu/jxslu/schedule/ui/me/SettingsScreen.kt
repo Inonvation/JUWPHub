@@ -133,7 +133,7 @@ fun SettingsScreen(
                 )
                 SettingItem(
                     title = "天气",
-                    subtitle = "今日页顶栏天气提示 · 数据来自 Open-Meteo",
+                    subtitle = "今日页顶栏天气提示",
                     icon = HugeIcons.SunCloud01,
                     iconTone = SettingIconTone.Orange,
                     onClick = { onOpen(SubpageScreen.WEATHER_SETTINGS) },
@@ -147,7 +147,7 @@ fun SettingsScreen(
                 )
                 SettingSwitchRow(
                     title = "百宝箱",
-                    subtitle = "左侧栏「百宝箱」入口：水印 · 拼接 · 菜鸟批量查",
+                    subtitle = "侧栏入口：水印 · 拼接 · 菜鸟查询",
                     checked = state.displayPrefs.toolboxEnabled,
                     onCheckedChange = viewModel::setToolboxEnabled,
                     icon = HugeIcons.Toolbox,
@@ -155,7 +155,7 @@ fun SettingsScreen(
                 )
                 SettingSwitchRow(
                     title = "VPN / 代理检测",
-                    subtitle = "检测到 VPN 或代理时暂停联网并提示关闭；关闭后不再拦截",
+                    subtitle = "检测到 VPN 或代理时暂停联网",
                     checked = state.displayPrefs.vpnGuardEnabled,
                     onCheckedChange = viewModel::setVpnGuardEnabled,
                     icon = HugeIcons.Shield01,
@@ -189,7 +189,7 @@ fun SettingsScreen(
                 )
                 SettingItem(
                     title = "智能调课",
-                    subtitle = "粘贴通知文字本地识别 · 也可用 AI 读截图",
+                    subtitle = "粘贴通知识别，也可 AI 读截图",
                     icon = HugeIcons.AiBrain01,
                     iconTone = SettingIconTone.Blue,
                     onClick = { onOpen(SubpageScreen.AI_SCHEDULE) },
@@ -199,14 +199,14 @@ fun SettingsScreen(
             SettingsSection(title = "提醒") {
                 SettingItem(
                     title = "提醒",
-                    subtitle = "上课 / 作业截止通知 · 提前量可调 · 点通知直达",
+                    subtitle = "上课 / 作业截止通知 · 可调提前量",
                     icon = HugeIcons.BellRing,
                     iconTone = SettingIconTone.Orange,
                     onClick = { onOpen(SubpageScreen.REMINDER_SETTINGS) },
                 )
                 SettingItem(
                     title = "免扰时段",
-                    subtitle = "睡眠与午休时段内通知推迟到时段结束补发 · 可自定义",
+                    subtitle = "睡眠与午休时段内通知推迟补发",
                     icon = HugeIcons.NotificationSnooze02,
                     iconTone = SettingIconTone.Purple,
                     onClick = { onOpen(SubpageScreen.QUIET_HOURS) },
@@ -216,14 +216,14 @@ fun SettingsScreen(
             SettingsSection(title = "桌面与日历") {
                 SettingItem(
                     title = "桌面小组件",
-                    subtitle = "课表 · 校园卡电费 · 开水卡 · 一键添加",
+                    subtitle = "课表 · 校园卡电费 · 开水卡",
                     icon = HugeIcons.GridView,
                     iconTone = SettingIconTone.Green,
                     onClick = { onOpen(SubpageScreen.WIDGET_SETTINGS) },
                 )
                 SettingItem(
                     title = "日历同步",
-                    subtitle = "课表写入系统日历 · 提前提醒随同步写入",
+                    subtitle = "课表写入系统日历并带提醒",
                     icon = HugeIcons.CalendarSetting01,
                     iconTone = SettingIconTone.Green,
                     onClick = { onOpen(SubpageScreen.CALENDAR_SETTINGS) },
@@ -247,7 +247,7 @@ fun SettingsScreen(
                 )
                 SettingItem(
                     title = "权限与存储",
-                    subtitle = "通知 · 日历 · 定位 · 缓存 · 诊断日志",
+                    subtitle = "通知 · 日历 · 定位 · 缓存",
                     icon = HugeIcons.Shield01,
                     iconTone = SettingIconTone.Gray,
                     onClick = { onOpen(SubpageScreen.PERMISSIONS_STORAGE) },
@@ -257,7 +257,7 @@ fun SettingsScreen(
             SettingsSection(title = "关于") {
                 SettingItem(
                     title = "关于与更新",
-                    subtitle = "版本 v${BuildConfig.VERSION_NAME} · 检查更新 · 自动检查",
+                    subtitle = "当前 v${BuildConfig.VERSION_NAME} · 检查更新",
                     icon = HugeIcons.InformationCircle,
                     iconTone = SettingIconTone.Gray,
                     onClick = { onOpen(SubpageScreen.ABOUT_UPDATE) },

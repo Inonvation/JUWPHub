@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- iOS 导航转场用的减速曲线（cubic-bezier(0.32, 0.72, 0, 1)，与 iOS sheet 同族）。
+     第三方对 iOS 27 导航转场的实测是非交互临界阻尼弹簧（response ≈ 0.3s）；
+     Android 窗口动画只接受插值器，这里用强减速曲线近似。 -->
+<pathInterpolator xmlns:android="http://schemas.android.com/apk/res/android"
+    android:pathData="M0,0 C0.32,0.72 0,1 1,1" />

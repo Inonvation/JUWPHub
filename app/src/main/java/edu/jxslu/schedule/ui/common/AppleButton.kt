@@ -1,6 +1,8 @@
 package edu.jxslu.schedule.ui.common
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -19,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -61,12 +64,25 @@ internal fun AppleButton(
         targetValue = if (pressed && enabled) colors.pressedOverlay else Color.Transparent,
         animationSpec = tween(
             durationMillis = if (pressed) AppleMotion.PressInMillis else AppleMotion.PressOutMillis,
-            easing = Motion.standard,
+            easing = if (pressed) Motion.standard else Motion.decelerate,
         ),
         label = "appleButtonPress",
     )
+    // 按压缩放：iOS 26 交互式控件点击时轻微缩放并回弹；缩放层放在最外层，底色与文字一起缩。
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled) AppleMotion.PressScaleButton else 1f,
+        animationSpec = spring(
+            dampingRatio = AppleMotion.PressSpringDampingRatio,
+            stiffness = AppleMotion.PressSpringStiffness,
+        ),
+        label = "appleButtonScale",
+    )
     Box(
         modifier = modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .alpha(if (enabled) 1f else 0.45f)
             .heightIn(min = 44.dp)
             .clip(CircleShape)
