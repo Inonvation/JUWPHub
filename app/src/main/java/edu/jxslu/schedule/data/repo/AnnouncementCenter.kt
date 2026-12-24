@@ -3,8 +3,8 @@ package edu.jxslu.schedule.data.repo
 import android.os.SystemClock
 import android.util.Log
 import edu.jxslu.schedule.BuildConfig
-import edu.jxslu.schedule.data.net.GuardState
 import edu.jxslu.schedule.data.net.NetworkGuard
+import edu.jxslu.schedule.data.net.allowsTraffic
 import edu.jxslu.schedule.domain.AnnouncementPopup
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -73,10 +73,10 @@ class AnnouncementCenter(
     private var lastAttemptElapsed = 0L
 
     init {
-        // VPN / 代理拦截解除后若主界面在前台，补一次；首次启动被拦时尚未消费弹窗队列。
+        // VPN / 代理拦截解除（含用户关闭检测）后若主界面在前台，补一次；首次启动被拦时尚未消费弹窗队列。
         scope.launch {
             NetworkGuard.state.collect { state ->
-                if (state is GuardState.Clear && foreground) onForeground()
+                if (state.allowsTraffic && foreground) onForeground()
             }
         }
     }

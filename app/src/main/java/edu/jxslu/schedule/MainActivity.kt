@@ -252,9 +252,9 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         // 首次配置引导（DESIGN §3.16）：只服务新安装——老用户没有 onboarding_seen 键，
         // 不弹引导，只在「我的」页显示登录状态卡。读一次就定，不让它跟 Flow 变。
-        // **这里是整个启动链上唯一一次真读盘**（2026-11-06 收口）：它顺带把
-        // `displayDataStore` 读热，后面 `JuwRoot` 的主题快照与悬浮栏直接吃
-        // [startupSnapshotBlocking] 的缓存，不再各起一次 `runBlocking`。
+        // `displayDataStore` 的进程首读已由 JuwApplication 在安装 NetworkGuard 前完成
+        // （读取 vpnGuardEnabled 开关）；这里顺带取显示偏好与首启标记，后面 `JuwRoot`
+        // 的主题快照与悬浮栏直接吃 [startupSnapshotBlocking] 的缓存，不再各起一次 `runBlocking`。
         // 引导是不透明全屏窗口，主界面照常 setContent 也看不到底下，用户感知就是
         // 「打开就是引导」。
         val startedOnboarding = savedInstanceState == null && shouldShowOnboarding()
@@ -468,6 +468,10 @@ private var themeSnapshot: ThemeSnapshot? = null
 
 /**
  * 启动期一次性预载的显示偏好 + 首启标记（2026-10-02 立，2026-11-06 收口）。
+ *
+ * 2026-12-24 补：`displayDataStore` 的进程首读已前移到 `JuwApplication.onCreate`
+ * （VPN / 代理检测开关必须在 `NetworkGuard.install` 的同步首检前读到）。这里的读取
+ * 与后续主题快照、悬浮栏都命中同一 DataStore 实例的内存缓存；下面所述是首读前移之前的历史。
  *
  * 主线程上同步读 DataStore 的点位原本是**三处独立的 `runBlocking { ….first() }`**
  * （首启标记 / 主题快照 / 悬浮栏）。首次读盘是真磁盘 IO，而其中最要命的一处

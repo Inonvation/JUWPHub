@@ -124,11 +124,12 @@ class ScheduleRepository(
         val startPage: StartPage,
     )
 
-    /** 杂项单值的收拢切片：校园卡开关 + 字体缩放锁定 + 百宝箱开关（combine 参数上限的同款处理）。 */
+    /** 杂项单值的收拢切片：校园卡开关 + 字体缩放锁定 + 百宝箱 + VPN 检测开关（combine 上限同款处理）。 */
     private data class MiscPrefs(
         val campusCard: Boolean,
         val fontScaleLocked: Boolean,
         val toolboxEnabled: Boolean,
+        val vpnGuardEnabled: Boolean,
     )
 
     // ------------------------------------------------------------------
@@ -196,6 +197,7 @@ class ScheduleRepository(
             prefs.campusCardEnabled,
             prefs.fontScaleLocked,
             prefs.toolboxEnabled,
+            prefs.vpnGuardEnabled,
             ::MiscPrefs,
         ),
         prefs.viewPrefs,
@@ -219,6 +221,7 @@ class ScheduleRepository(
             ebikeUseMode = ebike.useMode,
             campusCardEnabled = misc.campusCard,
             toolboxEnabled = misc.toolboxEnabled,
+            vpnGuardEnabled = misc.vpnGuardEnabled,
             floatingNavBar = shell.floatingNavBar,
             startPage = shell.startPage,
             // 遗留单开关也一并透出，与实际存储保持一致，免得读了它的人拿到陈旧值。
@@ -343,6 +346,9 @@ class ScheduleRepository(
 
     /** 今日页顶栏天气提示开关（DESIGN §3.29）。 */
     suspend fun setWeatherEnabled(value: Boolean) = prefs.setWeatherEnabled(value)
+
+    /** VPN / 代理前置检测开关（DESIGN §4.52）。默认开；关闭即时放行，重新打开即时复检。 */
+    suspend fun setVpnGuardEnabled(value: Boolean) = prefs.setVpnGuardEnabled(value)
 
     /** 今日页校园卡付款码卡开关（DESIGN §3.10）。凭证的写/清走 YktCredentialStore，不在这里。 */
     suspend fun setCampusCardEnabled(value: Boolean) = prefs.setCampusCardEnabled(value)

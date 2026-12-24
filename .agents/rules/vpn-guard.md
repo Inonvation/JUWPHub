@@ -8,9 +8,25 @@
 - 请求拦截：`data/net/VpnGuardInterceptor.kt`（挂在 `AppHttp.base`）
 - UI：`ui/common/VpnBlockDialog.kt`（`VpnBlockHost` / `VpnBlockUi`）
 - 判定纯逻辑：`data/net/NetworkSnapshot.kt`，单测 `NetworkSnapshotTest`
+- 用户开关：`DisplayPrefsStore.vpnGuardEnabled`（键 `vpn_guard_enabled`，默认 `true`），
+  设置根页「外观与功能」的 `SettingSwitchRow`；`JuwApplication` 在 `NetworkGuard.install`
+  前同步读初值，并收集偏好流调 `NetworkGuard.setEnabled`
 
 **不要**在页面里自己读 `ConnectivityManager` 判断 VPN；失败提示走 `JwVpnDetector`
 （它已委托 `NetworkGuard`，只回答「是不是 VPN」）。
+
+## 开关（DESIGN §4.52）
+
+- 关闭后状态固定 `GuardState.Disabled`：不调用 `detect`、不读系统网络、拦截器放行、
+  `awaitClear()` 立即返回、`JwVpnDetector` 返回未拦截。**不要只在弹窗层隐藏**。
+- `GuardState.allowsTraffic`（`Clear || Disabled`）是「可放行 / 可补查」的唯一判据；
+  更新中心、公告中心的补查都用它，别写回只认 `Clear`。
+- `setEnabled` 与 `refreshSync` 同锁：关闭时不能被并发旧检测结果覆盖回 `Blocked`；
+  重新打开立即复检，VPN 还开着马上回到 `Blocked`。
+- **所有状态写入都走 `refreshSync`（含 `refreshNow` 的关闭态与 `isBlockedThrottled`）**，
+  禁止在锁外写 `_state` / `Disabled`——重开开关时并发的 `ON_RESUME` 会把它覆盖回放行态。
+- `NetworkGuard.install(..., enabled = 初值)` 不能省：默认开着的闸门若先装后读偏好，
+  关掉开关的用户冷启动仍会被拦一帧。
 
 ## 改网络层时必须确认
 
@@ -53,9 +69,12 @@
 - `VpnBlockUi.dismissed` 是进程级单例：多窗口只点一次「重启」。
 - `VpnBlockUi` 的初始值直接读 `NetworkGuard.state.value`，**不要**改成靠 `LaunchedEffect`
   补——冷启动会先组合一遍业务树（WebView 已开始加载）再抽掉。
-- `VpnBlockHost` 的显示判据必须是 `blocked is Blocked || !dismissed`，**不能只判 `dismissed`**：
-  App 在后台时 `collectAsStateWithLifecycle` 停止收集，后台开 VPN 再回前台，`blocked` 与
+- `VpnBlockHost` 的显示判据必须是 `state is Blocked || (state !is Disabled && !dismissed)`，
+  **不能只判 `dismissed`**：
+   App 在后台时 `collectAsStateWithLifecycle` 停止收集，后台开 VPN 再回前台，`blocked` 与
   `dismissed` 同一次重组里才更新；先判 `dismissed` 会让业务树先组合一帧。
+- `Disabled` 时立即组合业务树并复位 `dismissed`（不能等 LaunchedEffect 的第二拍）；
+  之后重新打开检测且 VPN 还在，`setEnabled(true)` 立即回到 `Blocked` 再弹窗。
 - 回前台补检在 `VpnBlockHost` 的 `LifecycleEventEffect(ON_RESUME)` 里，不在
   `MainActivity.onResume`——导入 / 设置 / 二级页窗口同样要覆盖。
 
@@ -71,5 +90,7 @@
 8. Wi-Fi 手动代理 → 弹窗；
 9. 分应用代理不含本应用 → 不弹窗；
 10. 分应用代理含本应用 → 弹窗。
+11. 设置 → 外观与功能 →「VPN / 代理检测」默认开启；
+12. 关掉开关（先关 VPN 才进得去）→ 再开 VPN → 不弹窗、业务请求正常；重新打开开关 → 立即复检并弹窗。
 
 **未验**：root + iptables 透明代理（检测不到，已知漏报）。

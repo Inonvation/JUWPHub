@@ -55,6 +55,11 @@ data class DisplayPrefs(
      */
     val toolboxEnabled: Boolean = true,
     /**
+     * VPN / 代理前置检测（DESIGN §4.52）。全局项，**默认开**：检测到 VPN / 代理时
+     * 暂停业务请求并提示关闭；关 = 不检测、不拦截，代理出口导致接口异常的风险自负。
+     */
+    val vpnGuardEnabled: Boolean = true,
+    /**
      * 启动页（DESIGN §3.1 / §3.3）。全局项，**默认 [StartPage.Today]**：主窗口每次
      * 新建时落的那个 Tab。旧版「生活 / 我的」不再是 Tab，存着的旧值由
      * [StartPage.effectivePage] 落回今日页（不写回存储）。

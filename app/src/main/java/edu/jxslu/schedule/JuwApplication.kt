@@ -33,6 +33,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 
 class JuwApplication : Application(), Configuration.Provider {
     /**
@@ -72,15 +73,27 @@ class JuwApplication : Application(), Configuration.Provider {
         }
         // 进程级 context 注入（Graph.appContext）：后台协程落盘等场景免持 Activity 引用
         Graph.contextProvider = { this }
+        // VPN / 代理检测开关（DESIGN §4.52，默认开）：必须在 install 的同步首检前读到
+        // 用户存量值，否则关掉检测的用户冷启动仍会被旧默认值拦一帧。这是 displayDataStore
+        // 的进程首读；MainActivity 的启动快照随后读同一实例，不新增一次磁盘读。
+        val initialVpnGuardEnabled = runCatching {
+            runBlocking { Graph.displayPrefs(this@JuwApplication).vpnGuardEnabled.first() }
+        }.getOrDefault(true) // 读失败（DataStore 损坏等）按缺键默认值 true。
         // VPN / 代理前置闸门（2026-12-12）：必须在任何网络请求之前装好。
         // 同步检测一次，`JuwRoot` 首帧就能拿到结果；之后的网络变化由 NetworkCallback 跟进。
-        NetworkGuard.install(this, Graph.appScope)
+        NetworkGuard.install(this, Graph.appScope, enabled = initialVpnGuardEnabled)
         // 预报名仪表板的前台判定（DESIGN §4.45，2026-10-21）：started 计数，进程内只装一次
         edu.jxslu.schedule.ui.wenqu.WenquAppForeground.install(this)
         // 崩溃留痕（2026-10-02，体检第三批）：JVM 级未捕获异常 + appScope 协程异常都落
         // filesDir/crash/（只写本机不上传）。「我的 → 关于」有导出入口；没有它，用户报
         // 「闪退了」时手上什么都没有。必须在任何 appScope.launch 之前装。
         CrashReporter.installUncaughtHandler(this)
+        // 设置页改开关后即时应用：关闭立即放行；重新打开立即复检，VPN 还开着会马上再拦。
+        appScope.launch {
+            Graph.displayPrefs(this@JuwApplication).vpnGuardEnabled.collect { enabled ->
+                NetworkGuard.setEnabled(enabled)
+            }
+        }
         // `by lazy`：`Graph.repository` 会构造 `ScheduleBaselineStore` → `JsonFileStore`，
         // 后者在构造里 `File.exists()/mkdirs()`（2026-12-12 用 StrictMode 在 debug 包上
         // 实测到主线程 DiskRead 13ms）。改成第一次真正用到时才建——首个访问点在下面

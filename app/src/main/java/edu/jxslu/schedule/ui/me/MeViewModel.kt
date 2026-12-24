@@ -458,6 +458,11 @@ class MeViewModel(private val repo: ScheduleRepository) : ViewModel() {
         viewModelScope.launch { repo.setToolboxEnabled(value) }
     }
 
+    /** VPN / 代理前置检测开关（DESIGN §4.52）。默认开；改完由 JuwApplication 的观察者即时应用。 */
+    fun setVpnGuardEnabled(value: Boolean) {
+        viewModelScope.launch { repo.setVpnGuardEnabled(value) }
+    }
+
     /**
      * 启动页（DESIGN §3.3）：写入用户的选择本身——旧版「生活 / 我的」的值不在这里改写，
      * 生效页由 `StartPage.effectivePage` 落回今日。重启应用后生效，调用点负责提示。

@@ -1658,6 +1658,15 @@ Manifest 每条都要 `exported="true"` + `android.permission.BIND_QUICK_SETTING
 更重要的是「开着 VPN 访问教务」本身会被校方识别。此前只在失败路径点名（`JwVpnDetector`），
 用户仍要等一次失败。改成**前置闸门**：检测到 VPN / 代理时不发任何业务请求。
 
+**用户开关**（2026-12-24）：设置根页「外观与功能」节提供「VPN / 代理检测」开关，
+**默认开启**，落 `displayDataStore` 键 `vpn_guard_enabled`（`DisplayPrefs.vpnGuardEnabled`）。
+关闭后 `NetworkGuard` 进入 `GuardState.Disabled`：不读系统网络、拦截器直接放行、
+`awaitClear()` 立即返回、`VpnBlockHost` 不弹窗并复位 dismissed；更新 / 公告中心把
+`Disabled` 与 `Clear` 同样视为可补查，`JwVpnDetector` 也返回未拦截（失败提示不再指向
+VPN / 代理）。`JuwApplication` 在 `install` 前同步读开关初值，并观察偏好流调用
+`NetworkGuard.setEnabled` 即时应用：关闭立即放行，重新打开立即复检，VPN 还开着会马上
+回到 blocked。
+
 **检测口径**（只看本应用的默认网络）：
 
 | 信号 | 判定 | 说明 |
@@ -1699,6 +1708,8 @@ Manifest 每条都要 `exported="true"` + `android.permission.BIND_QUICK_SETTING
 
 - `refreshSync()` 串行化：VPN 快速断开 / 重连时 `onLost`（Clear）与拦截器复检（Blocked）
   交错，不串行会让旧结果最后落盘、把状态写回 Clear。
+- 所有状态写入（含 `refreshNow` / `isBlockedThrottled`）都进入同一把锁并重查开关；
+  禁止在锁外写 `Disabled`，否则重新打开开关的瞬间会被并发的前台复检覆盖回放行态。
 - 请求前复检的节流时刻在**检测完成后**才记：先记会让并发的第二个请求看到「刚查过」直接放行，
   正好漏在 VPN 刚建立的那一下。
 - 检测异常、`NetworkCallback` 注册失败都按 clear 处理并打 `Log.w`：异常说明「读不到」，
@@ -1714,6 +1725,7 @@ blocked 时也不武装开水胶囊的一次性令牌（`WaterAutoStart`），�
 往「换一条网络」方向带。检测口径统一到 `NetworkGuard`，不再自己读 `ConnectivityManager`。
 
 **测试**：`NetworkSnapshotTest` 钉住判定组合（含无网络、空值、`"null"`、`0.0.0.0:0`）；
+`NetworkGuardPolicyTest` 钉住开关关闭压过任何检测结果、`Disabled` 与 `Clear` 同为放行；
 真机按 `.agents/rules/vpn-guard.md` 的清单点验。
 
 ### 4.53 应用公告与版本更新日志（2026-12-24；UI 见 §3.34）

@@ -38,6 +38,10 @@ import kotlinx.coroutines.launch
  *
  * **已知漏报**：root 用户用 iptables 透明转发时不产生 VPN 网络、不改系统代理，检测不到。
  *
+ * **用户开关**（DESIGN §4.52）：默认开启，可在设置里关闭。关闭后状态固定
+ * [GuardState.Disabled]：不读系统网络、拦截器直接放行、[awaitClear] 立即返回、
+ * `VpnBlockHost` 不展示弹窗；重新打开立即复检，VPN 若还开着马上回到 [GuardState.Blocked]。
+ *
  * 生命周期：`JuwApplication.onCreate` 调 [install] 一次，进程内常驻。
  */
 object NetworkGuard {
@@ -55,28 +59,56 @@ object NetworkGuard {
     @Volatile
     private var lastCheckAt = 0L
 
+    /** 检测开关，默认开；关闭时 [detect] 直接返回 [GuardState.Disabled]，不读系统网络。 */
+    @Volatile
+    private var enabled = true
+
     /**
      * 进程内只装一次。`Application.onCreate` 最前面调用，同步得出首帧要用的状态。
      *
      * @param scope 用来跑 [refreshNow] 的进程级作用域（传 `Graph.appScope`）。
+     * @param enabled 用户持久化的检测开关初值；必须在任何网络请求前传入，否则关了开关的
+     *   用户冷启动仍会被旧默认值拦一帧。
      */
-    fun install(context: Context, scope: CoroutineScope) {
+    fun install(context: Context, scope: CoroutineScope, enabled: Boolean = true) {
         if (appContext != null) return
         val ctx = context.applicationContext
         appContext = ctx
         this.scope = scope
+        this.enabled = enabled
         _state.value = detect(ctx)
         val cm = ctx.getSystemService(ConnectivityManager::class.java)
         runCatching { cm?.registerDefaultNetworkCallback(callback) }
             .onFailure { android.util.Log.w("NetworkGuard", "register callback failed", it) }
     }
 
-    fun isBlocked(): Boolean = _state.value is GuardState.Blocked
+    /**
+     * 应用用户开关（启动初值由 [install] 带入；之后的偏好变化由 `JuwApplication` 观察并调用）。
+     *
+     * `@Synchronized` 与 [refreshSync] 同锁：否则关闭开关时并发的旧检测结果可能最后落盘，
+     * 把 [GuardState.Disabled] 覆盖回 [GuardState.Blocked]。重新打开立即同步复检。
+     */
+    @Synchronized
+    fun setEnabled(enabled: Boolean) {
+        if (this.enabled == enabled) return
+        this.enabled = enabled
+        lastCheckAt = 0L
+        val ctx = appContext
+        _state.value = when {
+            !enabled -> GuardState.Disabled
+            ctx == null -> GuardState.Unknown
+            else -> detect(ctx)
+        }
+    }
+
+    fun isBlocked(): Boolean = enabled && _state.value is GuardState.Blocked
 
     /** 异步复检（`onResume` / 窗口首次组合用），不阻塞调用线程。 */
     fun refreshNow() {
-        val ctx = appContext ?: return
-        scope?.launch { _state.value = detect(ctx) }
+        if (appContext == null) return
+        // 关闭态也统一走 refreshSync：状态写入必须与 setEnabled 串行；否则重新打开开关时
+        // 并发的 ON_RESUME 可能在锁外把刚算出的 Blocked 覆盖回 Disabled。
+        scope?.launch { refreshSync() }
     }
 
     /**
@@ -88,7 +120,12 @@ object NetworkGuard {
      */
     @Synchronized
     fun refreshSync(): GuardState {
-        val ctx = appContext ?: return _state.value
+        val ctx = appContext
+        if (!enabled) {
+            _state.value = GuardState.Disabled
+            return GuardState.Disabled
+        }
+        if (ctx == null) return _state.value
         val next = detect(ctx)
         _state.value = next
         return next
@@ -103,33 +140,38 @@ object NetworkGuard {
      * **时刻在检测之后才记**：先记的话，检测还在跑（2–5ms）时并发的第二个请求会看到
      * 「刚查过」直接放行，正好漏在 VPN 刚建立的那一下。
      */
+    @Synchronized
     fun isBlockedThrottled(): Boolean {
+        if (!enabled) return false
         if (isBlocked()) return true
         val now = SystemClock.elapsedRealtime()
         if (now - lastCheckAt < RECHECK_INTERVAL_MS) return false
         val blocked = refreshSync() is GuardState.Blocked
         lastCheckAt = SystemClock.elapsedRealtime()
-        return blocked
+        return blocked && enabled
     }
 
     /**
-     * 挂起直到检测为 clear。给启动链上的网络任务用：VPN 开着时停在这里，关掉后自动继续，
-     * 不占线程、也不需要重新触发一次冷启动。
+     * 挂起直到可放行（[GuardState.Clear]，或用户关闭检测的 [GuardState.Disabled]）。
+     * 给启动链上的网络任务用：VPN 开着时停在这里，关掉后自动继续，不占线程，也不需要
+     * 重新触发一次冷启动。
      */
     suspend fun awaitClear() {
-        state.first { it is GuardState.Clear }
+        state.first { it.allowsTraffic }
     }
 
     /**
      * 检测异常按 clear 处理：异常说明「读不到」，不是「有 VPN」；返回 blocked 会让应用
      * 在个别 ROM 上直接不可用。已知漏报见类注释。
      */
-    private fun detect(ctx: Context): GuardState = runCatching {
-        val snapshot = snapshot(ctx)
-        snapshot.blockedReason?.let { GuardState.Blocked(it) } ?: GuardState.Clear
-    }.getOrElse {
-        android.util.Log.w("NetworkGuard", "detect failed, treated as clear", it)
-        GuardState.Clear
+    private fun detect(ctx: Context): GuardState {
+        if (!enabled) return GuardState.Disabled
+        return runCatching {
+            resolveGuardState(enabled, snapshot(ctx))
+        }.getOrElse {
+            android.util.Log.w("NetworkGuard", "detect failed, treated as clear", it)
+            GuardState.Clear
+        }
     }
 
     private fun snapshot(ctx: Context): NetworkSnapshot {
@@ -193,6 +235,8 @@ object NetworkGuard {
 /** 闸门状态。`Unknown` 只在 [NetworkGuard.install] 之前出现，此时按放行处理。 */
 sealed interface GuardState {
     data object Unknown : GuardState
+    /** 用户关闭了 VPN / 代理检测：不检测、不拦截，等待闸门的任务立即放行。 */
+    data object Disabled : GuardState
     data object Clear : GuardState
     data class Blocked(val reason: BlockReason) : GuardState
 }

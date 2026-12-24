@@ -20,6 +20,7 @@ class DisplayPrefsDefaultsTest {
         assertFalse("一卡通付款码默认关（涉及凭证）", prefs.campusCardEnabled)
         assertTrue("触感反馈默认开", prefs.hapticsEnabled)
         assertTrue("百宝箱默认开（DESIGN §4.47）", prefs.toolboxEnabled)
+        assertTrue("VPN / 代理检测默认开（DESIGN §4.52）", prefs.vpnGuardEnabled)
     }
 
     @Test

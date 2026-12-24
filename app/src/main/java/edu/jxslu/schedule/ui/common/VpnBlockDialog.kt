@@ -66,7 +66,7 @@ object VpnBlockUi {
  */
 @Composable
 fun VpnBlockHost(content: @Composable () -> Unit) {
-    val blocked by NetworkGuard.state.collectAsStateWithLifecycle()
+    val state by NetworkGuard.state.collectAsStateWithLifecycle()
     val dismissed by VpnBlockUi.dismissed.collectAsStateWithLifecycle()
     // 每个窗口回前台补检一次：NetworkCallback 在后台可能被系统限流，注册本身也可能失败；
     // 放在这里而不是 MainActivity.onResume，导入 / 设置 / 二级页窗口同样覆盖。
@@ -75,15 +75,21 @@ fun VpnBlockHost(content: @Composable () -> Unit) {
     }
     // 运行中从 clear 变 blocked：把全局 dismissed 翻回 false，让「关掉 VPN 但还没点重启」
     // 的那段时间继续保留弹窗。冷启动那条路径初始值已经是对的，这里重复设一次无害。
-    LaunchedEffect(blocked) {
-        if (blocked is GuardState.Blocked) VpnBlockUi.show()
+    // Disabled = 用户关了检测：同步复位 dismissed，重新打开检测时才能再次弹出。
+    LaunchedEffect(state) {
+        when (state) {
+            is GuardState.Blocked -> VpnBlockUi.show()
+            is GuardState.Disabled -> VpnBlockUi.dismiss()
+            else -> Unit
+        }
     }
     // 判据必须同时看 blocked 与 dismissed：
     // - blocked 时**立刻**不组合业务树，不能等 LaunchedEffect 的第二拍——App 在后台时
     //   collectAsStateWithLifecycle 停止收集，后台开 VPN 再回前台，blocked 与 dismissed
     //   同一次重组里才更新，先判 dismissed 会让业务树先组合一帧（WebView 已开始加载）；
     // - blocked 变 clear 后 dismissed 仍为 false，弹窗保留到用户点「已关闭，重启」。
-    if (blocked is GuardState.Blocked || !dismissed) {
+    // - Disabled 必须立即放行，不能等 LaunchedEffect 把 dismissed 置回 true（同「不闪一帧」）。
+    if (state is GuardState.Blocked || (state !is GuardState.Disabled && !dismissed)) {
         VpnBlockScreen()
     } else {
         content()

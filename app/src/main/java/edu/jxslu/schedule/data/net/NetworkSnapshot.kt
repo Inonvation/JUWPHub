@@ -38,5 +38,18 @@ data class NetworkSnapshot(
         get() = !globalHttpProxy.isNullOrBlank() && globalHttpProxy != "null"
 }
 
+/**
+ * 闸门最终状态：用户关闭检测（[enabled] = false）时无条件放行，优先于任何检测结果；
+ * 开启时才按 [NetworkSnapshot.blockedReason] 判定。
+ */
+internal fun resolveGuardState(enabled: Boolean, snapshot: NetworkSnapshot): GuardState = when {
+    !enabled -> GuardState.Disabled
+    else -> snapshot.blockedReason?.let { GuardState.Blocked(it) } ?: GuardState.Clear
+}
+
+/** 允许业务请求通过：检测开启且无 VPN / 代理，或用户关闭了检测。`Unknown` 不算放行。 */
+internal val GuardState.allowsTraffic: Boolean
+    get() = this is GuardState.Clear || this is GuardState.Disabled
+
 /** 拦截原因；只用于日志与排查，弹窗文案不区分。 */
 enum class BlockReason { Vpn, Proxy }

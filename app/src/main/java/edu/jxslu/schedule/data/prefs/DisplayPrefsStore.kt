@@ -157,6 +157,11 @@ class DisplayPrefsStore(internal val context: Context) {
         p[KEY_TOOLBOX_ENABLED] ?: true
     }
 
+    /** VPN / 代理前置检测（DESIGN §4.52）。全局项，默认开；关 = 不检测、不拦截。 */
+    val vpnGuardEnabled: Flow<Boolean> = context.displayDataStore.data.map { p ->
+        p[KEY_VPN_GUARD_ENABLED] ?: true
+    }.distinctUntilChanged()
+
     /**
      * 启动页（DESIGN §3.3）。默认今日页；认不出的存储值一律退回今日页（[StartPage.fromName]）。
      */
@@ -1442,6 +1447,8 @@ class DisplayPrefsStore(internal val context: Context) {
     suspend fun setFloatingNavBar(value: Boolean) = put(KEY_FLOATING_NAV_BAR, value)
 
     suspend fun setToolboxEnabled(value: Boolean) = put(KEY_TOOLBOX_ENABLED, value)
+
+    suspend fun setVpnGuardEnabled(value: Boolean) = put(KEY_VPN_GUARD_ENABLED, value)
 
     /** 启动页（DESIGN §3.3）。写的是用户的选择本身，不因为生活页此刻关着就改写它。 */
     suspend fun setStartPage(value: StartPage) {

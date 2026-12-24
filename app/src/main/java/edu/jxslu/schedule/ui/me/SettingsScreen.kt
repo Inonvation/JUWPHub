@@ -153,6 +153,14 @@ fun SettingsScreen(
                     icon = HugeIcons.Toolbox,
                     iconTone = SettingIconTone.Purple,
                 )
+                SettingSwitchRow(
+                    title = "VPN / 代理检测",
+                    subtitle = "检测到 VPN 或代理时暂停联网并提示关闭；关闭后不再拦截",
+                    checked = state.displayPrefs.vpnGuardEnabled,
+                    onCheckedChange = viewModel::setVpnGuardEnabled,
+                    icon = HugeIcons.Shield01,
+                    iconTone = SettingIconTone.Blue,
+                )
             }
 
             SettingsSection(title = "课表") {

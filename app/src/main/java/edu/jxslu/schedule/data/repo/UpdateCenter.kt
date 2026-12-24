@@ -3,8 +3,8 @@ package edu.jxslu.schedule.data.repo
 import android.os.SystemClock
 import android.util.Log
 import edu.jxslu.schedule.BuildConfig
-import edu.jxslu.schedule.data.net.GuardState
 import edu.jxslu.schedule.data.net.NetworkGuard
+import edu.jxslu.schedule.data.net.allowsTraffic
 import edu.jxslu.schedule.data.prefs.DisplayPrefsStore
 import edu.jxslu.schedule.domain.UpdateCheck
 import edu.jxslu.schedule.domain.UpdateManifest
@@ -57,10 +57,10 @@ class UpdateCenter(
     private var retryJob: Job? = null
 
     init {
-        // 防护解除（VPN / 代理关闭）后若仍在前台，补查一次。
+        // 防护解除（VPN / 代理关闭，或用户关闭检测）后若仍在前台，补查一次。
         scope.launch {
             NetworkGuard.state.collect { state ->
-                if (state is GuardState.Clear) autoCheckIfDue()
+                if (state.allowsTraffic) autoCheckIfDue()
             }
         }
         // 开关关闭：收起卡片并撤掉待执行的重试；重新打开则立即按当前状态判断。
