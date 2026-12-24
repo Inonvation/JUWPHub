@@ -182,7 +182,7 @@ fun SettingsScreen(
                 SettingItem(
                     title = "变动检测",
                     titleTag = if (pendingCount > 0) "${pendingCount}处差异" else null,
-                    subtitle = "与教务课表比对差异 · 下学期实验 / 理论课表已出分别提醒",
+                    subtitle = "自动比对教务课表 · 差异并入课表",
                     icon = HugeIcons.Alert02,
                     iconTone = SettingIconTone.Blue,
                     onClick = { onOpen(SubpageScreen.SCHEDULE_CHANGES) },
