@@ -197,8 +197,8 @@ jsdelivr → raw 兜底）。发版时必须
 - 字段含义与校验规则在 `domain/UpdateCheck.kt`（版本号三段数字、APK 名 ASCII 白名单、
   镜像前缀必须 https）。`version` 必须与 tag 一致——App 用它直接拼
   `releases/download/<version>/<apk>` 直链。
-- `mirrorPrefixes` 是新版客户端读的镜像列表（按优先级）；点下载前并发探测每个前缀，
-  首个真能返回 APK 的生效，全挂提示改用 GitHub。`mirrorPrefix` 必须保留且等于列表第一个，
+- `mirrorPrefixes` 是新版客户端读的镜像列表（按优先级）；点下载前并发探测每个前缀并测速，
+  挑最快且有效的生效（并列时取靠前的），全挂提示改用 GitHub。`mirrorPrefix` 必须保留且等于列表第一个，
   只认单字段的旧版本靠它。留空 = App 只出「GitHub 下载」出口。
 - 发版前逐个实测镜像：`curl.exe -sS -L -r 0-1 -o NUL -w "%{http_code} %{content_type}\n" "<前缀><GitHub 直链>"`
   应回 `206`/`200` 且类型为 APK 或 `application/octet-stream`；至少保留 3 个可用前缀。

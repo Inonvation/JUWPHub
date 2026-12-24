@@ -67,8 +67,8 @@ internal fun openUrl(context: Context, url: String): String? = try {
  * 「发现新版本」详情底部弹层（DESIGN §3.3）。
  *
  * 自动检查不再弹窗；用户点今日页顶部橙色更新卡后打开这里。手动「检查更新」发现新版本
- * 也复用同一个弹层。清单在检查时已整份取回；点「国内镜像」时再并发探测清单里的多个前缀，
- * 挑首个真能返回 APK 的源交给浏览器（公共加速站会整站下线，不能盲信第一个）。
+ * 也复用同一个弹层。清单在检查时已整份取回；点「国内镜像」时再并发探测清单里的多个前缀并测速，
+ * 挑最快且有效的源交给浏览器（公共加速站会整站下线，各家速度也差很多，不能盲信第一个）。
  *
  * 更新日志可滚（长日志小屏不裁切）+ SHA-256 行（点按复制）+ 双通道下载 +
  * 「稍后更新」。下载都是 `ACTION_VIEW` 交给浏览器，App 不落 APK。
@@ -176,7 +176,7 @@ fun UpdateDetailsSheet(
                                 pickingMirror = true
                                 openFailure = null
                                 scope.launch {
-                                    val picked = UpdateMirrorPicker.firstAvailable(mirrorUrls)
+                                    val picked = UpdateMirrorPicker.fastestAvailable(mirrorUrls)
                                     pickingMirror = false
                                     if (picked != null) {
                                         openAndDismiss(picked)
@@ -194,7 +194,7 @@ fun UpdateDetailsSheet(
                 ) {
                     Text(
                         when {
-                            pickingMirror -> "正在选择镜像…"
+                            pickingMirror -> "正在测速…"
                             mirrorUrls.isNotEmpty() -> "通过国内镜像下载"
                             else -> "GitHub 下载"
                         },
