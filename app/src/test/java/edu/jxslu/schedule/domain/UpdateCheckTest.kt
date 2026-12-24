@@ -160,6 +160,40 @@ class UpdateCheckTest {
         assertNull(UpdateCheck.mirrorDownloadUrl(httpPrefix))
     }
 
+    @Test
+    fun `多镜像前缀按清单顺序拼出全部下载地址`() {
+        val multi = UpdateCheck.parseManifest(
+            """{"version":"2.3.0","mirrorPrefix":"https://a.example/",
+                "mirrorPrefixes":["https://a.example/","https://b.example/","https://c.example"]}""",
+        )!!
+        assertEquals(
+            listOf(
+                "https://a.example/https://github.com/Inonvation/JUWPHub/releases/download/2.3.0/JUWPHub-2.3.0.apk",
+                "https://b.example/https://github.com/Inonvation/JUWPHub/releases/download/2.3.0/JUWPHub-2.3.0.apk",
+                "https://c.example/https://github.com/Inonvation/JUWPHub/releases/download/2.3.0/JUWPHub-2.3.0.apk",
+            ),
+            UpdateCheck.mirrorDownloadUrls(multi),
+        )
+        assertEquals(UpdateCheck.mirrorDownloadUrls(multi).first(), UpdateCheck.mirrorDownloadUrl(multi))
+    }
+
+    @Test
+    fun `多镜像前缀过滤非https与重复项并补尾斜杠`() {
+        val mixed = UpdateCheck.parseManifest(
+            """{"version":"2.3.0","mirrorPrefixes":["http://bad.example/","https://b.example",
+                "https://b.example/","https://c.example/"],"mirrorPrefix":"https://c.example/"}""",
+        )!!
+        val urls = UpdateCheck.mirrorDownloadUrls(mixed)
+        assertEquals(2, urls.size)
+        assertTrue(urls[0].startsWith("https://b.example/https://github.com/"))
+        assertTrue(urls[1].startsWith("https://c.example/https://github.com/"))
+    }
+
+    @Test
+    fun `只有旧单前缀字段时镜像通道仍可用`() {
+        assertEquals(1, UpdateCheck.mirrorDownloadUrls(manifest).size)
+    }
+
     // ---------- SHA-256 可用性 ----------
 
     @Test

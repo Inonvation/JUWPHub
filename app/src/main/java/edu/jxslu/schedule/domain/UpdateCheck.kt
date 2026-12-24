@@ -13,10 +13,11 @@ import kotlinx.serialization.json.Json
  * `JUWPHub-<版本>.apk`，见 `.agents/skills/publish-release/SKILL.md`），
  * 不需要查 API。
  *
- * 镜像下载链接 = `mirrorPrefix` + GitHub 直链（gh-proxy 类服务的标准拼法）。前缀是
- * 时常会变的公共第三方服务，所以放清单里维护：失效时改一个 JSON 值即可，不用发版。
- * 镜像是第三方通道，真实性只能靠 SHA-256 自证——清单里的值来自发版流程对 APK 的
- * `Get-FileHash`，UI 展示出来供用户核对。
+ * 镜像下载链接 = 镜像前缀 + GitHub 直链（gh-proxy 类服务的标准拼法）。清单可用
+ * `mirrorPrefixes` 按优先级给出多个前缀，旧版客户端只认 `mirrorPrefix`（= 列表第一个）；
+ * 前缀是时常会变/下线的公共第三方服务，所以放清单里维护：失效时改 JSON 即可，不用发版。
+ * 新客户端点下载前并发探测全部前缀，挑首个真能取到 APK 的。镜像是第三方通道，真实性
+ * 只能靠 SHA-256 自证——清单里的值来自发版流程对 APK 的 `Get-FileHash`，UI 展示出来供用户核对。
  *
  * 本对象只放纯判定（解析、比对、拼链接），网络在 `data/repo/UpdateCheckClient`。
  * 纯 Kotlin，JVM 可测。
@@ -62,6 +63,7 @@ object UpdateCheck {
         val sha256: String = "",
         val notes: String = "",
         val mirrorPrefix: String = "",
+        val mirrorPrefixes: List<String> = emptyList(),
     )
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -87,6 +89,7 @@ object UpdateCheck {
             sha256 = dto.sha256.trim().lowercase(),
             notes = dto.notes.trim(),
             mirrorPrefix = dto.mirrorPrefix.trim(),
+            mirrorPrefixes = dto.mirrorPrefixes.map { it.trim() }.filter { it.isNotEmpty() },
         )
     }
 
@@ -152,15 +155,25 @@ object UpdateCheck {
         "$DOWNLOAD_BASE/${manifest.version}/${manifest.apkName}"
 
     /**
-     * 镜像下载链接：gh-proxy 类服务 = 前缀 + 完整 GitHub 直链。前缀缺了就给 null，
-     * UI 只出「GitHub 下载」一个出口。
+     * 国内镜像下载地址（按清单优先级、去重）；没有可用前缀返回空表。
+     *
+     * 前缀只收 https，漏写结尾 `/` 的自动补上（否则拼出的地址打不开）。
+     * [UpdateManifest.mirrorPrefixes] 优先，旧字段 `mirrorPrefix` 追加在后，
+     * 兼容只有单前缀的旧清单。
      */
-    fun mirrorDownloadUrl(manifest: UpdateManifest): String? {
-        val prefix = manifest.mirrorPrefix
-        if (prefix.isBlank()) return null
-        if (!prefix.startsWith("https://")) return null
-        return prefix + githubDownloadUrl(manifest)
+    fun mirrorDownloadUrls(manifest: UpdateManifest): List<String> {
+        val github = githubDownloadUrl(manifest)
+        return (manifest.mirrorPrefixes + manifest.mirrorPrefix)
+            .map { it.trim() }
+            .filter { it.startsWith("https://") }
+            .map { if (it.endsWith("/")) it else "$it/" }
+            .distinct()
+            .map { it + github }
     }
+
+    /** 首个国内镜像下载地址；没有可用前缀给 null，UI 只出「GitHub 下载」一个出口。 */
+    fun mirrorDownloadUrl(manifest: UpdateManifest): String? =
+        mirrorDownloadUrls(manifest).firstOrNull()
 
     /** 清单 SHA-256 是否形如 64 位十六进制（空/缺省视为「未提供」，UI 不显示该行）。 */
     fun hasUsableDigest(manifest: UpdateManifest): Boolean =
@@ -179,8 +192,10 @@ data class UpdateManifest(
     val sha256: String,
     /** 更新日志正文（发版流程用户确认过的那份）。 */
     val notes: String,
-    /** 镜像下载前缀（gh-proxy 类，`https://` 开头）；空 = 镜像通道不可用。 */
+    /** 镜像下载前缀（旧版客户端只认这个；发版时填 [mirrorPrefixes] 的第一个）。 */
     val mirrorPrefix: String,
+    /** 国内镜像前缀列表（按优先级，新版客户端逐个探测）；缺省为空时回退 [mirrorPrefix]。 */
+    val mirrorPrefixes: List<String> = emptyList(),
 )
 
 /** 一次「稍后更新」：同一版本到 [untilWallMillis] 前不自动展示更新卡。 */

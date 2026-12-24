@@ -185,15 +185,24 @@ jsdelivr → raw 兜底）。发版时必须
   "apk": "JUWPHub-<版本号>.apk",
   "sha256": "<Step 7 回读的 digest，去掉 sha256: 前缀、小写>",
   "notes": "<Step 4 用户已确认的更新日志原文>",
-  "mirrorPrefix": "<沿用现值，除非该镜像已确认失效>"
+  "mirrorPrefix": "<mirrorPrefixes 的第一个，给只认单字段的旧版客户端>",
+  "mirrorPrefixes": [
+    "<国内镜像前缀 1，https 开头、带结尾 />",
+    "<国内镜像前缀 2>",
+    "<国内镜像前缀 3>"
+  ]
 }
 ```
 
 - 字段含义与校验规则在 `domain/UpdateCheck.kt`（版本号三段数字、APK 名 ASCII 白名单、
-  mirrorPrefix 必须 https）。`version` 必须与 tag 一致——App 用它直接拼
+  镜像前缀必须 https）。`version` 必须与 tag 一致——App 用它直接拼
   `releases/download/<version>/<apk>` 直链。
-- `mirrorPrefix` 是公共第三方镜像（gh-proxy 类）的前缀，**可以随时单独改、不用发版**；
-  用户装机后实测不通就改这一个值。留空 = App 只出「GitHub 下载」出口。
+- `mirrorPrefixes` 是新版客户端读的镜像列表（按优先级）；点下载前并发探测每个前缀，
+  首个真能返回 APK 的生效，全挂提示改用 GitHub。`mirrorPrefix` 必须保留且等于列表第一个，
+  只认单字段的旧版本靠它。留空 = App 只出「GitHub 下载」出口。
+- 发版前逐个实测镜像：`curl.exe -sS -L -r 0-1 -o NUL -w "%{http_code} %{content_type}\n" "<前缀><GitHub 直链>"`
+  应回 `206`/`200` 且类型为 APK 或 `application/octet-stream`；至少保留 3 个可用前缀。
+  公共加速站可能整站下线（2026-12-17 `ghfast.top` DNS 失效），**清单可随时单独改、不用发版**。
 - 提交随 Step 6 一起推（tag 指向的提交里必须带着新清单）。
 
 ## Step 8 · 发布后

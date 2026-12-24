@@ -30,6 +30,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,6 +40,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import edu.jxslu.schedule.data.repo.UpdateMirrorPicker
 import edu.jxslu.schedule.domain.UpdateCheck
 import edu.jxslu.schedule.domain.UpdateManifest
 import edu.jxslu.schedule.startActivityOutsideApp
@@ -47,6 +49,7 @@ import edu.jxslu.schedule.ui.common.NoticeTone
 import edu.jxslu.schedule.ui.common.rememberSheetDismisser
 import edu.jxslu.schedule.ui.theme.semanticColors
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.SystemUpdate01
 
@@ -64,7 +67,8 @@ internal fun openUrl(context: Context, url: String): String? = try {
  * 「发现新版本」详情底部弹层（DESIGN §3.3）。
  *
  * 自动检查不再弹窗；用户点今日页顶部橙色更新卡后打开这里。手动「检查更新」发现新版本
- * 也复用同一个弹层。清单在检查时已整份取回，所以点开即用，不再发第二次网络请求。
+ * 也复用同一个弹层。清单在检查时已整份取回；点「国内镜像」时再并发探测清单里的多个前缀，
+ * 挑首个真能返回 APK 的源交给浏览器（公共加速站会整站下线，不能盲信第一个）。
  *
  * 更新日志可滚（长日志小屏不裁切）+ SHA-256 行（点按复制）+ 双通道下载 +
  * 「稍后更新」。下载都是 `ACTION_VIEW` 交给浏览器，App 不落 APK。
@@ -81,12 +85,14 @@ fun UpdateDetailsSheet(
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
-    val mirrorUrl = UpdateCheck.mirrorDownloadUrl(manifest)
+    val mirrorUrls = UpdateCheck.mirrorDownloadUrls(manifest)
+    val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val dismiss = rememberSheetDismisser(sheetState, onDismiss)
     // 复制反馈：每次点按重新计时（计数翻转触发重新延时），2 秒后自动收
     var copiedAt by remember { mutableStateOf(0) }
     var openFailure by remember { mutableStateOf<String?>(null) }
+    var pickingMirror by remember { mutableStateOf(false) }
     LaunchedEffect(copiedAt) {
         if (copiedAt > 0) {
             delay(2000)
@@ -164,15 +170,37 @@ fun UpdateDetailsSheet(
             ) {
                 Button(
                     onClick = {
-                        openAndDismiss(mirrorUrl ?: UpdateCheck.githubDownloadUrl(manifest))
+                        when {
+                            mirrorUrls.isEmpty() -> openAndDismiss(UpdateCheck.githubDownloadUrl(manifest))
+                            !pickingMirror -> {
+                                pickingMirror = true
+                                openFailure = null
+                                scope.launch {
+                                    val picked = UpdateMirrorPicker.firstAvailable(mirrorUrls)
+                                    pickingMirror = false
+                                    if (picked != null) {
+                                        openAndDismiss(picked)
+                                    } else {
+                                        openFailure = "国内镜像暂时不可用，请用 GitHub 下载"
+                                    }
+                                }
+                            }
+                        }
                     },
+                    enabled = !pickingMirror,
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp),
                 ) {
-                    Text(if (mirrorUrl != null) "通过国内镜像下载" else "GitHub 下载")
+                    Text(
+                        when {
+                            pickingMirror -> "正在选择镜像…"
+                            mirrorUrls.isNotEmpty() -> "通过国内镜像下载"
+                            else -> "GitHub 下载"
+                        },
+                    )
                 }
-                if (mirrorUrl != null) {
+                if (mirrorUrls.isNotEmpty()) {
                     OutlinedButton(
                         onClick = { openAndDismiss(UpdateCheck.githubDownloadUrl(manifest)) },
                         modifier = Modifier

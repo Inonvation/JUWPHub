@@ -3,5 +3,11 @@
   "apk": "JUWPHub-3.7.0.apk",
   "sha256": "ed28fd61c8c5cf05af15c60e190d99d1cb852b2e280eab31c082cdb7a8cd006c",
   "notes": "更新内容：\n\n- 同步趣智校园接口，修复无法开阀的问题\n- 学生评教页面重做，手机上可直接填写并提交\n- 评教选择较低评分时，提交前会再次确认\n- 今日页猜你想用新增付款码出示入口\n- 优化趣智校园开水、关水流程，简化结算提示文案\n- 修复胖乖生活饮水机中途暂停时提前结算、账单无法生成的问题\n\n---\n\n非江西水利电力大学官方应用，学生自用学习项目。登录教务与调用第三方接口存在账号风险，使用后果自负。",
-  "mirrorPrefix": "https://gh-proxy.com/"
+  "mirrorPrefix": "https://gh-proxy.com/",
+  "mirrorPrefixes": [
+    "https://gh-proxy.com/",
+    "https://gh-proxy.org/",
+    "https://ghproxy.io/",
+    "https://ghproxy.net/"
+  ]
 }

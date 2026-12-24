@@ -33,6 +33,7 @@ class RepoMirrorTest {
         val urls = RepoMirror.urls("a/b.json")
         // 首个源须是 gh-proxy 加速（无代理直连实测可达 ~1s）
         assertTrue(urls.first().startsWith("https://gh-proxy.com/https://raw.githubusercontent.com/"))
+        assertTrue(urls.none { it.contains("ghfast.top") })
         assertTrue(urls.any { it.startsWith("https://gh-proxy.com/https://raw.githubusercontent.com/") })
         // jsdelivr 次之；raw 原源兜底最后
         assertTrue(urls.any { it.contains("cdn.jsdelivr.net") })
