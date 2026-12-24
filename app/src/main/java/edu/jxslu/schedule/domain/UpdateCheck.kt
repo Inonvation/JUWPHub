@@ -8,7 +8,7 @@ import kotlinx.serialization.json.Json
  *
  * 数据源 = 开发者仓库镜像 `docs-public/update/latest.json`（同校历 §4.34 的公开仓库
  * 镜像模式），**不请求 api.github.com**——GitHub API 域名国内直连经常不通。清单走
- * [RepoMirror.freshUrls] 的即时源（两个加速源 + raw，排除有小时级缓存的 jsDelivr），
+ * [RepoMirror.freshUrls] 的即时源（多个加速源 + raw，排除有小时级缓存的 jsDelivr），
  * 由客户端并发对冲取首个合法响应；直链本身由发版口径推出（tag = versionName、资产名
  * `JUWPHub-<版本>.apk`，见 `.agents/skills/publish-release/SKILL.md`），
  * 不需要查 API。
