@@ -607,7 +607,15 @@ class ScheduleRepository(
     suspend fun setYktAlertYuan(value: Int) = prefs.setYktAlertYuan(value)
 
 
-    suspend fun setCurrentTimetable(id: Long) = prefs.setCurrentTimetable(id)
+    /**
+     * 切换当前课表。调用点都是用户动作（课表页切换 / 管理页选中 / 导入后切到目标表），
+     * 因此顺手记下自动选表基线：之后冷启动 / 周期同步算出的目标没变时不得把表切回去。
+     */
+    suspend fun setCurrentTimetable(id: Long) {
+        prefs.setCurrentTimetable(id)
+        val autoId = autoPickedTimetableId()
+        prefs.setScheduleAutoPickBaseline(autoId?.takeIf { it != id })
+    }
 
     /** null = 清掉默认配置源，回退内置默认。 */
     suspend fun setDefaultConfigSource(id: Long?) = prefs.setDefaultConfigSource(id)
@@ -764,11 +772,35 @@ class ScheduleRepository(
      *
      * 触发点只有三个：导入完成 / 冷启动 / 周期检查——**不在页面切换时**，否则用户翻看
      * 历史学期课表会被立刻弹回当前学期。
+     *
+     * 自动选表不覆盖用户的手动选择（2026-12-24）：[setCurrentTimetable] 是手动入口，会记下
+     * 「自动规则此刻的目标」为基线；本轮算出的目标仍是基线就保持现状（冷启动 5 秒后那次也
+     * 不例外），只有目标变了（新学期开学 / 教务当前学期变了）才接管。
      */
     suspend fun syncCurrentTimetableToDate(today: LocalDate, preferredTerm: String?): Boolean {
-        val entities = db.timetableDao().getAll()
-        if (entities.isEmpty()) return false
-        val candidates = entities.map { entity ->
+        val candidates = timetableCandidates()
+        if (candidates.isEmpty()) return false
+        val picked = CurrentTimetableRules.pick(candidates, today, preferredTerm) ?: return false
+        val currentId = prefs.currentTimetableId.first()
+        val decision = CurrentTimetableRules.decideSync(
+            pickedId = picked,
+            currentId = currentId,
+            autoBaseline = prefs.scheduleAutoPickBaseline(),
+            currentTerm = candidates.firstOrNull { it.timetableId == currentId }?.term,
+            pickedTerm = candidates.firstOrNull { it.timetableId == picked }?.term,
+        )
+        // 基线总是跟着自动规则的最新目标走：即便本轮保留用户选择（Keep），
+        // 下次目标变化时才能识别出「学期边界到了」并接管。
+        prefs.setScheduleAutoPickBaseline(decision.baseline)
+        if (decision.action == CurrentTimetableRules.SyncAction.Keep) return false
+        if (currentId == picked) return false
+        prefs.setCurrentTimetable(picked)
+        return true
+    }
+
+    /** 当前所有课表的自动选表候选（只认带学期号且配置了开学日的）。 */
+    private suspend fun timetableCandidates(): List<CurrentTimetableRules.Candidate> =
+        db.timetableDao().getAll().map { entity ->
             val config = db.semesterConfigDao().getForTimetable(entity.id)
             CurrentTimetableRules.Candidate(
                 timetableId = entity.id,
@@ -777,10 +809,12 @@ class ScheduleRepository(
                 totalWeeks = config?.totalWeeks ?: 0,
             )
         }
-        val picked = CurrentTimetableRules.pick(candidates, today, preferredTerm) ?: return false
-        if (prefs.currentTimetableId.first() == picked) return false
-        prefs.setCurrentTimetable(picked)
-        return true
+
+    /** 用户此刻若没手动选表，自动规则会选哪张（用于记录手动选表后的覆盖基线）。 */
+    private suspend fun autoPickedTimetableId(): Long? {
+        val candidates = timetableCandidates()
+        if (candidates.isEmpty()) return null
+        return CurrentTimetableRules.pick(candidates, LocalDate.now(), prefs.scheduleJwCurrentTerm())
     }
 
     // ------------------------------------------------------------------

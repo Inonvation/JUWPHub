@@ -267,9 +267,9 @@ object ScoreAlertReminder {
     }
 
     /**
-     * 下一学期课表探测（DESIGN §4.17，2026-11-19）：教务把下学期课表排出来后，
-     * 自动建一张新课表并提醒。恒开，不受任何提醒开关控制；入箱在 `ScheduleTermImport`
-     * 内部完成，通知受系统通知权限与免扰时段约束。
+     * 下一学期课表探测（DESIGN §4.17）：实验课表先出时通知「实验课表已出」，理论课表
+     * 公布时通知「理论课表已出」；完整后差异才按调课提醒。恒开，不受提醒开关控制；
+     * 入箱在 `ScheduleTermImport` 内部完成，通知受系统通知权限与免扰时段约束。
      *
      * [force] = 手动快速检测：不吃 24 小时闸门。
      */
@@ -277,13 +277,28 @@ object ScoreAlertReminder {
         runCatching {
             when (val probe = Graph.scheduleTermImport(context).probeNextTerm(force = force)) {
                 is ScheduleTermImport.ProbeResult.Found -> {
-                    Log.i(TAG, "new term ready: ${probe.term} (${probe.courseCount} courses)")
+                    Log.i(TAG, "new term theory ready: ${probe.term} (${probe.theoryCount}+${probe.labCount})")
                     if (!notificationsEnabled) return@runCatching
                     val label = TermNaming.gradeLabel(
                         probe.term,
                         Graph.displayPrefs(context).scheduleFirstTerm(),
                     )
-                    ScheduleAlertReminder.notifyNewTerm(context, probe.term, label, probe.courseCount)
+                    ScheduleAlertReminder.notifyTheoryTerm(
+                        context,
+                        probe.term,
+                        label,
+                        probe.theoryCount,
+                        probe.labCount,
+                    )
+                }
+                is ScheduleTermImport.ProbeResult.LabFound -> {
+                    Log.i(TAG, "new term lab ready: ${probe.term} (${probe.labCount} labs)")
+                    if (!notificationsEnabled) return@runCatching
+                    val label = TermNaming.gradeLabel(
+                        probe.term,
+                        Graph.displayPrefs(context).scheduleFirstTerm(),
+                    )
+                    ScheduleAlertReminder.notifyLabTerm(context, probe.term, label, probe.labCount)
                 }
                 is ScheduleTermImport.ProbeResult.Failed -> Log.i(TAG, "new term probe failed: ${probe.reason}")
                 // NotYet / Skipped 是正常空态（没排课 / 闸门未到 / 已有课表），静默

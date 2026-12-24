@@ -71,4 +71,74 @@ class CurrentTimetableRulesTest {
         assertEquals(5L, CurrentTimetableRules.pick(listOf(noStart), LocalDate.of(2026, 9, 10), "2026-2027-1"))
         assertNull(CurrentTimetableRules.pick(listOf(noStart), LocalDate.of(2026, 9, 10), null))
     }
+
+    // ---- 手动选表 vs 自动选表（2026-12-24） ----
+
+    @Test
+    fun `自动目标没变时保留用户手动选的下学期`() {
+        // 现在是秋季学期，自动目标是 1（大三上）；用户手动切到 2（大三下）。
+        val decision = CurrentTimetableRules.decideSync(
+            pickedId = 1,
+            currentId = 2,
+            autoBaseline = 1,
+            currentTerm = "2025-2026-2",
+            pickedTerm = "2025-2026-1",
+        )
+        assertEquals(CurrentTimetableRules.SyncAction.Keep, decision.action)
+        assertEquals(1L, decision.baseline)
+    }
+
+    @Test
+    fun `新学期开学自动目标变化后接管`() {
+        // 上次自动目标是 1；现在日期走到下学期，自动目标变成 2，即使当前正停在 2 也更新基线。
+        val decision = CurrentTimetableRules.decideSync(
+            pickedId = 2,
+            currentId = 2,
+            autoBaseline = 1,
+            currentTerm = "2025-2026-2",
+            pickedTerm = "2025-2026-2",
+        )
+        assertEquals(CurrentTimetableRules.SyncAction.Apply, decision.action)
+        assertEquals(2L, decision.baseline)
+    }
+
+    @Test
+    fun `没有手动覆盖时日期变化照常切表`() {
+        val decision = CurrentTimetableRules.decideSync(
+            pickedId = 2,
+            currentId = 1,
+            autoBaseline = 1,
+            currentTerm = "2025-2026-1",
+            pickedTerm = "2025-2026-2",
+        )
+        assertEquals(CurrentTimetableRules.SyncAction.Apply, decision.action)
+        assertEquals(2L, decision.baseline)
+    }
+
+    @Test
+    fun `升级首次同步保留提前选的后续学期`() {
+        // 老版本没有基线：当前停在比自动目标更靠后的学期，视为用户提前查看，不能切回。
+        val decision = CurrentTimetableRules.decideSync(
+            pickedId = 1,
+            currentId = 2,
+            autoBaseline = null,
+            currentTerm = "2025-2026-2",
+            pickedTerm = "2025-2026-1",
+        )
+        assertEquals(CurrentTimetableRules.SyncAction.Keep, decision.action)
+        assertEquals(1L, decision.baseline)
+    }
+
+    @Test
+    fun `升级首次同步会纠正停在更早旧学期的课表`() {
+        val decision = CurrentTimetableRules.decideSync(
+            pickedId = 2,
+            currentId = 1,
+            autoBaseline = null,
+            currentTerm = "2025-2026-1",
+            pickedTerm = "2025-2026-2",
+        )
+        assertEquals(CurrentTimetableRules.SyncAction.Apply, decision.action)
+        assertEquals(2L, decision.baseline)
+    }
 }

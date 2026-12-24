@@ -45,4 +45,52 @@ object CurrentTimetableRules {
         val weeks = candidate.totalWeeks.coerceIn(1, 30)
         return !today.isBefore(start) && today.isBefore(start.plusWeeks(weeks.toLong()))
     }
+
+    /** 自动选表对当前课表的动作。 */
+    enum class SyncAction {
+        /** 应用自动选出的课表（若与当前相同则不必写，但基线仍更新），自动规则在学期边界接管。 */
+        Apply,
+
+        /** 保持用户当前选择不动：自动规则的目标没变，或首次升级识别出用户提前停在后续学期。 */
+        Keep,
+    }
+
+    /** [syncCurrentTimetableToDate] 的决策结果；[baseline] 要写回偏好，供下次比较。 */
+    data class SyncDecision(val action: SyncAction, val baseline: Long)
+
+    /**
+     * 自动选表与用户手动选择的协调。
+     *
+     * [autoBaseline] 是上一次自动规则选出的课表 id：手动选到别的表时，调用方记下「自动规则此刻
+     * 会选谁」。之后只要自动规则算出的还是这个目标（[pickedId] == [autoBaseline]），说明只是
+     * 日期还没走到新学期，必须保留用户的手动选择；只有目标变了（新学期开学 / 教务当前学期变了）
+     * 才接管切表。
+     *
+     * [autoBaseline] 为 null 是升级迁移场景：老版本没有记录基线。此时若用户当前停在比自动目标
+     * 更靠后的学期（[currentTerm] 的学期号大于 [pickedTerm]），说明是提前选择后续学期，保留；
+     * 其余（当前就是目标 / 停在更早的旧学期 / 没得选）按原规则应用自动选择。
+     */
+    fun decideSync(
+        pickedId: Long,
+        currentId: Long?,
+        autoBaseline: Long?,
+        currentTerm: String?,
+        pickedTerm: String?,
+    ): SyncDecision {
+        if (autoBaseline != null) {
+            return if (pickedId == autoBaseline) {
+                SyncDecision(SyncAction.Keep, autoBaseline)
+            } else {
+                SyncDecision(SyncAction.Apply, pickedId)
+            }
+        }
+        val currentKey = TermNaming.sortKey(currentTerm)
+        val pickedKey = TermNaming.sortKey(pickedTerm)
+        val preserveAhead = currentId != null && currentId != pickedId &&
+            currentKey != null && pickedKey != null && currentKey > pickedKey
+        return SyncDecision(
+            action = if (preserveAhead) SyncAction.Keep else SyncAction.Apply,
+            baseline = pickedId,
+        )
+    }
 }

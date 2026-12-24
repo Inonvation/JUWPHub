@@ -11,9 +11,12 @@ import edu.jxslu.schedule.data.prefs.DisplayPrefsStore
 import edu.jxslu.schedule.domain.ExamMapper
 import edu.jxslu.schedule.domain.InboxKind
 import edu.jxslu.schedule.domain.InboxKeys
+import edu.jxslu.schedule.domain.ScheduleDiff
 import edu.jxslu.schedule.domain.SemesterConfig
 import edu.jxslu.schedule.domain.TermNaming
+import edu.jxslu.schedule.domain.Timetable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import java.time.LocalDate
 
@@ -30,7 +33,9 @@ import java.time.LocalDate
  * - 命名用 [TermNaming]：最早有课学期 = 大一上，写入 `schedule_first_term` 作为基准。
  *
  * 探测 = 看下一个学期（库里最大 term 的下一学期）是否已排课（[probeNextTerm]）：
- * 学期下拉里没有该学期（无选中项）或两页都 0 条 → 未出，静默；有课就新建课表并导入。
+ * 实验课表先出时先建一张只含实验课的表并通知「实验课表已出」，不参与差异比对；
+ * 理论课表公布后补全成完整课表并通知「理论课表已出」，以这份理论+实验全量为基线，
+ * 此后的差异才算调课。
  *
  * 两条链都走 [ScheduleSync.fetch]，与手动导入同一套解析；请求之间一律
  * [AutoSyncRules.interRequestDelayMs] 间隔，撞上在跑的那次直接让位（[syncLocked]）。
@@ -45,6 +50,21 @@ class ScheduleTermImport(
     private val today: () -> LocalDate = LocalDate::now,
 ) {
 
+    /** 一次探测的发布阶段（纯逻辑，单测钉住）。 */
+    enum class PublishStage {
+        /** 两页都可信但一条课都没有：未排课。 */
+        Empty,
+
+        /** 实验页不可信：不能发布实验课，也不能把理论课当成完整课表。 */
+        LabUnreliable,
+
+        /** 理论 0 门、实验有课：只发布了实验课表。 */
+        LabOnly,
+
+        /** 理论有课且两页可信：理论课表已出，可以首发布 / 补全。 */
+        Theory,
+    }
+
     /** 归档冷启动补跑的退避窗口：失败也记时刻，6 小时内不再打一轮教务。 */
     companion object {
         /** 归档失败后的重试退避。 */
@@ -56,6 +76,18 @@ class ScheduleTermImport(
 
         /** 课表页学期下拉的 id（与 `ScheduleSync.TERM_SELECT` 同一份口径）。 */
         private const val TERM_SELECT = ScheduleSync.TERM_SELECT
+
+        /**
+         * 按分项条数判定本次抓到的发布阶段。
+         * 不能看 [ScheduleSync.FetchResult.Ok.result] 的合计条数：理论 0 门、实验有课
+         * 合计非空，但那是只发布了实验课表，不是完整课表。
+         */
+        internal fun publishStage(theoryCount: Int, labCount: Int, labReliable: Boolean): PublishStage = when {
+            !labReliable -> PublishStage.LabUnreliable
+            theoryCount > 0 -> PublishStage.Theory
+            labCount > 0 -> PublishStage.LabOnly
+            else -> PublishStage.Empty
+        }
     }
 
     private val mutex = Mutex()
@@ -83,8 +115,23 @@ class ScheduleTermImport(
 
     /** 新学期探测的结论。 */
     sealed interface ProbeResult {
-        /** 新学期已出并导入成功（[timetableId] 是新建的课表）。 */
-        data class Found(val term: String, val courseCount: Int, val timetableId: Long) : ProbeResult
+        /**
+         * 理论课表已出并导入成功（[timetableId] 是对应的课表）。
+         * [courseCount] 是本次理论+实验合计；[theoryCount] / [labCount] 供通知与提示分项展示。
+         */
+        data class Found(
+            val term: String,
+            val courseCount: Int,
+            val timetableId: Long,
+            val theoryCount: Int = courseCount,
+            val labCount: Int = 0,
+        ) : ProbeResult
+
+        /**
+         * 只有实验课表先出：已建一张只含实验课的表并导入（[timetableId]）。
+         * 这不是完整课表，不参与差异比对；理论课表公布后由 [probeNextTerm] 补全。
+         */
+        data class LabFound(val term: String, val labCount: Int, val timetableId: Long) : ProbeResult
 
         /** 下一学期还没排课 / 教务没开放 / 已有课表，[reason] 只用于日志。 */
         data class NotYet(val term: String, val reason: String) : ProbeResult
@@ -282,15 +329,26 @@ class ScheduleTermImport(
     }
 
     /**
-     * 探测下一学期是否已出（DESIGN §4.17 变动检测第一段）。
+     * 探测下一学期是否已出（DESIGN §4.17）。
      *
-     * 基准 = 库里 term 最大的课表；目标 = 它的下一学期。库里已有该学期课表 → 不探测。
-     * [respectInterval] = false 时不吃 24 小时间隔（手动快速检测 / 归档后立刻看一次）。
+     * 正常目标 = 库里 term 最大的课表（[latest]）的下一学期；若 [latest] 本身是
+     * 「实验已出、理论未出」的阶段课表，目标就是它自己——补全理论课，不能跳过它去探下一学期。
+     *
+     * 分阶段：
+     * - 只有实验课先出：建只含实验课的表、导入、通知「实验课表已出」，不参与差异比对；
+     * - 理论课公布：把理论课补进同一张表（或新建），通知「理论课表已出」，写完整基线；
+     * - 此后的变化才由 [ScheduleSync.check] 按调课记录。
      */
     suspend fun probeNextTerm(force: Boolean = false): ProbeResult {
         val latest = repo.latestTermTimetable() ?: return ProbeResult.Skipped("没有带学期号的课表")
-        val target = TermNaming.next(latest.term) ?: return ProbeResult.Skipped("学期号无法推算下一学期")
-        if (repo.timetableByTerm(target) != null) {
+        val latestTerm = latest.term?.takeIf { JwUrls.TERM_PATTERN.matches(it) }
+            ?: return ProbeResult.Skipped("学期号无法推算下一学期")
+        val latestCourses = repo.observeCoursesFor(latest.id).first()
+        val staged = ScheduleSync.awaitingTheory(repo.loadScheduleBaseline(), latest.id, latestTerm, latestCourses)
+        val target = if (staged) latestTerm else {
+            TermNaming.next(latestTerm) ?: return ProbeResult.Skipped("学期号无法推算下一学期")
+        }
+        if (!staged && repo.timetableByTerm(target) != null) {
             return ProbeResult.NotYet(target, "该学期课表已在库里")
         }
         if (!force) {
@@ -301,7 +359,7 @@ class ScheduleTermImport(
         }
         // 毕业 / 长期休学：最后一个学期结束 180 天后不再探测，免得永久每 24 小时打两次教务。
         // 手动导入新学期会把 max term 推上去，探测自动恢复。
-        val latestStart = ExamMapper.estimatedTermStart(latest.term)
+        val latestStart = ExamMapper.estimatedTermStart(latestTerm)
         if (latestStart != null && today().isAfter(latestStart.plusWeeks(20).plusDays(180))) {
             return ProbeResult.Skipped("最后一个学期已结束超过 180 天")
         }
@@ -321,9 +379,28 @@ class ScheduleTermImport(
             is ScheduleSync.FetchResult.Ok -> fetched
         }
         prefs.setScheduleNewTermProbeAt(nowMillis())
-        if (result.result.courses.isEmpty()) {
-            return ProbeResult.NotYet(target, "学期已开放但还没有课程")
+        return when (publishStage(result.theoryCount, result.labCount, result.labReliable)) {
+            PublishStage.Empty -> ProbeResult.NotYet(target, "学期已开放但还没有课程")
+            PublishStage.LabUnreliable ->
+                ProbeResult.Failed("实验课表页未识别到课表（页面结构可能已变化）")
+            PublishStage.LabOnly -> if (staged) {
+                ProbeResult.NotYet(target, "仅实验课表已出，理论课表尚未公布")
+            } else {
+                publishLabOnly(target, result)
+            }
+            PublishStage.Theory -> if (staged) {
+                completeStagedTerm(target, latest, result)
+            } else {
+                publishCompleteTerm(target, result)
+            }
         }
+    }
+
+    /** 实验课表先出：只建阶段课表并通知「实验课表已出」，不写完整基线、不进入差异检测。 */
+    private suspend fun publishLabOnly(
+        target: String,
+        result: ScheduleSync.FetchResult.Ok,
+    ): ProbeResult {
         val timetableId = createTimetableForTerm(target)
         repo.importParsedCourses(
             courses = result.result.courses,
@@ -331,24 +408,87 @@ class ScheduleTermImport(
             timetableId = timetableId,
             term = target,
         )
-        val startDate = ExamMapper.estimatedTermStart(target)?.toString()
-            ?: repo.semesterFor(timetableId)?.startDate
-            ?: DefaultData.defaultSemester.startDate
-        repo.updateSemesterFor(
-            timetableId,
-            SemesterConfig(startDate, repo.semesterFor(timetableId)?.totalWeeks ?: DefaultData.defaultSemester.totalWeeks),
+        updateEstimatedSemester(timetableId, target)
+        repo.syncCurrentTimetableToDate(today(), prefs.scheduleJwCurrentTerm())
+        inbox.post(
+            kind = InboxKind.SCHEDULE_NEW_TERM,
+            dedupeKey = InboxKeys.SCHEDULE_TERM_LAB_PREFIX + target,
+            title = labTermTitle(target),
+            body = labTermBody(target, result.labCount),
+            route = SubpageScreen.TIMETABLE_MANAGE.name,
         )
-        // 基线跟着最新学期走（单快照，见 ScheduleBaselineStore）
-        repo.refreshBaselineFromDb(timetableId)
+        return ProbeResult.LabFound(target, result.labCount, timetableId)
+    }
+
+    /** 理论课表首次出现且之前没有这张表：两页全量导入，通知「理论课表已出」。 */
+    private suspend fun publishCompleteTerm(
+        target: String,
+        result: ScheduleSync.FetchResult.Ok,
+    ): ProbeResult {
+        val timetableId = createTimetableForTerm(target)
+        repo.importParsedCourses(
+            courses = result.result.courses,
+            merge = false,
+            timetableId = timetableId,
+            term = target,
+        )
+        updateEstimatedSemester(timetableId, target)
         repo.syncCurrentTimetableToDate(today(), prefs.scheduleJwCurrentTerm())
         inbox.post(
             kind = InboxKind.SCHEDULE_NEW_TERM,
             dedupeKey = InboxKeys.SCHEDULE_TERM_PREFIX + target,
-            title = newTermTitle(target),
-            body = newTermBody(target, result.result.courses.size),
+            title = theoryTermTitle(target),
+            body = theoryTermBody(target, result.theoryCount, result.labCount),
             route = SubpageScreen.TIMETABLE_MANAGE.name,
         )
-        return ProbeResult.Found(target, result.result.courses.size, timetableId)
+        return ProbeResult.Found(target, result.result.courses.size, timetableId, result.theoryCount, result.labCount)
+    }
+
+    /**
+     * 理论课表补进之前只有实验课的阶段课表。
+     *
+     * 走 [ScheduleRepository.applyScheduleChanges] 的冲突规则逐条并入（保住用户改过的实验课），
+     * 不整表覆盖；完成后把基线写成本次教务两页的全量快照，之后 `check` 的差异才算调课。
+     */
+    private suspend fun completeStagedTerm(
+        target: String,
+        existing: Timetable,
+        result: ScheduleSync.FetchResult.Ok,
+    ): ProbeResult {
+        val ttId = existing.id
+        val baseline = repo.loadScheduleBaseline()
+        val current = repo.observeCoursesFor(ttId).first()
+        if (ScheduleSync.awaitingTheory(baseline, ttId, target, current)) {
+            val changes = ScheduleDiff.detect(baseline.courses.map { it.toCourse() }, result.result.courses)
+            val accepted = ScheduleDiff.group(changes)
+                .filter { group -> group.indexes.none { ScheduleDiff.isConflicted(changes[it], current) } }
+                .flatMap { it.indexes }
+                .toSet()
+            if (accepted.isNotEmpty()) {
+                val report = runCatching { repo.applyScheduleChanges(changes, accepted, ttId) }.getOrNull()
+                if (report == null) repo.mergeCourses(result.result.courses, ttId)
+            }
+        }
+        // 完整后的基线 = 本次教务两页全量；不从库里重建，避免把用户改过的实验课当教务口径
+        repo.saveScheduleBaseline(ttId, target, result.result.courses)
+        updateEstimatedSemester(ttId, target)
+        repo.syncCurrentTimetableToDate(today(), prefs.scheduleJwCurrentTerm())
+        inbox.post(
+            kind = InboxKind.SCHEDULE_NEW_TERM,
+            dedupeKey = InboxKeys.SCHEDULE_TERM_PREFIX + target,
+            title = theoryTermTitle(target),
+            body = theoryTermBody(target, result.theoryCount, result.labCount),
+            route = SubpageScreen.TIMETABLE_MANAGE.name,
+        )
+        return ProbeResult.Found(target, result.result.courses.size, ttId, result.theoryCount, result.labCount)
+    }
+
+    private suspend fun updateEstimatedSemester(timetableId: Long, term: String) {
+        val startDate = ExamMapper.estimatedTermStart(term)?.toString()
+            ?: repo.semesterFor(timetableId)?.startDate
+            ?: DefaultData.defaultSemester.startDate
+        val weeks = repo.semesterFor(timetableId)?.totalWeeks ?: DefaultData.defaultSemester.totalWeeks
+        repo.updateSemesterFor(timetableId, SemesterConfig(startDate, weeks))
     }
 
     private suspend fun createTimetableForTerm(term: String): Long {
@@ -400,17 +540,28 @@ class ScheduleTermImport(
         )
     }
 
-    private suspend fun newTermTitle(term: String): String {
+    private suspend fun labTermTitle(term: String): String {
         val label = TermNaming.gradeLabel(term, prefs.scheduleFirstTerm())
-        // 注意 `${label}`：中文是合法的 Kotlin 标识符字符，写成 `$label课表已出`
-        // 会被当成一个叫 `label课表已出` 的变量（编译不过）
-        return if (label != null) "${label}课表已出" else "$term 课表已出"
+        // 注意 `${label}`：中文是合法的 Kotlin 标识符字符，写成 `$label实验课表已出`
+        // 会被当成一个叫 `label实验课表已出` 的变量（编译不过）
+        return if (label != null) "${label}实验课表已出" else "$term 实验课表已出"
     }
 
-    private suspend fun newTermBody(term: String, count: Int): String {
+    private suspend fun labTermBody(term: String, count: Int): String {
         val label = TermNaming.gradeLabel(term, prefs.scheduleFirstTerm())
-        val head = if (label != null) "教务已发布 ${label}（$term）课表" else "教务已发布 $term 课表"
-        return "$head，共 $count 门课程，已自动导入课表「${label ?: term}」，可在课表管理里查看。"
+        val head = if (label != null) "教务已发布 ${label}（$term）实验课表" else "教务已发布 $term 实验课表"
+        return "$head，共 $count 门，已自动导入；理论课表公布后会继续补全。"
+    }
+
+    private suspend fun theoryTermTitle(term: String): String {
+        val label = TermNaming.gradeLabel(term, prefs.scheduleFirstTerm())
+        return if (label != null) "${label}理论课表已出" else "$term 理论课表已出"
+    }
+
+    private suspend fun theoryTermBody(term: String, theoryCount: Int, labCount: Int): String {
+        val label = TermNaming.gradeLabel(term, prefs.scheduleFirstTerm())
+        val head = if (label != null) "教务已发布 ${label}（$term）理论课表" else "教务已发布 $term 理论课表"
+        return "$head，共 $theoryCount 门；实验课表 $labCount 门，已自动导入课表「${label ?: term}」，可在课表管理里查看。"
     }
 
     private suspend fun termLabel(term: String): String =

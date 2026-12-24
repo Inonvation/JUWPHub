@@ -16,7 +16,7 @@ enum class InboxKind {
     SCHEDULE_CHANGE,
     /** 学期归档完成（`ScheduleTermImport.archive`，2026-11-19）：历史课表已按学期建好表。 */
     SCHEDULE_ARCHIVE,
-    /** 新学期课表已出并自动导入（`ScheduleTermImport.probeNextTerm`，2026-11-19）。 */
+    /** 新学期理论 / 实验课表已出并自动导入（`ScheduleTermImport.probeNextTerm`）。 */
     SCHEDULE_NEW_TERM,
     /** 选课轮次开始前 / 截止前的提醒落点（`SelectionAlertReminder`）。 */
     SELECTION_ROUND,
@@ -84,8 +84,11 @@ object InboxKeys {
      */
     const val SCHEDULE_ARCHIVE_PREFIX = "schedule|archive|"
 
-    /** 新学期课表已出：`schedule|term|` + 学期号。一学期只留一条。 */
+    /** 新学期理论课表已出：`schedule|term|` + 学期号。一学期只留一条。 */
     const val SCHEDULE_TERM_PREFIX = "schedule|term|"
+
+    /** 新学期实验课表已出：`schedule|term-lab|` + 学期号。与理论课表那条分开留痕。 */
+    const val SCHEDULE_TERM_LAB_PREFIX = "schedule|term-lab|"
 
     /** 选课轮次：`selection|` + 提醒键（`轮次id|start` / `轮次id|end`，与已发键同源）。 */
     const val SELECTION_PREFIX = "selection|"

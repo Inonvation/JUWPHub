@@ -148,9 +148,9 @@ class QuickCheckTextTest {
         assertFalse(feedback.hasChanges)
     }
 
-    /** 新学期课表已出：必须单独占一句，并说清已导入——否则用户不知道多了一张表。 */
+    /** 新学期理论课表已出：必须单独占一句，并说清已导入——否则用户不知道多了一张表。 */
     @Test
-    fun `新学期课表已出要占一句`() {
+    fun `新学期理论课表已出要占一句`() {
         val feedback = quickCheckFeedback(
             schedule = scheduleOk(emptyList()),
             exam = examUpdated(),
@@ -159,10 +159,28 @@ class QuickCheckTextTest {
         )
 
         assertEquals(
-            "已检查：课表无变动；考试无变动；新学期课表已出：大三下（20 门，已导入，可在课表管理里切换）",
+            "已检查：课表无变动；考试无变动；新学期理论课表已出：大三下（理论 20 门、实验 0 门，已导入，可在课表管理里切换）",
             feedback.text,
         )
         // 新表没有差异，提示条不该冒出「查看」入口（那是调课差异专用）
+        assertFalse(feedback.hasChanges)
+        assertEquals(NoticeTone.Info, feedback.tone)
+    }
+
+    /** 实验课表先出只说实验课表，不能说成整学期课表已出。 */
+    @Test
+    fun `新学期实验课表已出要单独说`() {
+        val feedback = quickCheckFeedback(
+            schedule = scheduleOk(emptyList()),
+            exam = examUpdated(),
+            probe = ScheduleTermImport.ProbeResult.LabFound("2025-2026-2", 4, 7L),
+            firstTerm = "2023-2024-1",
+        )
+
+        assertEquals(
+            "已检查：课表无变动；考试无变动；新学期实验课表已出：大三下（4 门，已导入，理论课表尚未公布）",
+            feedback.text,
+        )
         assertFalse(feedback.hasChanges)
         assertEquals(NoticeTone.Info, feedback.tone)
     }

@@ -642,6 +642,20 @@ class DisplayPrefsStore(internal val context: Context) {
     }
 
     /**
+     * 自动选表「当时的目标」课表 id（2026-12-24）：用户手动切到别的学期时由
+     * [edu.jxslu.schedule.data.repo.ScheduleRepository.setCurrentTimetable] 记录。
+     * 自动同步算出的目标没变就不切回；目标变了（新学期开学）才接管。
+     */
+    suspend fun scheduleAutoPickBaseline(): Long? =
+        context.displayDataStore.data.first()[KEY_SCHEDULE_AUTO_PICK_BASELINE]
+
+    suspend fun setScheduleAutoPickBaseline(id: Long?) {
+        context.displayDataStore.edit { p ->
+            if (id == null) p.remove(KEY_SCHEDULE_AUTO_PICK_BASELINE) else p[KEY_SCHEDULE_AUTO_PICK_BASELINE] = id
+        }
+    }
+
+    /**
      * 首启引导的后台同步结果（课表 / 成绩 / 学业三项各自 tried + ok）。
      * 引导页 `startBgSync` 在三项全部 settle 后写入；主界面读它弹「已导入」结果弹窗，
      * 弹过即置 consumed。null = 没有未消费的结果（没走过首启 / 已消费 / startAtJw 重进）。

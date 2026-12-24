@@ -239,12 +239,14 @@ internal val KEY_SCHEDULE_PENDING_JSON = stringPreferencesKey("schedule_pending_
         //   dismissed_terms     —— 用户主动删掉的学期：自动链不再重建，手动导入才清
         //   jw_current_term     —— 教务最近一次给出的当前学期（自动选表的假期兜底）
         //   new_term_probe_at   —— 下一学期探测的上次成功时刻（固定 24h 档，不跟用户间隔设置）
+        //   auto_pick_baseline  —— 自动选表当时的目标课表 id：手动选表后目标未变则不被冷启动切回
 internal val KEY_SCHEDULE_FIRST_TERM = stringPreferencesKey("schedule_first_term")
 internal val KEY_SCHEDULE_ARCHIVE_DONE_AT = longPreferencesKey("schedule_archive_done_at")
 internal val KEY_SCHEDULE_ARCHIVE_ATTEMPT_AT = longPreferencesKey("schedule_archive_attempt_at")
 internal val KEY_SCHEDULE_DISMISSED_TERMS = stringSetPreferencesKey("schedule_dismissed_terms")
 internal val KEY_SCHEDULE_JW_CURRENT_TERM = stringPreferencesKey("schedule_jw_current_term")
 internal val KEY_SCHEDULE_NEW_TERM_PROBE_AT = longPreferencesKey("schedule_new_term_probe_at")
+internal val KEY_SCHEDULE_AUTO_PICK_BASELINE = longPreferencesKey("schedule_auto_pick_baseline")
 
         // AI 调课（DESIGN §4.39，2026-10-06）：服务地址 / 模型名 / 教师名脱敏 / 首次隐私确认。
         // API Key **不在这里**——它是账号凭据，走 AiCredentialStore 加密存储（secure_ai.xml）。

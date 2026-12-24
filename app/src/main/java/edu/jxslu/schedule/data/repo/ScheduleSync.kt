@@ -95,6 +95,10 @@ class ScheduleSync(
             val term: String,
             val theoryReliable: Boolean,
             val labReliable: Boolean,
+            /** 理论课表条数（分项；[result.courses] 是两页合计，不能拿来判断某一页是否已出）。 */
+            val theoryCount: Int,
+            /** 实验课表条数。 */
+            val labCount: Int,
         ) : FetchResult
 
         data class Failed(
@@ -192,21 +196,30 @@ class ScheduleSync(
         }
         val labReliable = labParsed is ImportParseResult.Success || LAB_TABLE_MARK in labHtml
 
+        val theoryCourses = (theoryParsed as? ImportParseResult.Success)?.courses.orEmpty()
+        val labCourses = (labParsed as? ImportParseResult.Success)?.courses.orEmpty()
         val combined = OneClickImport.combine(
             ImportSource(
                 label = OneClickImport.THEORY_LABEL,
-                courses = (theoryParsed as? ImportParseResult.Success)?.courses.orEmpty(),
+                courses = theoryCourses,
                 term = pageTerm,
                 recognized = true,
             ),
             ImportSource(
                 label = OneClickImport.LAB_LABEL,
-                courses = (labParsed as? ImportParseResult.Success)?.courses.orEmpty(),
+                courses = labCourses,
                 term = pageTerm,
                 recognized = labReliable,
             ),
         )
-        return FetchResult.Ok(result = combined, term = pageTerm, theoryReliable = true, labReliable = labReliable)
+        return FetchResult.Ok(
+            result = combined,
+            term = pageTerm,
+            theoryReliable = true,
+            labReliable = labReliable,
+            theoryCount = theoryCourses.size,
+            labCount = labCourses.size,
+        )
     }
 
     /**
@@ -235,6 +248,11 @@ class ScheduleSync(
         // 学期是唯一钥匙（抓取 URL 与基线对齐都靠它）：旧课表没有学期号就不检查，不猜
         val term = timetable.term?.takeIf { JwUrls.TERM_PATTERN.matches(it) }
             ?: return CheckResult.Skipped
+        // 实验课表先出、理论课表未出的阶段快照还不是完整课表：不参与差异比对，
+        // 否则理论课公布时整表会被算成「新增」并记为调课（补全由 probeNextTerm 负责）。
+        if (awaitingTheory(repo.loadScheduleBaseline(), ttId, term, repo.observeCoursesFor(ttId).first())) {
+            return CheckResult.Ok(term = term, changes = emptyList(), repeated = false)
+        }
 
         val fetchResult = fetch(term)
         val ok = fetchResult as? FetchResult.Ok ?: return CheckResult.Failed((fetchResult as FetchResult.Failed).reason)
@@ -412,5 +430,24 @@ class ScheduleSync(
             if (gone.isEmpty()) return null
             return "教务课表解析异常（${gone.joinToString("、")}），本轮放弃比对，下个周期自动重试"
         }
+
+        /**
+         * 目标学期是否处于「实验课表已出、理论课表未出」的阶段：基线属于这张表且只有实验课，
+         * 库里也还没有理论课。满足时不参加差异比对——这一阶段的基线只是实验课快照，
+         * 理论课公布时由新学期探测走补全，不走调课。
+         *
+         * 用基线而不是额外的发布标记：老版本已经误建的「只有实验课」课表也符合这个形态，
+         * 升级后可直接被识别，不必迁移数据。用户只在库里删光理论课时基线仍有理论课，不误判。
+         */
+        internal fun awaitingTheory(
+            baseline: ScheduleBaselineStore.Snapshot,
+            timetableId: Long,
+            term: String,
+            current: List<Course>,
+        ): Boolean =
+            baseline.timetableId == timetableId &&
+                baseline.term == term &&
+                baseline.courses.none { it.kind == CourseKind.Theory.name } &&
+                current.none { it.kind == CourseKind.Theory }
     }
 }

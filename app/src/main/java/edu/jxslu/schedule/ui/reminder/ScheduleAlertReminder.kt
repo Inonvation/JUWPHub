@@ -64,7 +64,7 @@ object ScheduleAlertReminder {
     private const val ARCHIVE_NOTIFICATION_TAG = "schedule_archive"
     private const val ARCHIVE_REQUEST_CODE = 3019
 
-    /** 新学期课表已出（2026-11-19）：同上，另起一套 id/requestCode。 */
+    /** 下学期实验 / 理论课表已出：同上，另起一套 id/requestCode。 */
     private const val NEW_TERM_NOTIFICATION_ID = 1019
     private const val NEW_TERM_NOTIFICATION_TAG = "schedule_new_term"
     private const val NEW_TERM_REQUEST_CODE = 3020
@@ -253,13 +253,38 @@ object ScheduleAlertReminder {
     }
 
     /**
-     * 新学期课表已出的通知（DESIGN §4.17，2026-11-19）：不带开关，只要系统通知权限。
+     * 下学期实验课表已出的通知：不带开关，只要系统通知权限。
      * 入箱由 `ScheduleTermImport.probeNextTerm` 自己落。
      */
-    suspend fun notifyNewTerm(context: Context, term: String, label: String?, courseCount: Int) {
+    suspend fun notifyLabTerm(context: Context, term: String, label: String?, labCount: Int) {
         val shown = label ?: term
-        val title = "${shown}课表已出"
-        val text = "教务已发布 $term 课表（共 $courseCount 门），已自动导入，可在课表管理里查看"
+        notifyTerm(
+            context = context,
+            title = "${shown}实验课表已出",
+            text = "教务已发布 $term 实验课表（共 $labCount 门），已自动导入；理论课表公布后会继续补全",
+        )
+    }
+
+    /**
+     * 下学期理论课表已出的通知：不带开关，只要系统通知权限。
+     * 此时理论+实验已齐，是完整课表；之后的差异才按调课通知。
+     */
+    suspend fun notifyTheoryTerm(
+        context: Context,
+        term: String,
+        label: String?,
+        theoryCount: Int,
+        labCount: Int,
+    ) {
+        val shown = label ?: term
+        notifyTerm(
+            context = context,
+            title = "${shown}理论课表已出",
+            text = "教务已发布 $term 理论课表（理论 $theoryCount 门、实验 $labCount 门），已自动导入，可在课表管理里查看",
+        )
+    }
+
+    private suspend fun notifyTerm(context: Context, title: String, text: String) {
         val held = QuietHoursGate.intercept(
             context,
             PendingNotification(
@@ -309,7 +334,7 @@ object ScheduleAlertReminder {
             CHANNEL_ID,
             "课表变动提醒",
             NotificationManager.IMPORTANCE_DEFAULT,
-            "教务课表与你的课表出现差异、或下学期课表已出时提醒",
+            "教务课表与你的课表出现差异、或下学期实验 / 理论课表已出时提醒",
         )
     }
 }

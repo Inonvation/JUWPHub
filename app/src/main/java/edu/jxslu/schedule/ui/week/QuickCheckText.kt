@@ -26,8 +26,8 @@ data class QuickCheckFeedback(
  * 下一学期课表），只报其中一份，用户会以为另一份没查。考试那一路尤其不能吞——
  * 「考试变动自动合并」开着时它**当场写课表**，不说就是静默改课。
  *
- * 新学期探测（2026-11-19）只在真的命中时占一句：没排课是常态，每次都写「下学期还没出」
- * 会让这条提示变成噪音。
+ * 新学期探测只在真的命中时占一句：没排课是常态，每次都写「下学期还没出」会让这条
+ * 提示变成噪音。实验课表与理论课表各自命中时分开说，避免实验先出被说成整张课表已出。
  *
  * 语气：任一路失败 = Error；发现差异 = Warning（要用户处置）；否则 Info。
  */
@@ -43,9 +43,16 @@ internal fun quickCheckFeedback(
     val leftover = ok?.leftover ?: 0
     val failed = schedule is ScheduleSync.CheckResult.Failed || exam is ExamSync.Result.Failed
     val examChanged = (exam as? ExamSync.Result.Updated)?.changes?.isNotEmpty() == true
-    val newTerm = (probe as? ScheduleTermImport.ProbeResult.Found)?.let {
-        val label = TermNaming.gradeLabel(it.term, firstTerm) ?: it.term
-        "新学期课表已出：${label}（${it.courseCount} 门，已导入，可在课表管理里切换）"
+    val newTerm = when (probe) {
+        is ScheduleTermImport.ProbeResult.Found -> {
+            val label = TermNaming.gradeLabel(probe.term, firstTerm) ?: probe.term
+            "新学期理论课表已出：${label}（理论 ${probe.theoryCount} 门、实验 ${probe.labCount} 门，已导入，可在课表管理里切换）"
+        }
+        is ScheduleTermImport.ProbeResult.LabFound -> {
+            val label = TermNaming.gradeLabel(probe.term, firstTerm) ?: probe.term
+            "新学期实验课表已出：${label}（${probe.labCount} 门，已导入，理论课表尚未公布）"
+        }
+        else -> null
     }
 
     val parts = buildList {
