@@ -16,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -34,41 +35,46 @@ fun AnnouncementEntryButton(
     modifier: Modifier = Modifier,
     containerColor: Color = Color.Transparent,
 ) {
-    IconButton(onClick = onClick, modifier = modifier) {
-        Box(modifier = Modifier.size(44.dp), contentAlignment = Alignment.Center) {
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(containerColor),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = HugeIcons.Notification01,
-                    contentDescription = if (unreadCount > 0) "公告，$unreadCount 条未读" else "公告",
-                    tint = contentColor,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-            if (unreadCount > 0) {
+    // 角标必须画在 IconButton 外面：M3 IconButton 会把自身 48dp 裁成圆形，
+    // 放在里面的角标右上角会被圆形 clip 切掉。
+    Box(modifier = modifier.size(48.dp)) {
+        IconButton(onClick = onClick, modifier = Modifier.align(Alignment.Center)) {
+            Box(modifier = Modifier.size(44.dp), contentAlignment = Alignment.Center) {
                 Box(
                     modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .offset(x = (-1).dp, y = 1.dp)
-                        .defaultMinSize(minWidth = 16.dp, minHeight = 16.dp)
+                        .size(36.dp)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.error)
-                        .padding(horizontal = 4.dp, vertical = 1.dp),
+                        .background(containerColor),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        text = if (unreadCount > 99) "99+" else unreadCount.toString(),
-                        color = MaterialTheme.colorScheme.onError,
-                        fontSize = 9.sp,
-                        lineHeight = 11.sp,
-                        fontWeight = FontWeight.Bold,
+                    Icon(
+                        imageVector = HugeIcons.Notification01,
+                        contentDescription = if (unreadCount > 0) "公告，$unreadCount 条未读" else "公告",
+                        tint = contentColor,
+                        modifier = Modifier.size(20.dp),
                     )
                 }
+            }
+        }
+        if (unreadCount > 0) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .offset(x = (-2).dp, y = 2.dp)
+                    .defaultMinSize(minWidth = 16.dp, minHeight = 16.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.error)
+                    .padding(horizontal = 4.dp, vertical = 1.dp)
+                    .clearAndSetSemantics {},
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = if (unreadCount > 99) "99+" else unreadCount.toString(),
+                    color = MaterialTheme.colorScheme.onError,
+                    fontSize = 9.sp,
+                    lineHeight = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                )
             }
         }
     }
