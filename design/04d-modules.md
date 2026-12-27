@@ -61,7 +61,7 @@
 
 | 链 | 实现 | 存储 | 变更判据 |
 |----|------|------|----------|
-| 成绩 | `ScoreSync`（§4.29 既有的自动导入，本节扩其闸门） | Room `scores`（按学期替换，不变） | `ScoreChangeDetector`：写库前对旧库快照 diff。出分 = 旧无分新有分（含待评教解锁、新记录带分）；改分 = 两侧有分但值/串不同；撤录忽略 |
+| 成绩 | `ScoreSync`（§4.29 既有的自动导入，本节扩其闸门） | Room `scores`（按学期替换，不变） | `ScoreChangeDetector`：写库前对旧库快照 diff。出分 = 旧无分新有分（含待评教解锁、新记录带分）；改分 = 两侧有分但值/串不同；撤录忽略。身份键 = 学期 + 课程号 + 课名 + 考试性质，同键可有多条（正考/补考/重修），先逐条抵消未变化的分，剩余条目无稳定身份，按分数确定性分配改分/出分 |
 | 考试 | `ExamSync`（新）：OkHttp 直取壳页 `xsksap_query`（正则抽学期下拉选中项，抽不到即失败**不猜学期**；2026-10-04 起带 12 小时 TTL 壳页缓存，判据 `AutoSyncRules.shellTermCacheUsable`，非 force 复用上次学期，URL 常量已收口到 `JwUrls`）+ `xsksap_list` 翻页（页间随机小间隔），解析复用 `ExamScheduleParser.parseFetchJson` | `ExamSnapshotStore`（filesDir `exam_snapshot.json`，学期 + 条目最小字段；损坏当空；空结果不落盘） | `ExamChangeDetector`：身份键 = 课程号（空则课名）+ 日期；调整 = 同键起止时刻/考场/校区/座位任一变；撤考忽略；日期缺失的行跳过（键会漂移成「每次都是新的」） |
 | 通知 | `ScoreAlertReminder`（`ui/reminder/`）+ `ScoreAlertCheckWorker` | DataStore（见下） | 只按变更列表发；无变更静默 |
 

@@ -25,9 +25,8 @@ object ScoreChangeDetector {
     )
 
     fun detect(old: List<ScoreRecord>, new: List<ScoreRecord>): List<Change> {
-        // 按 (term, courseNo, name, status) 分组：同一学期同一门课可能有补考/重修/分项多条记录，
-        // 不能用 associateBy——同键后者会覆盖前者，导致旧库记录丢失、每次同步都把被覆盖的那条
-        // 误判为 UPDATED。同组内先抵消完全一致的已出分记录，再对剩余项判 PUBLISHED / UPDATED。
+        // 同一门课可能有多条成绩（正考/补考/重修），associateBy 只保留最后一条旧记录，
+        // 会导致其他记录与错误的旧值比较。按含考试性质的键分组，同组先逐条抵消未变化的成绩。
         val oldByKey = old.groupBy { it.key }
         val newByKey = new.groupBy { it.key }
         val changes = mutableListOf<Change>()
@@ -48,15 +47,13 @@ object ScoreChangeDetector {
                     unmatchedNew += record
                 }
             }
-            for (record in unmatchedNew) {
-                val kind = if (remainingOld.isNotEmpty()) {
-                    remainingOld.removeAt(0)
-                    Kind.UPDATED
-                } else {
-                    Kind.PUBLISHED
+            // 剩余记录没有稳定身份可一一对应（教务不给批次号，Room id 随按学期替换重建）：
+            // 按分数排序后确定性分配，前「剩余旧分条数」条记改分，其余记出分，不随返回顺序变。
+            unmatchedNew.sortedWith(compareBy({ it.scoreStr }, { it.score }))
+                .forEachIndexed { index, record ->
+                    val kind = if (index < remainingOld.size) Kind.UPDATED else Kind.PUBLISHED
+                    changes += Change(kind, record.term, record.name, record.scoreStr)
                 }
-                changes += Change(kind, record.term, record.name, record.scoreStr)
-            }
         }
         return changes.sortedWith(compareBy({ it.term }, { it.name }, { it.scoreStr }))
     }

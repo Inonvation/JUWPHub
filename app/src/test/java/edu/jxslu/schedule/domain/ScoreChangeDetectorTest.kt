@@ -163,16 +163,109 @@ class ScoreChangeDetectorTest {
     }
 
     @Test
-    fun `同键多条记录即使 status 相同且乱序无变化也不误报`() {
+    fun `同一批成绩仅自增 id 与返回顺序变化不误报`() {
+        // 按学期替换写库会重建 id，检测不能依赖它
         val old = listOf(
-            record(score = 45.0, scoreStr = "45"),
-            record(score = 72.0, scoreStr = "72"),
+            record(score = 45.0, scoreStr = "45").copy(id = 1),
+            record(score = 72.0, scoreStr = "72").copy(id = 2),
         )
         val new = listOf(
-            record(score = 72.0, scoreStr = "72"),
-            record(score = 45.0, scoreStr = "45"),
+            record(score = 72.0, scoreStr = "72").copy(id = 7),
+            record(score = 45.0, scoreStr = "45").copy(id = 8),
         )
         assertEquals(0, ScoreChangeDetector.detect(old, new).size)
+    }
+
+    @Test
+    fun `不同考试性质的成绩不互相抵消`() {
+        // 若分组不含考试性质，补考 45 会抵消掉旧正考 45，只报一条
+        val changes = ScoreChangeDetector.detect(
+            old = listOf(record(score = 45.0, scoreStr = "45", status = "正常考试")),
+            new = listOf(
+                record(score = 50.0, scoreStr = "50", status = "正常考试"),
+                record(score = 45.0, scoreStr = "45", status = "补考"),
+            ),
+        )
+        assertEquals(
+            listOf(
+                ScoreChangeDetector.Kind.PUBLISHED to "45",
+                ScoreChangeDetector.Kind.UPDATED to "50",
+            ),
+            changes.map { it.kind to it.scoreStr },
+        )
+    }
+
+    @Test
+    fun `正考不变仅补考记录消失不报变更`() {
+        val changes = ScoreChangeDetector.detect(
+            old = listOf(
+                record(score = 45.0, scoreStr = "45", status = "正常考试"),
+                record(score = 72.0, scoreStr = "72", status = "补考"),
+            ),
+            new = listOf(record(score = 45.0, scoreStr = "45", status = "正常考试")),
+        )
+        assertEquals(0, changes.size)
+    }
+
+    @Test
+    fun `同键同分重复记录按条数抵消`() {
+        val two = listOf(record(score = 80.0, scoreStr = "80"), record(score = 80.0, scoreStr = "80"))
+        assertEquals(0, ScoreChangeDetector.detect(two, two).size)
+        assertEquals(0, ScoreChangeDetector.detect(two, two.take(1)).size)
+
+        val changes = ScoreChangeDetector.detect(two, two + record(score = 80.0, scoreStr = "80"))
+        assertEquals(1, changes.size)
+        assertEquals(ScoreChangeDetector.Kind.PUBLISHED, changes[0].kind)
+    }
+
+    @Test
+    fun `新增成绩排在原成绩前面不误报原成绩`() {
+        val changes = ScoreChangeDetector.detect(
+            old = listOf(record(score = 60.0, scoreStr = "60")),
+            new = listOf(record(score = 75.0, scoreStr = "75"), record(score = 60.0, scoreStr = "60")),
+        )
+        assertEquals(1, changes.size)
+        assertEquals(ScoreChangeDetector.Kind.PUBLISHED, changes[0].kind)
+        assertEquals("75", changes[0].scoreStr)
+    }
+
+    @Test
+    fun `同键等级制成绩只报真正变化的一条`() {
+        val changes = ScoreChangeDetector.detect(
+            old = listOf(record(scoreStr = "合格"), record(scoreStr = "良")),
+            new = listOf(record(scoreStr = "优"), record(scoreStr = "合格")),
+        )
+        assertEquals(1, changes.size)
+        assertEquals(ScoreChangeDetector.Kind.UPDATED, changes[0].kind)
+        assertEquals("优", changes[0].scoreStr)
+    }
+
+    @Test
+    fun `同键待评教记录解锁只报解锁的一条`() {
+        val changes = ScoreChangeDetector.detect(
+            old = listOf(
+                record(score = 84.0, scoreStr = "84"),
+                record(score = 70.0, scoreStr = "70", pendingReview = true),
+            ),
+            new = listOf(record(score = 70.0, scoreStr = "70"), record(score = 84.0, scoreStr = "84")),
+        )
+        assertEquals(1, changes.size)
+        assertEquals(ScoreChangeDetector.Kind.PUBLISHED, changes[0].kind)
+        assertEquals("70", changes[0].scoreStr)
+    }
+
+    @Test
+    fun `同组同时出分与改分时结果不随返回顺序变化`() {
+        val old = listOf(record(score = 60.0, scoreStr = "60"), record())
+        val new = listOf(record(score = 65.0, scoreStr = "65"), record(score = 90.0, scoreStr = "90"))
+        val expected = listOf(
+            ScoreChangeDetector.Kind.UPDATED to "65",
+            ScoreChangeDetector.Kind.PUBLISHED to "90",
+        )
+        fun kinds(o: List<ScoreRecord>, n: List<ScoreRecord>) =
+            ScoreChangeDetector.detect(o, n).map { it.kind to it.scoreStr }
+        assertEquals(expected, kinds(old, new))
+        assertEquals(expected, kinds(old.reversed(), new.reversed()))
     }
 
     @Test
