@@ -14,6 +14,7 @@ class ScoreChangeDetectorTest {
         name: String = "高等数学",
         score: Double? = null,
         scoreStr: String = "",
+        status: String = "",
         pendingReview: Boolean = false,
     ) = ScoreRecord(
         term = term,
@@ -21,6 +22,7 @@ class ScoreChangeDetectorTest {
         name = name,
         score = score,
         scoreStr = scoreStr,
+        status = status,
         pendingReview = pendingReview,
     )
 
@@ -134,5 +136,51 @@ class ScoreChangeDetectorTest {
             listOf("2025-2026-1|体育", "2025-2026-1|高等数学", "2026-2027-1|大学英语"),
             changes.map { "${it.term}|${it.name}" },
         )
+    }
+
+    @Test
+    fun `同学期同课程含补考记录且无变化时不误报`() {
+        val both = listOf(
+            record(score = 45.0, scoreStr = "45", status = "正常考试"),
+            record(score = 72.0, scoreStr = "72", status = "补考"),
+        )
+        assertEquals(0, ScoreChangeDetector.detect(both, both).size)
+    }
+
+    @Test
+    fun `补考新出分仅报告补考一条不误报原成绩`() {
+        val old = listOf(
+            record(score = 45.0, scoreStr = "45", status = "正常考试"),
+        )
+        val new = listOf(
+            record(score = 45.0, scoreStr = "45", status = "正常考试"),
+            record(score = 72.0, scoreStr = "72", status = "补考"),
+        )
+        val changes = ScoreChangeDetector.detect(old, new)
+        assertEquals(1, changes.size)
+        assertEquals(ScoreChangeDetector.Kind.PUBLISHED, changes[0].kind)
+        assertEquals("72", changes[0].scoreStr)
+    }
+
+    @Test
+    fun `同键多条记录即使 status 相同且乱序无变化也不误报`() {
+        val old = listOf(
+            record(score = 45.0, scoreStr = "45"),
+            record(score = 72.0, scoreStr = "72"),
+        )
+        val new = listOf(
+            record(score = 72.0, scoreStr = "72"),
+            record(score = 45.0, scoreStr = "45"),
+        )
+        assertEquals(0, ScoreChangeDetector.detect(old, new).size)
+    }
+
+    @Test
+    fun `同键含一条已出分和一条待评教锁定时无变化不误报`() {
+        val both = listOf(
+            record(score = 84.0, scoreStr = "84"),
+            record(score = 70.0, scoreStr = "70", pendingReview = true),
+        )
+        assertEquals(0, ScoreChangeDetector.detect(both, both).size)
     }
 }

@@ -25,26 +25,45 @@ object ScoreChangeDetector {
     )
 
     fun detect(old: List<ScoreRecord>, new: List<ScoreRecord>): List<Change> {
-        val oldByKey = old.associateBy { it.key }
+        // 按 (term, courseNo, name, status) 分组：同一学期同一门课可能有补考/重修/分项多条记录，
+        // 不能用 associateBy——同键后者会覆盖前者，导致旧库记录丢失、每次同步都把被覆盖的那条
+        // 误判为 UPDATED。同组内先抵消完全一致的已出分记录，再对剩余项判 PUBLISHED / UPDATED。
+        val oldByKey = old.groupBy { it.key }
+        val newByKey = new.groupBy { it.key }
         val changes = mutableListOf<Change>()
-        for (record in new) {
-            if (record.pendingReview || !record.hasScore) continue
-            val before = oldByKey[record.key]
-            val change = when {
-                before == null || before.pendingReview || !before.hasScore ->
-                    Change(Kind.PUBLISHED, record.term, record.name, record.scoreStr)
-                before.score != record.score || before.scoreStr != record.scoreStr ->
-                    Change(Kind.UPDATED, record.term, record.name, record.scoreStr)
-                else -> null
+        for ((key, newGroup) in newByKey) {
+            val newScored = newGroup.filter { !it.pendingReview && it.hasScore }
+            if (newScored.isEmpty()) continue
+            val remainingOld = oldByKey[key].orEmpty()
+                .filter { !it.pendingReview && it.hasScore }
+                .toMutableList()
+            val unmatchedNew = mutableListOf<ScoreRecord>()
+            for (record in newScored) {
+                val exactIdx = remainingOld.indexOfFirst { before ->
+                    before.score == record.score && before.scoreStr == record.scoreStr
+                }
+                if (exactIdx >= 0) {
+                    remainingOld.removeAt(exactIdx)
+                } else {
+                    unmatchedNew += record
+                }
             }
-            change?.let(changes::add)
+            for (record in unmatchedNew) {
+                val kind = if (remainingOld.isNotEmpty()) {
+                    remainingOld.removeAt(0)
+                    Kind.UPDATED
+                } else {
+                    Kind.PUBLISHED
+                }
+                changes += Change(kind, record.term, record.name, record.scoreStr)
+            }
         }
-        return changes.sortedWith(compareBy({ it.term }, { it.name }))
+        return changes.sortedWith(compareBy({ it.term }, { it.name }, { it.scoreStr }))
     }
 
     private val ScoreRecord.hasScore: Boolean
         get() = score != null || scoreStr.isNotBlank()
 
     private val ScoreRecord.key: String
-        get() = "$term|$courseNo|$name"
+        get() = "$term|$courseNo|$name|$status"
 }
