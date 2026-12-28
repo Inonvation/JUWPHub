@@ -95,9 +95,11 @@ internal class AppleDockDragAnimation(
             mutatorMutex.mutate {
                 press()
                 val target = value.coerceIn(valueRange)
-                launch { valueAnimation.animateTo(target, valueAnimationSpec) }
-                if (velocity != 0f) {
-                    launch { velocityAnimation.animateTo(0f, velocityAnimationSpec) }
+                launch {
+                    // 滑行期间照常采样速度：程序化切换（通知 / 返回栈 / 无障碍）也带果冻形变，
+                    // 到位后速度回落、形变收敛，与拖动松手同一套。
+                    valueAnimation.animateTo(target, valueAnimationSpec) { updateVelocity() }
+                    velocityAnimation.animateTo(0f, velocityAnimationSpec)
                 }
                 release()
             }

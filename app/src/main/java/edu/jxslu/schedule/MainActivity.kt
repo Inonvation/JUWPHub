@@ -45,7 +45,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarDefaults
@@ -62,6 +61,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -96,6 +96,7 @@ import edu.jxslu.schedule.ui.reminder.QiekjSignInNoticeBus
 import edu.jxslu.schedule.ui.reminder.QiekjSignInNoticeHost
 import edu.jxslu.schedule.ui.announcement.AnnouncementPopupHost
 import edu.jxslu.schedule.data.prefs.OnboardingSyncOutcome
+import edu.jxslu.schedule.ui.common.AppIcon
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
 import edu.jxslu.schedule.ui.common.washerScanIntent
 import edu.jxslu.schedule.ui.common.DialogWindowFadeEffect
@@ -113,6 +114,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.launch
 import io.github.neoruaa.glasmio.core.GlassAppearance
 import io.github.neoruaa.glasmio.core.LocalGlassAppearance
+import io.github.neoruaa.glasmio.glass.LocalBlurBackdrop
 import io.github.neoruaa.glasmio.glass.render.isRuntimeShaderSupported
 import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonSpec
 import io.github.neoruaa.glasmio.ui.GlasmioAlertDialog
@@ -604,6 +606,8 @@ internal fun JuwRoot(content: @Composable () -> Unit) {
                         visible = true,
                         title = stringResource(R.string.apple_legacy_glass_notice_title),
                         message = stringResource(R.string.apple_legacy_glass_notice_message),
+                        // AppleTheme 的 LocalBlurBackdrop：画布底 + 本窗口页面内容的共享捕获
+                        backdrop = LocalBlurBackdrop.current,
                         buttons = listOf(
                             GlasmioAlertButtonSpec(
                                 label = stringResource(android.R.string.ok),
@@ -771,6 +775,8 @@ private fun AppBottomBar(
     currentRoute: String?,
     onSelect: (BottomTab) -> Unit,
     appleBackdrop: Backdrop,
+    /** 再点当前 tab（不换页）：由调用方做「当前页滚回顶部」。仅苹果风底栏会回调。 */
+    onReselect: (BottomTab) -> Unit = {},
 ) {
     if (LocalAppleStyle.current) {
         val appleTabs = tabs.map { AppleTabItem(it.route, it.labelRes, it.selectedIcon) }
@@ -789,6 +795,7 @@ private fun AppBottomBar(
                 tabs = appleTabs,
                 currentRoute = currentRoute,
                 onSelect = selectApple,
+                onReselect = { tab -> tabs.firstOrNull { it.route == tab.route }?.let(onReselect) },
                 backdrop = appleBackdrop,
                 modifier = Modifier
                     .widthIn(max = AppleDockMaxWidthDp.dp)
@@ -820,7 +827,7 @@ private fun AppBottomBar(
                 selected = currentRoute == tab.route,
                 onClick = { onSelect(tab) },
                 icon = {
-                    Icon(
+                    AppIcon(
                         imageVector = tab.icon,
                         contentDescription = stringResource(tab.labelRes),
                     )
@@ -995,7 +1002,7 @@ private fun FloatingNavBarPill(
                         .padding(vertical = 6.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Icon(
+                    AppIcon(
                         imageVector = tab.icon,
                         contentDescription = null,
                         tint = contentColor,
@@ -1182,6 +1189,11 @@ internal fun JuwApp(
     }
     val navController = rememberNavController()
     val haptics = rememberAppHaptics()
+    // 再点当前 tab 的「回到顶部」计数（按路由各一份）：底栏点按当前 tab 时 +1，对应页面观察后把列表滚回顶部。
+    // 用 MutableIntState 而不是委托 var：写入不重组 JuwApp 体，只在对应页面的 composable 作用域里读。
+    val todayReselectTick = remember { mutableIntStateOf(0) }
+    val weekReselectTick = remember { mutableIntStateOf(0) }
+    val jwReselectTick = remember { mutableIntStateOf(0) }
 
     // 层叠抽屉（2026-10-20）：主页面在前、侧栏在后。300dp 是页面完全打开时的位移，
     // 也是侧栏内容的宽度；拖拽 / 吸附 / 返回关闭都在 StackedDrawerState 里。
@@ -1713,6 +1725,13 @@ internal fun JuwApp(
                             restoreState = true
                         }
                     },
+                    onReselect = { tab ->
+                        when (tab.route) {
+                            Routes.TODAY -> todayReselectTick.intValue++
+                            Routes.WEEK -> weekReselectTick.intValue++
+                            Routes.JW -> jwReselectTick.intValue++
+                        }
+                    },
                 )
             }
         },
@@ -1771,6 +1790,7 @@ internal fun JuwApp(
                                 .takeIf { appleGlassActive },
                         ) {
                         TodayScreen(
+                            reselectTick = todayReselectTick.intValue,
                             // 教务导入是独立 Activity：新窗口覆盖，底层课表布局不动
                             onOpenJwImport = {
                                 JwImportActivity.start(context)
@@ -1867,6 +1887,7 @@ internal fun JuwApp(
                                 .takeIf { appleGlassActive },
                         ) {
                         WeekScreen(
+                            reselectTick = weekReselectTick.intValue,
                             onOpenJwImport = {
                                 JwImportActivity.start(context)
                             },
@@ -1893,6 +1914,7 @@ internal fun JuwApp(
                                 .takeIf { appleGlassActive },
                         ) {
                         JwHubScreen(
+                            reselectTick = jwReselectTick.intValue,
                             onOpenTheorySchedule = {
                                 openSubpage(context, SubpageRequest(screen = SubpageScreen.THEORY_SCHEDULE))
                             },

@@ -30,7 +30,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import edu.jxslu.schedule.ui.common.AppCheckbox as Checkbox
 import edu.jxslu.schedule.ui.common.AppFilterChip as FilterChip
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -57,10 +56,12 @@ import edu.jxslu.schedule.domain.ScheduleOverride
 import edu.jxslu.schedule.domain.ScheduleOverrides
 import edu.jxslu.schedule.domain.SemesterConfig
 import edu.jxslu.schedule.ui.common.AppCard
+import edu.jxslu.schedule.ui.common.AppIcon
 import edu.jxslu.schedule.ui.common.AppSegmentedControl
 import edu.jxslu.schedule.ui.common.ChangeDetailLabels
 import edu.jxslu.schedule.ui.common.ScheduleChangeCard
 import edu.jxslu.schedule.ui.common.SkeletonBox
+import edu.jxslu.schedule.ui.common.rememberAppHaptics
 import edu.jxslu.schedule.ui.theme.Motion
 import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
 import edu.jxslu.schedule.ui.theme.semanticColors
@@ -168,6 +169,7 @@ internal fun AiProposalCard(
 
 @Composable
 private fun CollapsedSummary(work: AiWorkState, onExpand: () -> Unit, onUndo: () -> Unit) {
+    val haptics = rememberAppHaptics()
     val dotColor = when {
         work.phase == AiPhase.APPLIED -> MaterialTheme.semanticColors.success
         work.phase == AiPhase.UNDONE -> MaterialTheme.colorScheme.outlineVariant
@@ -178,7 +180,7 @@ private fun CollapsedSummary(work: AiWorkState, onExpand: () -> Unit, onUndo: ()
             .fillMaxWidth()
             // 退场动画期间（collapsed 已翻 false）这一份还在布局里，禁掉点击：
             // 否则快速点开会把刚展开的卡又折回去（「弹回」）
-            .clickable(enabled = work.collapsed) { onExpand() }
+            .clickable(enabled = work.collapsed) { haptics.tap(); onExpand() }
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -217,11 +219,12 @@ private fun CollapsedSummary(work: AiWorkState, onExpand: () -> Unit, onUndo: ()
                     .padding(horizontal = 10.dp, vertical = 14.dp),
             )
         } else {
-            Icon(
+            AppIcon(
                 HugeIcons.ChevronDown,
                 contentDescription = "展开",
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(18.dp),
+                size = 18.dp,
             )
         }
     }
@@ -612,11 +615,12 @@ private fun RejectedNote(work: AiWorkState) {
                 .clickable { expanded = !expanded },
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(
+            AppIcon(
                 HugeIcons.Alert02,
                 contentDescription = null,
                 tint = MaterialTheme.semanticColors.warning,
                 modifier = Modifier.size(16.dp),
+                size = 16.dp,
             )
             Spacer(Modifier.width(7.dp))
             Text(
@@ -626,11 +630,12 @@ private fun RejectedNote(work: AiWorkState) {
                 color = MaterialTheme.semanticColors.warning,
                 modifier = Modifier.weight(1f),
             )
-            Icon(
+            AppIcon(
                 if (expanded) HugeIcons.ChevronUp else HugeIcons.ChevronDown,
                 contentDescription = if (expanded) "收起" else "展开",
                 tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                 modifier = Modifier.size(16.dp),
+                size = 16.dp,
             )
         }
         if (expanded) {
@@ -740,7 +745,7 @@ internal fun AiReceiptRow(
             .padding(horizontal = 12.dp, vertical = 8.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
+            AppIcon(
                 if (undone) HugeIcons.Undo02 else HugeIcons.CheckmarkCircle02,
                 contentDescription = null,
                 tint = if (undone) {
@@ -749,6 +754,7 @@ internal fun AiReceiptRow(
                     MaterialTheme.semanticColors.success
                 },
                 modifier = Modifier.size(18.dp),
+                size = 18.dp,
             )
             Spacer(Modifier.width(8.dp))
             Text(
@@ -949,6 +955,7 @@ private fun RowKindLabel(text: String, color: Color) {
 /** 卡内小动作（深色文字按钮）；比 M3 TextButton 紧凑，用于组头 / 块内。 */
 @Composable
 private fun SmallAction(text: String, enabled: Boolean = true, onClick: () -> Unit) {
+    val haptics = rememberAppHaptics()
     Text(
         text,
         style = MaterialTheme.typography.labelMedium,
@@ -956,7 +963,7 @@ private fun SmallAction(text: String, enabled: Boolean = true, onClick: () -> Un
         color = MaterialTheme.colorScheme.primary,
         modifier = Modifier
             .clip(RoundedCornerShape(6.dp))
-            .clickable(enabled = enabled) { onClick() }
+            .clickable(enabled = enabled) { haptics.tap(); onClick() }
             .padding(horizontal = 8.dp, vertical = 6.dp),
     )
 }

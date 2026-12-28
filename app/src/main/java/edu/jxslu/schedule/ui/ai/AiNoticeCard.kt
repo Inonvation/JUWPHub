@@ -15,8 +15,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import edu.jxslu.schedule.ui.common.AppIcon
 import edu.jxslu.schedule.ui.common.AppOutlinedTextField as OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -132,7 +132,7 @@ internal fun AiNoticeCard(
                     modifier = Modifier.heightIn(min = 44.dp),
                     contentPadding = PaddingValues(horizontal = 10.dp),
                 ) {
-                    Icon(HugeIcons.ImageAdd01, contentDescription = null, modifier = Modifier.size(18.dp))
+                    AppIcon(HugeIcons.ImageAdd01, contentDescription = null, modifier = Modifier.size(18.dp), size = 18.dp)
                     Spacer(Modifier.width(6.dp))
                     Text("添加截图", style = MaterialTheme.typography.labelLarge, maxLines = 1)
                 }
@@ -142,7 +142,7 @@ internal fun AiNoticeCard(
                     modifier = Modifier.heightIn(min = 44.dp),
                     contentPadding = PaddingValues(horizontal = 10.dp),
                 ) {
-                    Icon(HugeIcons.ClipboardPaste, contentDescription = null, modifier = Modifier.size(18.dp))
+                    AppIcon(HugeIcons.ClipboardPaste, contentDescription = null, modifier = Modifier.size(18.dp), size = 18.dp)
                     Spacer(Modifier.width(6.dp))
                     Text("粘贴图片", style = MaterialTheme.typography.labelLarge, maxLines = 1)
                 }
@@ -202,11 +202,12 @@ private fun AttachmentThumb(
                     .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(
+                AppIcon(
                     HugeIcons.Cancel01,
                     contentDescription = "移除这张图片",
                     tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
                     modifier = Modifier.size(12.dp),
+                    size = 12.dp,
                 )
             }
         }

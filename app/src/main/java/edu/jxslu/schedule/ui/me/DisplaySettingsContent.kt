@@ -21,8 +21,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import edu.jxslu.schedule.ui.common.AppIcon
 import edu.jxslu.schedule.ui.common.AppFilterChip as FilterChip
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import edu.jxslu.schedule.ui.common.AppSlider as Slider
 import androidx.compose.material3.Text
@@ -421,6 +421,7 @@ private fun CollapsibleSection(
     initiallyExpanded: Boolean = true,
     content: @Composable () -> Unit,
 ) {
+    val haptics = rememberAppHaptics()
     // 初值只在首次组合时取一次：用户拖动滑块会让「是否动过」翻转，但那不该把组收起来
     var expanded by rememberSaveable { mutableStateOf(initiallyExpanded) }
     Column {
@@ -431,7 +432,7 @@ private fun CollapsibleSection(
                 .clickable(
                     role = androidx.compose.ui.semantics.Role.Button,
                     onClickLabel = if (expanded) "收起$title" else "展开$title",
-                ) { expanded = !expanded }
+                ) { haptics.tap(); expanded = !expanded }
                 .padding(horizontal = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -442,7 +443,7 @@ private fun CollapsibleSection(
             )
             Spacer(Modifier.weight(1f))
             // 箭头随状态旋转：展开朝下、收起朝上。语义上「点开还有更多」
-            Icon(
+            AppIcon(
                 imageVector = HugeIcons.ArrowDown01,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),

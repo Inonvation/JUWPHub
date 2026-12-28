@@ -14,9 +14,13 @@ import okhttp3.FormBody
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import java.io.IOException
+import java.net.ConnectException
 import java.net.Inet4Address
 import java.net.InetAddress
+import java.net.NoRouteToHostException
+import java.net.SocketTimeoutException
 import java.util.concurrent.TimeUnit
 
 /**
@@ -131,6 +135,23 @@ class JwHttpSession private constructor(
 
         private const val MAX_REDIRECTS = 15
 
+        /** 连接阶段失败后重试前的等待（2026-12-28）。 */
+        private const val CONNECT_RETRY_DELAY_MS = 600L
+
+        /**
+         * 连接阶段失败判据（2026-12-28，`JwHttpSessionTest` 钉住）。
+         *
+         * 只有「还没连上服务器」的失败才值得重试：连接没建立就没有请求副作用，重发一次安全；
+         * 读超时说明请求已经送到教务，重试只会把一次失败拖成两倍时间，也重复打了教务。
+         * OkHttp 的连接超时是 `SocketTimeoutException("failed to connect to … after 20000ms")`，
+         * 读超时是 `SocketTimeoutException("timeout")` / `"Read timed out"`，按消息前缀区分。
+         */
+        internal fun isConnectFailure(e: IOException): Boolean = when (e) {
+            is ConnectException, is NoRouteToHostException -> true
+            is SocketTimeoutException -> e.message?.startsWith("failed to connect") == true
+            else -> false
+        }
+
         private const val UA =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
                 "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
@@ -205,13 +226,13 @@ class JwHttpSession private constructor(
                 .add("geolocation", "")
                 .add("submit", "LOGIN")
                 .build()
-            val casLocation = client.newCall(
+            val casLocation = executeWithConnectRetry(
                 Request.Builder()
                     .url(loginUrl)
                     .header("User-Agent", UA)
                     .post(postForm)
                     .build(),
-            ).execute().use { r ->
+            ).use { r ->
                 val body = runCatching { r.body?.string() }.getOrNull()
                 when (val outcome = CasLoginClassifier.classify(r.code, r.header("Location"), body)) {
                     is CasLoginResult.Success -> outcome.location
@@ -313,7 +334,7 @@ class JwHttpSession private constructor(
                 var current = url
                 var request = Request.Builder().url(current).header("User-Agent", UA).post(body).build()
                 repeat(MAX_REDIRECTS) {
-                    client.newCall(request).execute().use { r ->
+                    executeWithConnectRetry(request).use { r ->
                         val location = r.header("Location")
                         if (r.code in 300..399 && location != null) {
                             current = current.toHttpUrl().resolve(location)?.toString()
@@ -341,13 +362,28 @@ class JwHttpSession private constructor(
     private fun urlEncode(value: String): String =
         java.net.URLEncoder.encode(value, Charsets.UTF_8.name())
 
+    /**
+     * 发请求；**连接阶段**失败（手机流量下教务 8080 偶发 20s 连接超时，2026-12-28）重试一次。
+     *
+     * 旧 WebView 路径由 Chromium 自己重试吞掉这类抖动，OkHttp 单次连接失败就直接报错。
+     * 只重试一次、只认连接阶段失败；连接已建立后的读写失败照旧抛 [IOException]。
+     */
+    private fun executeWithConnectRetry(request: Request): Response =
+        try {
+            client.newCall(request).execute()
+        } catch (e: IOException) {
+            if (!isConnectFailure(e)) throw e
+            Thread.sleep(CONNECT_RETRY_DELAY_MS)
+            client.newCall(request).execute()
+        }
+
     private fun newGet(url: String): Request =
         Request.Builder().url(url).header("User-Agent", UA).get().build()
 
     private fun getFollowRedirects(url: String): String {
         var current = url
         repeat(MAX_REDIRECTS) {
-            client.newCall(newGet(current)).execute().use { r ->
+            executeWithConnectRetry(newGet(current)).use { r ->
                 val location = r.header("Location")
                 if (r.code in 300..399 && location != null) {
                     // 以**当前请求 URL** 为基准解析 Location（可为绝对或相对）。
@@ -366,7 +402,7 @@ class JwHttpSession private constructor(
     }
 
     private fun getNoRedirect(url: String): String? =
-        client.newCall(newGet(url)).execute().use { r ->
+        executeWithConnectRetry(newGet(url)).use { r ->
             if (r.code in 300..399) r.header("Location") else null
         }
 

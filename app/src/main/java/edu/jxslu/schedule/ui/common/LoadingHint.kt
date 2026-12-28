@@ -84,7 +84,7 @@ fun LoadingHint(
 
     Box(modifier, contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            androidx.compose.material3.Icon(
+            AppIcon(
                 imageVector = HugeIcons.Droplet,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,

@@ -11,13 +11,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import edu.jxslu.schedule.ui.common.AppModalBottomSheet as ModalBottomSheet
 import edu.jxslu.schedule.ui.common.AppSlider as Slider
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
+import edu.jxslu.schedule.ui.common.rememberAppSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -39,6 +38,7 @@ import edu.jxslu.schedule.domain.EbikeFreeRide
 import edu.jxslu.schedule.domain.capabilities
 import edu.jxslu.schedule.ui.common.AppCardRow
 import edu.jxslu.schedule.ui.common.AppConfirmDialog
+import edu.jxslu.schedule.ui.common.AppIcon
 import edu.jxslu.schedule.ui.common.AppPermissions
 import edu.jxslu.schedule.ui.common.AppSwitch
 import edu.jxslu.schedule.ui.common.NoticeTone
@@ -90,7 +90,7 @@ internal fun EbikeSettingsSheet(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val haptics = rememberAppHaptics()
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberAppSheetState(skipPartiallyExpanded = true)
     // 地图缓存占用（进弹层时统计一次；瓦片是浏览地图的时长，弹层开着不会变多少）
     var cacheUsage by remember { mutableStateOf<EbikeMapCache.Usage?>(null) }
     var clearingCache by remember { mutableStateOf(false) }
@@ -117,11 +117,12 @@ internal fun EbikeSettingsSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
+                AppIcon(
                     HugeIcons.Settings01,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(20.dp),
+                    size = 20.dp,
                 )
                 Spacer(Modifier.width(10.dp))
                 Text(
@@ -131,11 +132,12 @@ internal fun EbikeSettingsSheet(
                     modifier = Modifier.weight(1f),
                 )
                 IconButton(onClick = { dismiss {} }) {
-                    Icon(
+                    AppIcon(
                         HugeIcons.Cancel01,
                         contentDescription = "关闭",
                         tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
                         modifier = Modifier.size(20.dp),
+                        size = 20.dp,
                     )
                 }
             }
@@ -246,7 +248,7 @@ private fun KvcxAccountRow(loggedIn: Boolean, onClick: () -> Unit) {
         onClick = onClick,
         onClickLabel = if (loggedIn) "打开快趣账号" else "登录快趣",
     ) {
-        Icon(
+        AppIcon(
             HugeIcons.UserAccount,
             contentDescription = null,
             tint = if (loggedIn) {
@@ -255,6 +257,7 @@ private fun KvcxAccountRow(loggedIn: Boolean, onClick: () -> Unit) {
                 MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
             },
             modifier = Modifier.size(20.dp),
+            size = 20.dp,
         )
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -279,11 +282,12 @@ private fun KvcxAccountRow(loggedIn: Boolean, onClick: () -> Unit) {
             color = MaterialTheme.colorScheme.primary,
         )
         Spacer(Modifier.width(4.dp))
-        Icon(
+        AppIcon(
             HugeIcons.ChevronRight,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
             modifier = Modifier.size(16.dp),
+            size = 16.dp,
         )
     }
 }

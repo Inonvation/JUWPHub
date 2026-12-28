@@ -17,8 +17,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import edu.jxslu.schedule.ui.common.AppButton as Button
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import edu.jxslu.schedule.ui.common.AppIcon
 import edu.jxslu.schedule.ui.common.AppOutlinedButton as OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -660,11 +660,12 @@ private fun DetailRow(
         )
         if (copyable) {
             Spacer(Modifier.width(8.dp))
-            Icon(
+            AppIcon(
                 imageVector = HugeIcons.Copy01,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
                 modifier = Modifier.size(16.dp),
+                size = 16.dp,
             )
         }
     }

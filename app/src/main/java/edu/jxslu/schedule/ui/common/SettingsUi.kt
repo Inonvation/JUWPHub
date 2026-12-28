@@ -17,7 +17,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -75,22 +74,8 @@ private val SettingsRowVerticalPadding = 4.dp
 /** 简单行（开关 / 跳转 / 纯展示）的统一高度：48 + 2×4 = 56dp。 */
 private val SettingsRowMinHeight = SettingsRowContentMinHeight + SettingsRowVerticalPadding * 2
 
-/** 设置行图标的语义色；只在苹果风生效，默认主题仍统一主色底座。 */
+/** 设置行图标的语义色（调用方标注用；苹果风已改为无底座的纯符号图标，颜色统一取主色）。 */
 enum class SettingIconTone { Neutral, Blue, Green, Orange, Red, Purple, Gray }
-
-@Composable
-private fun SettingIconTone.badgeFill(): Color {
-    val colors = LocalAppleColors.current
-    return when (this) {
-        SettingIconTone.Neutral -> colors.fillSecondary
-        SettingIconTone.Blue -> colors.tint
-        SettingIconTone.Green -> colors.switchOn
-        SettingIconTone.Orange -> colors.warning
-        SettingIconTone.Red -> colors.destructive
-        SettingIconTone.Purple -> colors.purple
-        SettingIconTone.Gray -> colors.gray
-    }
-}
 
 /** 设置行副标题：苹果风用系统 secondaryLabel 色，默认主题沿用 onSurface 55%。 */
 @Composable
@@ -461,7 +446,7 @@ fun SettingItem(
         }
         when {
             trailing != null -> trailing()
-            showArrow -> Icon(
+            showArrow -> AppIcon(
                 HugeIcons.ArrowRight01,
                 contentDescription = null,
                 tint = if (apple) {
@@ -470,6 +455,7 @@ fun SettingItem(
                     MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f)
                 },
                 modifier = Modifier.size(18.dp),
+                size = 18.dp,
             )
         }
     }
@@ -483,28 +469,32 @@ fun SettingItem(
 fun SettingsIconBadge(icon: ImageVector, tone: SettingIconTone = SettingIconTone.Neutral) {
     val apple = LocalAppleStyle.current
     val colors = LocalAppleColors.current
+    if (apple) {
+        // 苹果风（2026-12-28 用户口径）：不要彩色底座方块，按 MeiloX / GlasmioListRow 的做法
+        // 画纯符号图标（主色 tint、24dp，无背景）。30dp 槽位保持行首缩进与分割线起点不变。
+        Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) {
+            AppIcon(
+                icon,
+                contentDescription = null,
+                tint = colors.tint,
+                modifier = Modifier.size(24.dp),
+                size = 24.dp,
+            )
+        }
+        return
+    }
     Box(
         modifier = Modifier
-            .size(if (apple) 30.dp else 34.dp)
-            .clip(RoundedCornerShape(if (apple) 8.dp else 9.dp))
-            .background(
-                if (apple) {
-                    tone.badgeFill()
-                } else {
-                    MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
-                },
-            ),
+            .size(34.dp)
+            .clip(RoundedCornerShape(9.dp))
+            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
+        AppIcon(
             icon,
             contentDescription = null,
-            tint = if (apple) {
-                if (tone == SettingIconTone.Neutral) colors.labelSecondary else Color.White
-            } else {
-                MaterialTheme.colorScheme.primary
-            },
-            modifier = Modifier.size(if (apple) 17.dp else 18.dp),
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(18.dp),
         )
     }
 }

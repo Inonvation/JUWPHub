@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -21,6 +20,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import edu.jxslu.schedule.ui.common.AppIcon
 import edu.jxslu.schedule.ui.common.rememberAppHaptics
 import edu.jxslu.schedule.ui.theme.apple.AppleStyle
 import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
@@ -62,11 +62,12 @@ fun UpdateTodayCard(
             .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
+        AppIcon(
             imageVector = HugeIcons.SystemUpdate01,
             contentDescription = null,
             tint = warning,
             modifier = Modifier.size(20.dp),
+            size = 20.dp,
         )
         Spacer(Modifier.width(10.dp))
         Text(
@@ -79,11 +80,12 @@ fun UpdateTodayCard(
             modifier = Modifier.weight(1f),
         )
         Spacer(Modifier.width(8.dp))
-        Icon(
+        AppIcon(
             imageVector = HugeIcons.ArrowRight01,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
             modifier = Modifier.size(18.dp),
+            size = 18.dp,
         )
     }
 }

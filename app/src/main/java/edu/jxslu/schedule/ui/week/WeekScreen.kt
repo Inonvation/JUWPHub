@@ -30,7 +30,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -74,6 +73,7 @@ import edu.jxslu.schedule.data.repo.ImportResult
 import edu.jxslu.schedule.domain.Course
 import edu.jxslu.schedule.domain.ScheduleOverrides
 import edu.jxslu.schedule.domain.TimetablePrefs
+import edu.jxslu.schedule.ui.common.AppIcon
 import edu.jxslu.schedule.ui.common.CourseDetailSheet
 import edu.jxslu.schedule.ui.common.CourseEditSheet
 import edu.jxslu.schedule.ui.common.ResumedTickerEffect
@@ -138,6 +138,8 @@ fun WeekScreen(
     onOpenCourseNotes: (Course) -> Unit = {},
     /** 某课程的作业（课程详情弹窗入口，DESIGN §3.11） */
     onOpenCourseHomework: (Course) -> Unit = {},
+    /** 再点当前 tab（底栏「课表」）的回顶计数：值变化时网格滚回顶部。 */
+    reselectTick: Int = 0,
     viewModel: WeekViewModel = viewModel(
         factory = WeekViewModel.Factory(Graph.repository(LocalContext.current)),
     ),
@@ -352,6 +354,15 @@ fun WeekScreen(
         }
     }
     val weekScrollState = rememberScrollState()
+    // 再点当前 tab：不换页，课表网格滚回顶部（iOS 习惯）。已处理计数用普通 remember 并以当前计数初始化：
+    // 切走再切回来、旋转或进程重建（reselectTick 归零）都不会把旧计数当成新点击又滚一次。
+    var handledReselectTick by remember { mutableStateOf(reselectTick) }
+    LaunchedEffect(reselectTick) {
+        if (reselectTick != handledReselectTick) {
+            handledReselectTick = reselectTick
+            weekScrollState.animateScrollTo(0)
+        }
+    }
 
     // VM → Pager（回到本周 / 外部改周）
     LaunchedEffect(pagerState, totalWeeks, state.week) {
@@ -1021,7 +1032,7 @@ private fun WeekTopBar(
                 .clickable(
                     onClickLabel = "选择周次",
                     role = Role.Button,
-                    onClick = onOpenPicker,
+                    onClick = { haptics.tap(); onOpenPicker() },
                 )
                 .padding(horizontal = 6.dp, vertical = 2.dp),
         ) {
@@ -1056,7 +1067,7 @@ private fun WeekTopBar(
                             .clickable(
                                 onClickLabel = "切换课表",
                                 role = Role.Button,
-                                onClick = onOpenTimetables,
+                                onClick = { haptics.tap(); onOpenTimetables() },
                             )
                             .padding(horizontal = 4.dp),
                         contentAlignment = Alignment.CenterStart,
@@ -1076,24 +1087,26 @@ private fun WeekTopBar(
         }
         Spacer(Modifier.weight(1f))
         IconButton(onClick = { haptics.tap(); onOpenShare() }) {
-            Icon(
+            AppIcon(
                 HugeIcons.Share08,
                 contentDescription = "分享课表",
                 tint = onSurface.copy(alpha = 0.75f),
                 modifier = Modifier.size(20.dp),
+                size = 20.dp,
             )
         }
         IconButton(onClick = { haptics.tap(); onOpenDisplay() }) {
-            Icon(
+            AppIcon(
                 HugeIcons.Eye,
                 contentDescription = "显示设置",
                 tint = onSurface.copy(alpha = 0.75f),
                 modifier = Modifier.size(20.dp),
+                size = 20.dp,
             )
         }
         // 快速检测（DESIGN §4.17，2026-11-18）：一次核对理论 / 实验课表与考试安排。
         // 排在「导入」左侧而不是最右：它与导入同属「从教务取数」，最右仍留给导入
-        // （老用户的位置不变）。进行中换 20dp 转圈而不是置灰（同 PageRefreshAction 口径）。
+        // （老用户的位置不变）。进行中换 20dp 转圈而不是置灰。
         if (checking) {
             Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(
@@ -1103,20 +1116,22 @@ private fun WeekTopBar(
             }
         } else {
             IconButton(onClick = { haptics.tap(); onQuickCheck() }) {
-                Icon(
+                AppIcon(
                     HugeIcons.Refresh,
                     contentDescription = "检测课表与考试变动",
                     tint = onSurface.copy(alpha = 0.75f),
                     modifier = Modifier.size(20.dp),
+                    size = 20.dp,
                 )
             }
         }
         IconButton(onClick = { haptics.tap(); onOpenImport() }) {
-            Icon(
+            AppIcon(
                 HugeIcons.Import,
                 contentDescription = "导入课表",
                 tint = onSurface.copy(alpha = 0.75f),
                 modifier = Modifier.size(20.dp),
+                size = 20.dp,
             )
         }
     }
@@ -1156,10 +1171,11 @@ private fun BackToCurrentWeekButton(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Icon(
+            AppIcon(
                 HugeIcons.ArrowDown01,
                 contentDescription = null,
                 modifier = Modifier.size(16.dp),
+                size = 16.dp,
             )
             Text("回到本周", style = MaterialTheme.typography.labelLarge)
         }

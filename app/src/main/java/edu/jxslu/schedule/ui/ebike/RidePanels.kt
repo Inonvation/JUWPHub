@@ -47,7 +47,6 @@ import edu.jxslu.schedule.ui.common.AppButton as Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -56,7 +55,7 @@ import edu.jxslu.schedule.ui.common.AppOutlinedButton as OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import edu.jxslu.schedule.ui.common.AppTextButton as TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
+import edu.jxslu.schedule.ui.common.rememberAppSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -114,6 +113,7 @@ import edu.jxslu.schedule.ui.common.AppCard
 import edu.jxslu.schedule.ui.common.AppCardDefaults
 import edu.jxslu.schedule.ui.common.AppCardDivider
 import edu.jxslu.schedule.ui.common.AppCardRow
+import edu.jxslu.schedule.ui.common.AppIcon
 import edu.jxslu.schedule.ui.common.EmptyHint
 import edu.jxslu.schedule.ui.common.ImeAwareModalBottomSheet
 import edu.jxslu.schedule.ui.common.InlineNoticeRow
@@ -976,11 +976,12 @@ private fun RideCarUpper(
     ) {
         RideUpperCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
+                AppIcon(
                     HugeIcons.ScooterElectric,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(20.dp),
+                    size = 20.dp,
                 )
                 Spacer(Modifier.width(9.dp))
                 Text(
@@ -1070,11 +1071,12 @@ private fun RideRidingUpper(
     ) {
         RideUpperCard(tone = tone) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
+                AppIcon(
                     HugeIcons.ScooterElectric,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(20.dp),
+                    size = 20.dp,
                 )
                 Spacer(Modifier.width(9.dp))
                 // 车号 + 胶囊同住左侧那一段（`weight(1f)` 的盒子），右侧整块留给图标组：
@@ -1206,6 +1208,7 @@ private fun RidingStateChip(
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
+    val haptics = rememberAppHaptics()
     val scheme = MaterialTheme.colorScheme
     val semantic = MaterialTheme.semanticColors
     val background by animateColorAsState(
@@ -1255,7 +1258,7 @@ private fun RidingStateChip(
             .clickable(
                 enabled = enabled,
                 onClickLabel = "现查车辆锁状态",
-                onClick = onClick,
+                onClick = { haptics.tap(); onClick() },
             ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1937,7 +1940,7 @@ private fun RideListDivider(startInset: Dp) {
 private fun RideMapModeButton(byBike: Boolean, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     IconButton(onClick = onClick, modifier = Modifier.size(40.dp)) {
-        Icon(
+        AppIcon(
             if (byBike) HugeIcons.ScooterElectric else HugeIcons.MapPin,
             contentDescription = if (byBike) {
                 "当前按车辆显示，点此切换为按停车点"
@@ -1946,6 +1949,7 @@ private fun RideMapModeButton(byBike: Boolean, onClick: () -> Unit) {
             },
             tint = if (byBike) scheme.primary else scheme.onSurface.copy(alpha = 0.7f),
             modifier = Modifier.size(19.dp),
+            size = 19.dp,
         )
     }
 }
@@ -1966,11 +1970,12 @@ private fun RideFilterButton(filtered: Boolean, onClick: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         IconButton(onClick = onClick, modifier = Modifier.size(40.dp)) {
-            Icon(
+            AppIcon(
                 HugeIcons.Filter,
                 contentDescription = if (filtered) "筛选（有开关已关掉）" else "筛选",
                 tint = if (filtered) scheme.primary else scheme.onSurface.copy(alpha = 0.7f),
                 modifier = Modifier.size(19.dp),
+                size = 19.dp,
             )
         }
         if (filtered) {
@@ -2003,7 +2008,7 @@ internal fun RideFilterSheet(
     onToggleBatch: (BikeBatch) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberAppSheetState(skipPartiallyExpanded = true)
     // 把手用 M3 默认那根（全项目一致）；顶距交给它自带的那一段，自己不再垫
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         SettingsRows(
@@ -2100,11 +2105,12 @@ private fun RideClusterCard(
                     .padding(horizontal = 14.dp, vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(
+                AppIcon(
                     HugeIcons.ScooterElectric,
                     contentDescription = null,
                     tint = scheme.primary,
                     modifier = Modifier.size(18.dp),
+                    size = 18.dp,
                 )
                 Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
@@ -2131,7 +2137,7 @@ private fun RideClusterCard(
                     animationSpec = Motion.state(),
                     label = "clusterChevron",
                 )
-                Icon(
+                AppIcon(
                     HugeIcons.ChevronRight,
                     contentDescription = null,
                     tint = scheme.onSurface.copy(alpha = 0.4f),
@@ -2445,11 +2451,12 @@ internal fun RideCarNumberSheet(
                 )
                 // 尺寸不写死：M3 的 IconButton 自己保证 48dp 触摸区（旧版压到 32dp）
                 IconButton(onClick = { requestClose {} }) {
-                    Icon(
+                    AppIcon(
                         HugeIcons.Cancel01,
                         contentDescription = "关闭",
                         tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
                         modifier = Modifier.size(20.dp),
+                        size = 20.dp,
                     )
                 }
             }
@@ -2579,11 +2586,12 @@ internal fun RideCarNumberSheet(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Icon(
+                            AppIcon(
                                 HugeIcons.QrCode01,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.outline,
                                 modifier = Modifier.size(28.dp),
+                                size = 28.dp,
                             )
                             Text(
                                 text = "还没有生成乘车码",
@@ -2765,6 +2773,7 @@ private fun RideCarField(
 /** 最近车号气泡：回填并直接出码（口径同旧版 chip）。 */
 @Composable
 private fun RideRecentChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    val haptics = rememberAppHaptics()
     val scheme = MaterialTheme.colorScheme
     Text(
         text = label,
@@ -2774,7 +2783,7 @@ private fun RideRecentChip(label: String, selected: Boolean, onClick: () -> Unit
         modifier = Modifier
             .clip(RoundedCornerShape(50))
             .background(if (selected) scheme.primaryContainer else scheme.surfaceContainerHigh)
-            .clickable(onClick = onClick)
+            .clickable { haptics.tap(); onClick() }
             // 竖向内边距 8dp：气泡本身约 32dp 高，够点（旧版 5dp 只有 26dp）
             .padding(horizontal = 10.dp, vertical = 8.dp),
     )
@@ -2852,11 +2861,12 @@ private fun RideSpotsContent(
                     onClick = { onSpotTap(spot) },
                     onClickLabel = "把镜头对准${spot.displayName}",
                 ) {
-                    Icon(
+                    AppIcon(
                         HugeIcons.MapPin,
                         contentDescription = null,
                         tint = SPOT_COLOR,
                         modifier = Modifier.size(18.dp),
+                        size = 18.dp,
                     )
                     Spacer(Modifier.width(10.dp))
                     // 两行：点位名（主）+ 距离（次）。与停车点卡的头行同一套排布
@@ -2875,11 +2885,12 @@ private fun RideSpotsContent(
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                         )
                     }
-                    Icon(
+                    AppIcon(
                         HugeIcons.ChevronRight,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
                         modifier = Modifier.size(16.dp),
+                        size = 16.dp,
                     )
                 }
             }
@@ -3008,7 +3019,7 @@ private fun RideActionButton(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (icon != null) {
-                    Icon(icon, contentDescription = null, modifier = Modifier.size(19.dp))
+                    AppIcon(icon, contentDescription = null, modifier = Modifier.size(19.dp), size = 19.dp)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -3072,7 +3083,7 @@ private fun RideTextAction(
         modifier = modifier,
         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
     ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(17.dp))
+        AppIcon(icon, contentDescription = null, modifier = Modifier.size(17.dp), size = 17.dp)
         Spacer(Modifier.width(6.dp))
         Text(
             text = text,
@@ -3126,7 +3137,7 @@ private fun IconButtonSmall(
                 },
             ),
     ) {
-        Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(18.dp))
+        AppIcon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(18.dp), size = 18.dp)
     }
 }
 
@@ -3301,7 +3312,7 @@ internal fun MapCircleButton(
                     modifier = Modifier.fillMaxSize(),
                 )
             } else {
-                Icon(
+                AppIcon(
                     icon,
                     contentDescription = label,
                     tint = iconTint,
@@ -3328,7 +3339,7 @@ internal fun RideModeSheet(
     onSelect: (EbikeUseMode) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberAppSheetState(skipPartiallyExpanded = true)
     // 选中即关：**先播完退场动画再落状态**，顺带把切换提示留到关完之后再弹
     val dismiss = rememberSheetDismisser(sheetState, onDismiss)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
@@ -3362,6 +3373,7 @@ internal fun RideModeSheet(
 
 @Composable
 private fun RideModeOption(mode: EbikeUseMode, selected: Boolean, onClick: () -> Unit) {
+    val haptics = rememberAppHaptics()
     val scheme = MaterialTheme.colorScheme
     val shape = if (LocalAppleStyle.current) AppleStyle.CardShape else RoundedCornerShape(14.dp)
     Column(
@@ -3374,7 +3386,7 @@ private fun RideModeOption(mode: EbikeUseMode, selected: Boolean, onClick: () ->
                 color = if (selected) scheme.primary else scheme.outlineVariant,
                 shape = shape,
             )
-            .clickable(onClick = onClick)
+            .clickable { haptics.tap(); onClick() }
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {

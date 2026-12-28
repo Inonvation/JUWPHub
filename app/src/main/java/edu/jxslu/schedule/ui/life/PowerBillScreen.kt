@@ -1,4 +1,5 @@
 package edu.jxslu.schedule.ui.life
+import edu.jxslu.schedule.ui.common.AppIcon
 import edu.jxslu.schedule.ui.common.AppTopBar
 
 import androidx.compose.foundation.clickable
@@ -18,7 +19,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import edu.jxslu.schedule.ui.common.AppButton as Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import edu.jxslu.schedule.ui.common.AppModalBottomSheet as ModalBottomSheet
@@ -28,7 +28,7 @@ import androidx.compose.material3.Text
 import edu.jxslu.schedule.ui.common.AppTextButton as TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.rememberModalBottomSheetState
+import edu.jxslu.schedule.ui.common.rememberAppSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -281,7 +281,7 @@ fun PowerBillScreen(
     }
 
     detail?.let { row ->
-        val sheetState = rememberModalBottomSheetState()
+        val sheetState = rememberAppSheetState()
         ModalBottomSheet(onDismissRequest = { detail = null }, sheetState = sheetState) {
             TurnoverDetail(row)
         }
@@ -416,11 +416,12 @@ private fun BillRow(row: PowerTurnover, onClick: () -> Unit) {
             .padding(horizontal = 14.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
+        AppIcon(
             imageVector = HugeIcons.Bolt,
             contentDescription = null,
             modifier = Modifier.size(18.dp),
             tint = MaterialTheme.colorScheme.tertiary,
+            size = 18.dp,
         )
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
@@ -564,7 +565,7 @@ private fun Footer(onOpenPlatform: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         TextButton(onClick = onOpenPlatform) {
-            Icon(HugeIcons.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
+            AppIcon(HugeIcons.Bolt, contentDescription = null, modifier = Modifier.size(16.dp), size = 16.dp)
             Spacer(Modifier.width(6.dp))
             Text("在缴费平台打开")
         }

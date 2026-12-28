@@ -41,7 +41,6 @@ import edu.jxslu.schedule.ui.common.AppCard
 import edu.jxslu.schedule.ui.common.AppCardDivider
 import edu.jxslu.schedule.ui.common.EmptyHint
 import edu.jxslu.schedule.ui.common.LoadingHint
-import edu.jxslu.schedule.ui.common.PageRefreshAction
 import edu.jxslu.schedule.ui.common.PageScaffoldColumn
 import edu.jxslu.schedule.ui.common.SettingsNote
 import edu.jxslu.schedule.ui.common.StatusHeroCard
@@ -122,7 +121,8 @@ fun DormRepairScreen(
         title = "宿舍报修",
         onBack = onBack,
         snackbar = snackbar,
-        actions = { PageRefreshAction(busy = busy, onClick = refresh) },
+        refreshing = busy,
+        onRefresh = refresh,
     ) {
         when {
             initialLoading -> {

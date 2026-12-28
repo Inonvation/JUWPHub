@@ -1,4 +1,5 @@
 package edu.jxslu.schedule.ui.jw
+import edu.jxslu.schedule.ui.common.AppIcon
 import edu.jxslu.schedule.ui.common.AppTopBar
 
 import androidx.compose.foundation.background
@@ -23,7 +24,6 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -63,6 +63,7 @@ import edu.jxslu.schedule.ui.common.PageEmpty
 import edu.jxslu.schedule.ui.common.appleEdgeOuterPadding
 import edu.jxslu.schedule.ui.common.courseColor
 import edu.jxslu.schedule.ui.common.pinnedStatusBars
+import edu.jxslu.schedule.ui.common.rememberAppHaptics
 import edu.jxslu.schedule.ui.jwvw.JwWebActionButton
 import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
 import java.time.LocalDate
@@ -243,6 +244,7 @@ private fun WeekNavRow(
     onNext: (Int) -> Unit,
     onBackToThisWeek: (Int) -> Unit,
 ) {
+    val haptics = rememberAppHaptics()
     val primary = MaterialTheme.colorScheme.primary
     val onSurface = MaterialTheme.colorScheme.onSurface
     Column(Modifier.fillMaxWidth()) {
@@ -253,7 +255,7 @@ private fun WeekNavRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = { onPrev(week - 1) }, enabled = week > 1) {
-                Icon(HugeIcons.ArrowLeft01, contentDescription = "上一周", modifier = Modifier.size(18.dp))
+                AppIcon(HugeIcons.ArrowLeft01, contentDescription = "上一周", modifier = Modifier.size(18.dp), size = 18.dp)
             }
             Row(
                 modifier = Modifier.weight(1f),
@@ -287,7 +289,7 @@ private fun WeekNavRow(
                 }
             }
             IconButton(onClick = { onNext(week + 1) }, enabled = week < totalWeeks) {
-                Icon(HugeIcons.ArrowRight01, contentDescription = "下一周", modifier = Modifier.size(18.dp))
+                AppIcon(HugeIcons.ArrowRight01, contentDescription = "下一周", modifier = Modifier.size(18.dp), size = 18.dp)
             }
         }
         // 非本周时给一条显式回口；本 = 本周时不占位（防高度跳动）
@@ -299,7 +301,7 @@ private fun WeekNavRow(
                 modifier = Modifier
                     .align(Alignment.CenterHorizontally)
                     .clip(RoundedCornerShape(8.dp))
-                    .clickable(onClickLabel = "回到本周") { onBackToThisWeek(todayWeek) }
+                    .clickable(onClickLabel = "回到本周") { haptics.tap(); onBackToThisWeek(todayWeek) }
                     .padding(horizontal = 10.dp, vertical = 2.dp),
             )
         }

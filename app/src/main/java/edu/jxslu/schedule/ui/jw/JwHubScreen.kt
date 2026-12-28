@@ -20,7 +20,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
@@ -55,6 +54,7 @@ import edu.jxslu.schedule.domain.ExamMapper.ExamEntry
 import edu.jxslu.schedule.domain.ScheduleCalculator
 import edu.jxslu.schedule.domain.ScoreCalculator
 import edu.jxslu.schedule.ui.common.AppCard
+import edu.jxslu.schedule.ui.common.AppIcon
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
 import edu.jxslu.schedule.ui.common.LocalBottomBarClearance
 import edu.jxslu.schedule.ui.common.SectionHeader
@@ -108,6 +108,8 @@ fun JwHubScreen(
     onOpenLeaveHub: () -> Unit,
     onOpenRepair: () -> Unit,
     onOpenCalendar: () -> Unit,
+    /** 再点当前 tab（底栏「教务」）的回顶计数：值变化时列表平滑滚回顶部。 */
+    reselectTick: Int = 0,
 ) {
     val clearance = LocalBottomBarClearance.current
     val stats = rememberJwHubStats()
@@ -150,6 +152,15 @@ fun JwHubScreen(
     val apple = LocalAppleStyle.current
     val appleBackdrop = LocalAppleBackdrop.current
     val listState = rememberLazyListState()
+    // 再点当前 tab：不换页，列表滚回顶部（iOS 习惯）。已处理计数用普通 remember 并以当前计数初始化：
+    // 切走再切回来、旋转或进程重建（reselectTick 归零）都不会把旧计数当成新点击又滚一次。
+    var handledReselectTick by remember { mutableStateOf(reselectTick) }
+    LaunchedEffect(reselectTick) {
+        if (reselectTick != handledReselectTick) {
+            handledReselectTick = reselectTick
+            listState.animateScrollToItem(0)
+        }
+    }
     // 顶栏滚动边缘进度（0..1，连续）：绘制期读取，滚动时不重组。
     val glassEdge = rememberAppleTopBarEdgeProgress(listState)
     var glassBarHeight by remember { mutableStateOf(0.dp) }
@@ -377,11 +388,12 @@ private fun QuickTile(entry: QuickEntry, modifier: Modifier = Modifier) {
                     .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(
+                AppIcon(
                     imageVector = entry.icon,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(17.dp),
+                    size = 17.dp,
                 )
             }
             Spacer(Modifier.height(5.dp))
@@ -416,11 +428,12 @@ private fun HubRow(entry: HubEntry) {
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
+        AppIcon(
             imageVector = entry.icon,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.primary,
             modifier = Modifier.size(22.dp),
+            size = 22.dp,
         )
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
@@ -439,11 +452,12 @@ private fun HubRow(entry: HubEntry) {
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Icon(
+        AppIcon(
             imageVector = HugeIcons.ChevronRight,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f),
             modifier = Modifier.size(16.dp),
+            size = 16.dp,
         )
     }
 }

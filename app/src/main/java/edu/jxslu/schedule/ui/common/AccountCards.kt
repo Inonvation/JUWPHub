@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -145,7 +144,7 @@ fun HeroActionButton(
             .fillMaxWidth()
             .height(42.dp),
     ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+        AppIcon(icon, contentDescription = null, modifier = Modifier.size(18.dp), size = 18.dp)
         Spacer(Modifier.width(6.dp))
         Text(text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
     }

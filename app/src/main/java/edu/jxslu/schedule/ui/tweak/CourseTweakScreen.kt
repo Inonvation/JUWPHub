@@ -1,4 +1,5 @@
 package edu.jxslu.schedule.ui.tweak
+import edu.jxslu.schedule.ui.common.AppIcon
 import edu.jxslu.schedule.ui.common.AppTopBar
 
 import androidx.compose.foundation.background
@@ -27,7 +28,6 @@ import edu.jxslu.schedule.ui.common.AppDatePicker as DatePicker
 import edu.jxslu.schedule.ui.common.AppDatePickerDialog as DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import edu.jxslu.schedule.ui.common.AppFilterChip as FilterChip
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -184,7 +184,7 @@ fun CourseTweakScreen(
                             },
                             label = { Text(mode.label) },
                             leadingIcon = {
-                                Icon(
+                                AppIcon(
                                     imageVector = when (mode) {
                                         TweakMode.Merge -> HugeIcons.ArrowDown01
                                         TweakMode.Overwrite -> HugeIcons.ArrowDownDouble
@@ -192,6 +192,7 @@ fun CourseTweakScreen(
                                     },
                                     contentDescription = null,
                                     modifier = Modifier.size(16.dp),
+                                    size = 16.dp,
                                 )
                             },
                         )
@@ -323,11 +324,12 @@ private fun DateCard(
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                 )
-                Icon(
+                AppIcon(
                     HugeIcons.Calendar03,
                     contentDescription = null,
                     modifier = Modifier.size(15.dp),
                     tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
+                    size = 15.dp,
                 )
             }
             Text(

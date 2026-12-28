@@ -28,7 +28,6 @@ import edu.jxslu.schedule.ui.common.AppButton as Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import edu.jxslu.schedule.ui.common.AppFilterChip as FilterChip
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -41,7 +40,7 @@ import edu.jxslu.schedule.ui.common.AppTextButton as TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
-import androidx.compose.material3.rememberModalBottomSheetState
+import edu.jxslu.schedule.ui.common.rememberAppSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -66,6 +65,7 @@ import edu.jxslu.schedule.data.jw.EvalResult
 import edu.jxslu.schedule.data.jw.EvalSubmission
 import edu.jxslu.schedule.data.repo.EvalRepository
 import edu.jxslu.schedule.ui.common.AppCard
+import edu.jxslu.schedule.ui.common.AppIcon
 import edu.jxslu.schedule.ui.common.AppleEdgePage
 import edu.jxslu.schedule.ui.common.AppleRefreshIndicator
 import edu.jxslu.schedule.ui.common.LabelValueRow
@@ -153,7 +153,7 @@ fun EvalScreen(onBack: () -> Unit) {
             IconButton(onClick = {
                 JwImportActivity.start(context, JwImportMode.TeachingEval)
             }) {
-                Icon(HugeIcons.ExternalLink, contentDescription = "在教务网页核对")
+                AppIcon(HugeIcons.ExternalLink, contentDescription = "在教务网页核对")
             }
         },
         bottomBar = {
@@ -482,7 +482,7 @@ private fun EvalDetailSheet(
     repo: EvalRepository,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberAppSheetState(skipPartiallyExpanded = true)
     var form by remember { mutableStateOf<EvalForm?>(null) }
     var loadError by remember { mutableStateOf<String?>(null) }
 
@@ -636,7 +636,7 @@ private fun EvalFormSheet(
     onSubmitted: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberAppSheetState(skipPartiallyExpanded = true)
     var form by remember { mutableStateOf<EvalForm?>(null) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var selected by remember { mutableStateOf<EvalLevel?>(null) }

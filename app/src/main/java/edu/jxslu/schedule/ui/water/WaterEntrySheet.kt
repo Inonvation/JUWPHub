@@ -13,7 +13,7 @@ import androidx.compose.material3.MaterialTheme
 import edu.jxslu.schedule.ui.common.AppModalBottomSheet as ModalBottomSheet
 import edu.jxslu.schedule.ui.common.AppOutlinedButton as OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
+import edu.jxslu.schedule.ui.common.rememberAppSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,7 +56,7 @@ fun WaterEntrySheet(
     // 关弹层一律「先播退场动画、再落状态」（ui-common.md）：面板里没有输入框，
     // 走 rememberSheetDismisser。「完成」出口与 Qzxy / U净 面板同一口径，
     // 不再把面板从组合里瞬间抽掉（2026-10-31 复核补）
-    val sheetState = rememberModalBottomSheetState()
+    val sheetState = rememberAppSheetState()
     val dismiss = rememberSheetDismisser(sheetState, onDismiss)
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {

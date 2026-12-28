@@ -165,5 +165,27 @@ class JwHttpSessionTest {
         assertFalse(JwHttpSession.looksLikeSessionConflict("<input id='userPassword'>"))
     }
 
+    /**
+     * 连接阶段失败才重试（2026-12-28）：手机流量下偶发 20s 连接超时，
+     * OkHttp 的连接超时消息是 `failed to connect to …`；读超时说明请求已送到教务，不重试。
+     */
+    @Test
+    fun connectFailure_onlyMatchesConnectPhase() {
+        assertTrue(
+            JwHttpSession.isConnectFailure(
+                java.net.SocketTimeoutException(
+                    "failed to connect to jiaowu.juwp.edu.cn/117.40.44.91 (port 8080) from / " +
+                        "172.45.166.102 (port 39264) after 20000ms",
+                ),
+            ),
+        )
+        assertTrue(JwHttpSession.isConnectFailure(java.net.ConnectException("Connection refused")))
+        assertTrue(JwHttpSession.isConnectFailure(java.net.NoRouteToHostException("No route to host")))
+        // 读超时 / 普通 IO 失败不重试：请求已发出，重发只会拖长失败并重复打教务
+        assertFalse(JwHttpSession.isConnectFailure(java.net.SocketTimeoutException("timeout")))
+        assertFalse(JwHttpSession.isConnectFailure(java.net.SocketTimeoutException("Read timed out")))
+        assertFalse(JwHttpSession.isConnectFailure(java.io.IOException("unexpected end of stream")))
+    }
+
     private fun String.toHttpUrlForTest(): HttpUrl = toHttpUrl()
 }

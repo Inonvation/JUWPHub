@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -35,6 +34,7 @@ import edu.jxslu.schedule.data.local.InboxMessageEntity
 import edu.jxslu.schedule.domain.DormRepairRecord
 import edu.jxslu.schedule.domain.DormRepairRules
 import edu.jxslu.schedule.domain.InboxKind
+import edu.jxslu.schedule.ui.common.AppIcon
 import edu.jxslu.schedule.ui.common.formatDormRepairTime
 import edu.jxslu.schedule.ui.common.heroToneAccent
 import edu.jxslu.schedule.ui.common.rememberAppHaptics
@@ -174,11 +174,12 @@ fun InboxTodayCard(
                 color = MaterialTheme.colorScheme.primary,
                 maxLines = 1,
             )
-            Icon(
+            AppIcon(
                 imageVector = HugeIcons.ChevronRight,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(16.dp),
+                size = 16.dp,
             )
         }
 
@@ -247,11 +248,12 @@ private fun RepairTodayRow(
             .padding(vertical = if (apple) 4.dp else 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
+        AppIcon(
             imageVector = HugeIcons.Repair,
             contentDescription = null,
             tint = accent,
             modifier = Modifier.size(18.dp),
+            size = 18.dp,
         )
         Spacer(Modifier.width(12.dp))
         Column(
@@ -291,11 +293,12 @@ private fun RepairTodayRow(
             )
         }
         Spacer(Modifier.width(8.dp))
-        Icon(
+        AppIcon(
             imageVector = HugeIcons.ChevronRight,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f),
             modifier = Modifier.size(16.dp),
+            size = 16.dp,
         )
     }
 }
@@ -346,11 +349,12 @@ private fun InboxTodayRow(
             .padding(vertical = if (apple) 4.dp else 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
+        AppIcon(
             imageVector = inboxKindIcon(msg.kind),
             contentDescription = null,
             tint = MaterialTheme.colorScheme.primary,
             modifier = Modifier.size(18.dp),
+            size = 18.dp,
         )
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {

@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -54,7 +53,7 @@ fun SheetActionRow(
             .padding(horizontal = 12.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, contentDescription = null, tint = primary, modifier = Modifier.size(22.dp))
+        AppIcon(icon, contentDescription = null, tint = primary, modifier = Modifier.size(22.dp), size = 22.dp)
         Spacer(Modifier.width(11.dp))
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
@@ -66,11 +65,12 @@ fun SheetActionRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Icon(
+        AppIcon(
             HugeIcons.ChevronRight,
             contentDescription = null,
             tint = onSurface.copy(alpha = 0.35f),
             modifier = Modifier.size(18.dp),
+            size = 18.dp,
         )
     }
 }

@@ -26,7 +26,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -67,6 +66,7 @@ import edu.jxslu.schedule.domain.scheduleApplySummary
 import edu.jxslu.schedule.ui.common.AppButton as Button
 import edu.jxslu.schedule.ui.common.AppCard
 import edu.jxslu.schedule.ui.common.AppConfirmDialog
+import edu.jxslu.schedule.ui.common.AppIcon
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
 import edu.jxslu.schedule.ui.common.AppTextButton as TextButton
 import edu.jxslu.schedule.ui.common.AppTopBar
@@ -326,7 +326,7 @@ fun ScheduleChangesScreen(
                 ) { Text("调课记录") }
             } else {
                 IconButton(onClick = onOpenHistory) {
-                    Icon(HugeIcons.History, contentDescription = "调课记录")
+                    AppIcon(HugeIcons.History, contentDescription = "调课记录")
                 }
             }
         },
@@ -647,11 +647,12 @@ private fun ChangesStatusCard(
                         .background(accent.copy(alpha = 0.12f)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(
+                    AppIcon(
                         imageVector = icon,
                         contentDescription = null,
                         tint = accent,
                         modifier = Modifier.size(28.dp),
+                        size = 28.dp,
                     )
                 }
                 Spacer(Modifier.height(14.dp))

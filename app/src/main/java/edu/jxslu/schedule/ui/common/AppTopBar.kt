@@ -47,6 +47,8 @@ fun AppTopBar(
     scrolled: Boolean = false,
     /** 仅苹果风生效：透明顶栏（页面自带滚动边缘模糊时用，见 AppleScrollEdgeHost）。 */
     transparent: Boolean = false,
+    /** 仅苹果风生效：返回钮玻璃采样的页面捕获（捕获层要含页面底色，见 AppleScrollEdgeHost）。 */
+    backdrop: io.github.neoruaa.glasmio.glass.render.Backdrop? = null,
 ) {
     if (LocalAppleStyle.current) {
         ApplePageTopBar(
@@ -58,6 +60,7 @@ fun AppTopBar(
             backContentDescription = backContentDescription,
             actions = actions,
             transparent = transparent,
+            backdrop = backdrop,
         )
         return
     }

@@ -27,11 +27,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import edu.jxslu.schedule.ui.common.AppIcon
 import edu.jxslu.schedule.ui.common.AppTextButton as TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -389,11 +389,12 @@ fun AccountsHubScreen(
                         },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Icon(
+                        AppIcon(
                             HugeIcons.Delete02,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.error,
                             modifier = Modifier.size(16.dp),
+                            size = 16.dp,
                         )
                         Spacer(Modifier.width(6.dp))
                         Text("清除全部凭证", color = MaterialTheme.colorScheme.error)
@@ -521,11 +522,12 @@ private fun AccountRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 StatusPill(state = state, labels = labels)
-                Icon(
+                AppIcon(
                     HugeIcons.ArrowRight01,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f),
                     modifier = Modifier.size(18.dp),
+                    size = 18.dp,
                 )
             }
         },
@@ -619,11 +621,12 @@ private fun TrustNote() {
             .padding(horizontal = 13.dp, vertical = 11.dp),
         verticalAlignment = Alignment.Top,
     ) {
-        Icon(
+        AppIcon(
             HugeIcons.Shield01,
             contentDescription = null,
             tint = success,
             modifier = Modifier.size(17.dp),
+            size = 17.dp,
         )
         Spacer(Modifier.width(9.dp))
         Text(

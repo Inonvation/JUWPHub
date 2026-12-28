@@ -15,7 +15,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import edu.jxslu.schedule.ui.common.AppModalBottomSheet as ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
+import edu.jxslu.schedule.ui.common.rememberAppSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -84,7 +84,7 @@ fun QzxyEntrySheet(
     // 关弹层一律「先播退场动画、再落状态」（ui-common.md）：面板里没有输入框，
     // 走 rememberSheetDismisser。把它交给 dismiss(after)，各出口
     // （去登录 / 完成结算 / 失败详情里的去诊断页）在动画播完之前都不改 show 状态
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberAppSheetState(skipPartiallyExpanded = true)
     val dismiss = rememberSheetDismisser(sheetState, onDismiss)
     var failureDetail by remember { mutableStateOf<QzxyFlowState.Failed?>(null) }
 

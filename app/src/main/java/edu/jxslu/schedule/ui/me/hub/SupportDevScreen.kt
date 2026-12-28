@@ -16,8 +16,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import edu.jxslu.schedule.ui.common.AppIcon
 import edu.jxslu.schedule.ui.common.AppButton as Button
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -124,11 +124,12 @@ fun SupportDevScreen(
                         .background(MaterialTheme.colorScheme.primaryContainer),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(
+                    AppIcon(
                         HugeIcons.Heart,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.size(30.dp),
+                        size = 30.dp,
                     )
                 }
                 Spacer(Modifier.height(14.dp))
@@ -173,10 +174,11 @@ fun SupportDevScreen(
                         .fillMaxWidth()
                         .heightIn(min = 48.dp),
                 ) {
-                    Icon(
+                    AppIcon(
                         HugeIcons.ImageDownload,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp),
+                        size = 18.dp,
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(if (saving) "正在保存…" else "保存赞赏码并去微信扫码")

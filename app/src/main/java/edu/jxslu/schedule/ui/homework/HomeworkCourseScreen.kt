@@ -12,7 +12,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
@@ -37,6 +36,7 @@ import edu.jxslu.schedule.domain.Homework
 import edu.jxslu.schedule.domain.courseHomeworkOrder
 import edu.jxslu.schedule.domain.homeworkDisplayTitle
 import edu.jxslu.schedule.ui.common.AppCard
+import edu.jxslu.schedule.ui.common.AppIcon
 import edu.jxslu.schedule.ui.common.AppNoticeVisuals
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
 import edu.jxslu.schedule.ui.common.AppleEdgePage
@@ -86,7 +86,7 @@ fun HomeworkCourseScreen(
         actions = {
             // 新建：进入详情页的「新建」形态（itemId = 0）
             IconButton(onClick = { onOpenHomework(0L, false) }) {
-                Icon(HugeIcons.Add01, contentDescription = "新建作业")
+                AppIcon(HugeIcons.Add01, contentDescription = "新建作业")
             }
         },
         snackbarHost = { AppSnackbarHost(snackbar) },

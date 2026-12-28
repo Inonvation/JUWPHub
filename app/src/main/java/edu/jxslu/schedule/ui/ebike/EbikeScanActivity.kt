@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
@@ -47,6 +46,7 @@ import com.journeyapps.barcodescanner.DecoratedBarcodeView
 import com.journeyapps.barcodescanner.SourceData
 import edu.jxslu.schedule.JuwRoot
 import edu.jxslu.schedule.domain.EbikeQr
+import edu.jxslu.schedule.ui.common.AppIcon
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
 import edu.jxslu.schedule.ui.common.NoticeTone
 import edu.jxslu.schedule.ui.common.rememberAppHaptics
@@ -361,11 +361,12 @@ private fun ScanTorchButton(
             .clip(CircleShape)
             .background(if (torchOn) scheme.primary else ScanButtonScrim),
     ) {
-        Icon(
+        AppIcon(
             imageVector = HugeIcons.Flashlight,
             contentDescription = if (torchOn) "关闭手电筒" else "打开手电筒",
             tint = if (torchOn) scheme.onPrimary else Color.White,
             modifier = Modifier.size(22.dp),
+            size = 22.dp,
         )
     }
 }
@@ -386,11 +387,12 @@ private fun ScanGalleryButton(onClick: () -> Unit, modifier: Modifier = Modifier
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
+        AppIcon(
             imageVector = HugeIcons.Image01,
             contentDescription = null,
             tint = Color.White,
             modifier = Modifier.size(18.dp),
+            size = 18.dp,
         )
         Spacer(Modifier.width(6.dp))
         Text(

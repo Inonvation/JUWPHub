@@ -1,4 +1,5 @@
 package edu.jxslu.schedule.ui.toolbox
+import edu.jxslu.schedule.ui.common.AppIcon
 import edu.jxslu.schedule.ui.common.AppTopBar
 
 import android.graphics.Bitmap
@@ -27,7 +28,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import edu.jxslu.schedule.ui.common.AppButton as Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import edu.jxslu.schedule.ui.common.AppOutlinedButton as OutlinedButton
@@ -446,13 +446,13 @@ private fun StitchRow(
             modifier = Modifier.weight(1f),
         )
         IconButton(onClick = onMoveUp, enabled = canMoveUp) {
-            Icon(HugeIcons.ArrowUp01, contentDescription = "上移")
+            AppIcon(HugeIcons.ArrowUp01, contentDescription = "上移")
         }
         IconButton(onClick = onMoveDown, enabled = canMoveDown) {
-            Icon(HugeIcons.ArrowDown01, contentDescription = "下移")
+            AppIcon(HugeIcons.ArrowDown01, contentDescription = "下移")
         }
         IconButton(onClick = onDelete) {
-            Icon(HugeIcons.Delete02, contentDescription = "移除")
+            AppIcon(HugeIcons.Delete02, contentDescription = "移除")
         }
     }
 }

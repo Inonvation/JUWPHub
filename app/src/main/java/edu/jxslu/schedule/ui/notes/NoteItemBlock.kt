@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -22,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import edu.jxslu.schedule.domain.Note
 import edu.jxslu.schedule.domain.imageRefs
 import edu.jxslu.schedule.domain.plainExcerpt
+import edu.jxslu.schedule.ui.common.AppIcon
 import edu.jxslu.schedule.ui.common.AttachmentThumbnailRow
 import edu.jxslu.schedule.ui.common.epochMonthDay
 import edu.jxslu.schedule.ui.common.rememberAppHaptics
@@ -91,11 +91,12 @@ internal fun NoteItemBlock(
                 },
                 modifier = Modifier.size(40.dp),
             ) {
-                Icon(
+                AppIcon(
                     imageVector = HugeIcons.PencilEdit02,
                     contentDescription = "编辑笔记",
                     modifier = Modifier.size(18.dp),
                     tint = MaterialTheme.colorScheme.primary,
+                    size = 18.dp,
                 )
             }
         }

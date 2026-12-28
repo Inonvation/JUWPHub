@@ -18,11 +18,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import edu.jxslu.schedule.ui.common.AppButton as Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import edu.jxslu.schedule.ui.common.AppIcon
 import edu.jxslu.schedule.ui.common.AppModalBottomSheet as ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
+import edu.jxslu.schedule.ui.common.rememberAppHaptics
+import edu.jxslu.schedule.ui.common.rememberAppSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -58,8 +59,9 @@ fun UjingEntrySheet(
     val context = LocalContext.current
     val repo = remember(context) { Graph.ujing(context) }
     val order by repo.orderState.collectAsStateWithLifecycle()
-    val sheetState = rememberModalBottomSheetState()
+    val sheetState = rememberAppSheetState()
     val dismiss = rememberSheetDismisser(sheetState, onDismiss)
+    val haptics = rememberAppHaptics()
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
             modifier = Modifier
@@ -96,7 +98,7 @@ fun UjingEntrySheet(
                     .height(52.dp),
                 shape = RoundedCornerShape(16.dp),
             ) {
-                Icon(HugeIcons.QrCodeScan, contentDescription = null, modifier = Modifier.size(21.dp))
+                AppIcon(HugeIcons.QrCodeScan, contentDescription = null, modifier = Modifier.size(21.dp), size = 21.dp)
                 Spacer(Modifier.width(9.dp))
                 Text("扫码识别洗衣机", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             }
@@ -104,17 +106,18 @@ fun UjingEntrySheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .clickable(onClickLabel = "查看洗衣房空闲情况") { dismiss { onOpenPage() } }
+                    .clickable(onClickLabel = "查看洗衣房空闲情况") { haptics.tap(); dismiss { onOpenPage() } }
                     .padding(vertical = 11.dp, horizontal = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("查看洗衣房空闲情况", style = MaterialTheme.typography.bodyLarge)
                 Spacer(Modifier.weight(1f))
-                Icon(
+                AppIcon(
                     HugeIcons.ChevronRight,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f),
                     modifier = Modifier.size(18.dp),
+                    size = 18.dp,
                 )
             }
         }

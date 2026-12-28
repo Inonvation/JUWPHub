@@ -20,11 +20,13 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import edu.jxslu.schedule.ui.common.AppIcon
 import edu.jxslu.schedule.ui.common.AppModalBottomSheet as ModalBottomSheet
 import edu.jxslu.schedule.ui.common.AppRadioButton as RadioButton
 import androidx.compose.material3.Text
 import edu.jxslu.schedule.ui.common.AppTextButton as TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
+import edu.jxslu.schedule.ui.common.rememberAppHaptics
+import edu.jxslu.schedule.ui.common.rememberAppSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,8 +77,9 @@ fun WeekPickerSheet(
     onSwitchTimetable: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberAppSheetState(skipPartiallyExpanded = true)
     val dismiss = rememberSheetDismisser(sheetState, onDismiss)
+    val haptics = rememberAppHaptics()
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
             modifier = Modifier
@@ -113,7 +116,7 @@ fun WeekPickerSheet(
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .clickable(onClickLabel = "切换课表", onClick = { dismiss { onSwitchTimetable() } })
+                        .clickable(onClickLabel = "切换课表", onClick = { haptics.tap(); dismiss { onSwitchTimetable() } })
                         .padding(horizontal = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -182,6 +185,7 @@ private fun WeekChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val haptics = rememberAppHaptics()
     val scheme = MaterialTheme.colorScheme
     val bg = when {
         selected -> scheme.primary
@@ -207,7 +211,7 @@ private fun WeekChip(
                     Modifier
                 },
             )
-            .clickable(onClick = onClick),
+            .clickable(onClick = { haptics.tap(); onClick() }),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -245,7 +249,7 @@ fun ImportEntrySheet(
     onJwImport: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberAppSheetState(skipPartiallyExpanded = true)
     val dismiss = rememberSheetDismisser(sheetState, onDismiss)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
@@ -261,19 +265,19 @@ fun ImportEntrySheet(
                 modifier = Modifier.padding(bottom = 8.dp),
             )
             ImportEntryRow(
-                icon = { Icon(HugeIcons.Add01, contentDescription = null, modifier = Modifier.size(22.dp)) },
+                icon = { AppIcon(HugeIcons.Add01, contentDescription = null, modifier = Modifier.size(22.dp), size = 22.dp) },
                 title = "手动添加课程",
                 subtitle = "在网格空白处新增或编辑单门课程",
                 onClick = { dismiss { onManualAdd() } },
             )
             ImportEntryRow(
-                icon = { Icon(HugeIcons.FileImport, contentDescription = null, modifier = Modifier.size(22.dp)) },
+                icon = { AppIcon(HugeIcons.FileImport, contentDescription = null, modifier = Modifier.size(22.dp), size = 22.dp) },
                 title = "导入 JSON 文件",
                 subtitle = "从导出的课表 JSON 恢复或合并",
                 onClick = { dismiss { onJsonImport() } },
             )
             ImportEntryRow(
-                icon = { Icon(HugeIcons.Import, contentDescription = null, modifier = Modifier.size(22.dp)) },
+                icon = { AppIcon(HugeIcons.Import, contentDescription = null, modifier = Modifier.size(22.dp), size = 22.dp) },
                 title = "从教务导入",
                 subtitle = "登录教务系统，解析学期理论 / 实验课表",
                 onClick = { dismiss { onJwImport() } },
@@ -297,7 +301,7 @@ fun ShareEntrySheet(
     onShareImage: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberAppSheetState(skipPartiallyExpanded = true)
     val dismiss = rememberSheetDismisser(sheetState, onDismiss)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
@@ -313,25 +317,25 @@ fun ShareEntrySheet(
                 modifier = Modifier.padding(bottom = 8.dp),
             )
             ImportEntryRow(
-                icon = { Icon(HugeIcons.CalendarSync, contentDescription = null, modifier = Modifier.size(22.dp)) },
+                icon = { AppIcon(HugeIcons.CalendarSync, contentDescription = null, modifier = Modifier.size(22.dp), size = 22.dp) },
                 title = "一键同步到手机日历",
                 subtitle = "写入系统日历并按设置提醒；重复同步自动去重",
                 onClick = { dismiss { onSyncCalendar() } },
             )
             ImportEntryRow(
-                icon = { Icon(HugeIcons.FileExport, contentDescription = null, modifier = Modifier.size(22.dp)) },
+                icon = { AppIcon(HugeIcons.FileExport, contentDescription = null, modifier = Modifier.size(22.dp), size = 22.dp) },
                 title = "导出为 CSV（日历格式）",
                 subtitle = "Google 日历可直接导入的通用格式",
                 onClick = { dismiss { onExportCsv() } },
             )
             ImportEntryRow(
-                icon = { Icon(HugeIcons.File02, contentDescription = null, modifier = Modifier.size(22.dp)) },
+                icon = { AppIcon(HugeIcons.File02, contentDescription = null, modifier = Modifier.size(22.dp), size = 22.dp) },
                 title = "导出为 JSON",
                 subtitle = "完整课表数据，可在其他设备导入 JUWPHub",
                 onClick = { dismiss { onExportJson() } },
             )
             ImportEntryRow(
-                icon = { Icon(HugeIcons.ImageDownload, contentDescription = null, modifier = Modifier.size(22.dp)) },
+                icon = { AppIcon(HugeIcons.ImageDownload, contentDescription = null, modifier = Modifier.size(22.dp), size = 22.dp) },
                 title = "导出为图片",
                 subtitle = "生成一张只含本周课表的图，可保存到相册或直接分享",
                 onClick = { dismiss { onShareImage() } },
@@ -348,11 +352,12 @@ private fun ImportEntryRow(
     onClick: () -> Unit,
 ) {
     val onSurface = MaterialTheme.colorScheme.onSurface
+    val haptics = rememberAppHaptics()
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
+            .clickable(onClick = { haptics.tap(); onClick() })
             .padding(horizontal = 4.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -400,7 +405,7 @@ fun TimetableSwitchSheet(
     onOpenManage: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberAppSheetState(skipPartiallyExpanded = true)
     val dismiss = rememberSheetDismisser(sheetState, onDismiss)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(

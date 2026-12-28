@@ -16,7 +16,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import edu.jxslu.schedule.ui.common.AppAlertDialog as AlertDialog
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -67,7 +66,7 @@ fun MonthNavRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(onClick = { haptics.tap(); onPrev() }, enabled = prevEnabled) {
-            Icon(HugeIcons.ChevronLeft, contentDescription = "上一个月")
+            AppIcon(HugeIcons.ChevronLeft, contentDescription = "上一个月")
         }
         TextButton(
             onClick = { haptics.tap(); onPick() },
@@ -79,7 +78,7 @@ fun MonthNavRow(
                 fontWeight = FontWeight.SemiBold,
             )
             Spacer(Modifier.width(4.dp))
-            Icon(
+            AppIcon(
                 HugeIcons.ChevronDown,
                 contentDescription = "选择月份",
                 modifier = Modifier.width(16.dp),
@@ -87,7 +86,7 @@ fun MonthNavRow(
             )
         }
         IconButton(onClick = { haptics.tap(); onNext() }, enabled = nextEnabled) {
-            Icon(HugeIcons.ChevronRight, contentDescription = "下一个月")
+            AppIcon(HugeIcons.ChevronRight, contentDescription = "下一个月")
         }
         Spacer(Modifier.weight(1f))
         if (showThisMonth) {

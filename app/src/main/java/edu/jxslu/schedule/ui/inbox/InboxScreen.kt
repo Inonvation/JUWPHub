@@ -1,4 +1,5 @@
 package edu.jxslu.schedule.ui.inbox
+import edu.jxslu.schedule.ui.common.AppIcon
 import edu.jxslu.schedule.ui.common.AppTopBar
 
 import androidx.activity.compose.BackHandler
@@ -287,11 +288,12 @@ private fun MessageRow(
         highlighted = checked,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
+            AppIcon(
                 inboxKindIcon(msg.kind),
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(22.dp),
+                size = 22.dp,
             )
             Spacer(Modifier.size(10.dp))
             Column(Modifier.weight(1f)) {
@@ -366,11 +368,12 @@ private fun EmptyState() {
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Icon(
+        AppIcon(
             HugeIcons.Inbox,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f),
             modifier = Modifier.size(44.dp),
+            size = 44.dp,
         )
         Spacer(Modifier.size(12.dp))
         Text("暂无消息", style = MaterialTheme.typography.bodyLarge)

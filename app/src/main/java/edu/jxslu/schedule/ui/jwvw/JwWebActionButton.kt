@@ -1,10 +1,10 @@
 package edu.jxslu.schedule.ui.jwvw
 
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
 import edu.jxslu.schedule.JwImportActivity
+import edu.jxslu.schedule.ui.common.AppIcon
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.ExternalLink
 
@@ -18,6 +18,6 @@ import me.rerere.hugeicons.stroke.ExternalLink
 fun JwWebActionButton(title: String, url: String, description: String? = null) {
     val context = LocalContext.current
     IconButton(onClick = { JwImportActivity.startBrowse(context, title, url) }) {
-        Icon(HugeIcons.ExternalLink, contentDescription = description ?: "在教务网页核对$title")
+        AppIcon(HugeIcons.ExternalLink, contentDescription = description ?: "在教务网页核对$title")
     }
 }

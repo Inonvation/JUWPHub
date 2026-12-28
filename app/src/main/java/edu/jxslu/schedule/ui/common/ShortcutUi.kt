@@ -1,7 +1,6 @@
 package edu.jxslu.schedule.ui.common
 
 import androidx.compose.foundation.Image
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -77,7 +76,7 @@ fun ShortcutIcon(item: ShortcutItem, modifier: Modifier = Modifier) {
             modifier = modifier,
         )
     } else {
-        Icon(
+        AppIcon(
             shortcutIconVector(item.icon),
             contentDescription = null,
             tint = MaterialTheme.colorScheme.primary,

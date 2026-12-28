@@ -80,6 +80,7 @@ import edu.jxslu.schedule.data.jw.unwrapJsString
 import edu.jxslu.schedule.data.session.SessionStatus
 import edu.jxslu.schedule.domain.TranscriptHistory
 import edu.jxslu.schedule.ui.common.AppCard
+import edu.jxslu.schedule.ui.common.AppIcon
 import edu.jxslu.schedule.ui.common.AppleEdgePage
 import edu.jxslu.schedule.ui.common.AppCardRow
 import edu.jxslu.schedule.ui.common.AppNoticeVisuals
@@ -259,7 +260,7 @@ fun TranscriptScreen(onBack: () -> Unit) {
             IconButton(
                 onClick = { SubpageActivity.start(context, SubpageScreen.TRANSCRIPTS) },
             ) {
-                Icon(HugeIcons.History, contentDescription = "最近导出")
+                AppIcon(HugeIcons.History, contentDescription = "最近导出")
             }
         },
         snackbarHost = { AppSnackbarHost(snackbar) },

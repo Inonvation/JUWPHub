@@ -2,6 +2,7 @@ package edu.jxslu.schedule.ui.theme.apple
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.EaseOut
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -32,6 +33,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -75,6 +77,7 @@ import com.kyant.backdrop.shadow.Shadow
 import edu.jxslu.schedule.ui.common.rememberAppHaptics
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sign
 
@@ -114,6 +117,8 @@ private val LocalAppleTabScale = staticCompositionLocalOf { { 1f } }
  *   （[panelOffset]）；格点变化给一次 TextHandleMove 触感；松手吸附到最近格；
  * - 外部切页（返回栈、通知）仍走 [AppleDockDragAnimation.animateToValue] 的 press→滑行→release；
  *   无障碍 `selectable.onClick` 也走同一条路；
+ * - 再点当前 tab（不换格的点按）：不换页，回调 [onReselect]——由调用方把当前页滚回顶部（iOS 习惯）；
+ * - 按压时整条玻璃胶囊按 puff 弹簧放大（按下 / 松手两套弹簧，参数按底栏长度插值，同 Glasmio 底栏）；
  * - 透镜的按压缩放 X 250/0.6、Y 250/0.7：宽度 ×[AppleDockPressedScale]（78/56 ≈ 1.393），
  *   高度单独 ×[AppleDockPressedHeightScale]（1.46 → 70.08dp，2026-12-19 按用户「放大高度
  *   降低一点」从 1.56 收回），让三格宽气泡保持水滴比例，又不会浮得过高。
@@ -126,6 +131,8 @@ internal fun AppleTabBar(
     tabs: List<AppleTabItem>,
     currentRoute: String?,
     onSelect: (AppleTabItem) -> Unit,
+    /** 再点当前 tab（点按、未换格）：不换页，由调用方做「当前页滚回顶部」。拖动后松手不算点按。 */
+    onReselect: (AppleTabItem) -> Unit = {},
     backdrop: Backdrop,
     modifier: Modifier = Modifier,
 ) {
@@ -143,6 +150,7 @@ internal fun AppleTabBar(
 
     val selectedIndex = tabs.indexOfFirst { it.route == currentRoute }.let { if (it < 0) 0 else it }
     val latestOnSelect by rememberUpdatedState(onSelect)
+    val latestOnReselect by rememberUpdatedState(onReselect)
     val latestSelectedIndex by rememberUpdatedState(selectedIndex)
     val haptics = rememberAppHaptics()
     val scope = rememberCoroutineScope()
@@ -167,6 +175,30 @@ internal fun AppleTabBar(
             constraints.maxWidth.toFloat(),
             count,
             insetPx = with(density) { AppleDockTabInsetDp.dp.toPx() },
+        )
+
+        // 按压「噗」：整条玻璃面按下 / 松手各一套弹簧（参数同 Glasmio 底栏，按底栏长度插值：
+        // 短条更弹、长条更稳）。只驱动玻璃胶囊的按压缩放；透镜仍走 AppleDockDragAnimation 自己的弹簧。
+        val barLengthDp = with(density) { constraints.maxWidth.toDp().value }
+        val flexProgress = if (barLengthDp < 120f) 0f else ((barLengthDp - 44f) / 116f).coerceIn(0f, 1f)
+        val puffPressSpec = remember(flexProgress) {
+            val response = 0.262f + (0.314f - 0.262f) * flexProgress
+            spring<Float>(0.625f, (4.0 * PI * PI / (response * response)).toFloat(), 0.001f)
+        }
+        val puffReleaseSpec = remember(flexProgress) {
+            val response = 0.4f + (0.36f - 0.4f) * flexProgress
+            spring<Float>(
+                androidx.compose.ui.util.lerp(0.375f, 0.6f, flexProgress),
+                (4.0 * PI * PI / (response * response)).toFloat(),
+                0.001f,
+            )
+        }
+        var barPressed by remember { mutableStateOf(false) }
+        // 不在组合期读值：layerBlock 在绘制期读 .value，弹簧每帧不触发重组（与 pressProgress 同口径）。
+        val barPuff = animateFloatAsState(
+            targetValue = if (barPressed) 1f else 0f,
+            animationSpec = if (barPressed) puffPressSpec else puffReleaseSpec,
+            label = "appleDockPuff",
         )
 
         // 拖动时整条底栏向拖动方向轻移，范围 ±4dp，随后 elastic 回中。
@@ -197,11 +229,16 @@ internal fun AppleTabBar(
             }
         }
 
-        fun commitTarget(index: Int) {
+        fun commitTarget(index: Int, isTap: Boolean = true) {
             val target = index.coerceIn(0, count - 1)
             if (currentIndex != target) currentIndex = target
             lastHapticIndex = target
-            if (target != latestSelectedIndex) latestOnSelect(tabs[target])
+            if (target != latestSelectedIndex) {
+                latestOnSelect(tabs[target])
+            } else if (isTap) {
+                // 再点当前 tab：不换页，交给调用方（iOS 习惯：当前页滚回顶部）。
+                latestOnReselect(tabs[target])
+            }
         }
 
         val dragAnimation = remember(scope, count, tabWidth) {
@@ -302,7 +339,7 @@ internal fun AppleTabBar(
                     }
                 },
                 layerBlock = {
-                    val progress = dragAnimation.pressProgress
+                    val progress = barPuff.value
                     val scale = androidx.compose.ui.util.lerp(1f, 1f + AppleDockPressedBarGrowDp.dp.toPx() / size.width, progress)
                     scaleX = scale
                     scaleY = scale
@@ -431,43 +468,49 @@ internal fun AppleTabBar(
                         lastHapticIndex = downIndex
                         dragAnimation.press()
                         dragAnimation.updateValue(downIndex.toFloat())
+                        barPressed = true
 
                         var dragging = false
                         var pointerId = down.id
                         var lastX = down.position.x
-                        while (true) {
-                            val event = awaitPointerEvent(PointerEventPass.Initial)
-                            val change = event.changes.firstOrNull { it.id == pointerId } ?: break
-                            change.consume()
-                            if (change.changedToUpIgnoreConsumed()) {
-                                val otherDown = event.changes.firstOrNull { it.pressed }
-                                if (otherDown == null) break
-                                pointerId = otherDown.id
-                                lastX = otherDown.position.x
-                                continue
-                            }
-                            val x = change.position.x
-                            if (!dragging && abs(x - down.position.x) > viewConfiguration.touchSlop) {
-                                dragging = true
-                            }
-                            if (dragging) {
-                                val position = appleDockPositionAtX(x, paddingPx, tabWidth, count)
-                                dragAnimation.updateValue(position)
-                                val nearest = appleDockTargetIndex(position, count)
-                                if (nearest != lastHapticIndex) {
-                                    lastHapticIndex = nearest
-                                    haptics.dragTick()
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                                change.consume()
+                                if (change.changedToUpIgnoreConsumed()) {
+                                    val otherDown = event.changes.firstOrNull { it.pressed }
+                                    if (otherDown == null) break
+                                    pointerId = otherDown.id
+                                    lastX = otherDown.position.x
+                                    continue
                                 }
-                                val deltaX = x - lastX
-                                nudgePanel(deltaX)
+                                val x = change.position.x
+                                if (!dragging && abs(x - down.position.x) > viewConfiguration.touchSlop) {
+                                    dragging = true
+                                }
+                                if (dragging) {
+                                    val position = appleDockPositionAtX(x, paddingPx, tabWidth, count)
+                                    dragAnimation.updateValue(position)
+                                    val nearest = appleDockTargetIndex(position, count)
+                                    if (nearest != lastHapticIndex) {
+                                        lastHapticIndex = nearest
+                                        haptics.dragTick()
+                                    }
+                                    val deltaX = x - lastX
+                                    nudgePanel(deltaX)
+                                }
+                                lastX = x
                             }
-                            lastX = x
+                        } finally {
+                            // 抬手 / 手势被取消都要收回 puff，避免胶囊停在放大态。
+                            barPressed = false
                         }
 
                         // 松手 / 取消都吸附到最近格；位置弹簧到整数目标后才落下（release 内部等待）。
                         val target = appleDockTargetIndex(dragAnimation.targetValue, count)
                         dragAnimation.updateValue(target.toFloat())
-                        commitTarget(target)
+                        commitTarget(target, isTap = !dragging)
                         dragAnimation.release()
                         settlePanel()
                     }

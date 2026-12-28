@@ -1,4 +1,5 @@
 package edu.jxslu.schedule.ui.ai
+import edu.jxslu.schedule.ui.common.AppIcon
 import edu.jxslu.schedule.ui.common.AppTopBar
 
 import android.content.ClipboardManager
@@ -31,7 +32,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import edu.jxslu.schedule.ui.common.AppAlertDialog as AlertDialog
 import edu.jxslu.schedule.ui.common.AppButton as Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -199,10 +199,10 @@ fun AiChatScreen(
         titleStyle = MaterialTheme.typography.titleMedium,
         actions = {
             IconButton(onClick = onOpenHistory) {
-                Icon(HugeIcons.History, contentDescription = "调课记录")
+                AppIcon(HugeIcons.History, contentDescription = "调课记录")
             }
             IconButton(onClick = onOpenSettings) {
-                Icon(HugeIcons.Settings02, contentDescription = "配置")
+                AppIcon(HugeIcons.Settings02, contentDescription = "配置")
             }
         },
         snackbarHost = {
@@ -433,11 +433,12 @@ private fun readClipboardImages(context: Context): List<android.net.Uri> {
 @Composable
 private fun ConfigureGuideRow(onOpenSettings: () -> Unit) {
     AppCardRow(onClick = onOpenSettings) {
-        Icon(
+        AppIcon(
             HugeIcons.LockPassword,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.primary,
             modifier = Modifier.size(20.dp),
+            size = 20.dp,
         )
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
@@ -448,11 +449,12 @@ private fun ConfigureGuideRow(onOpenSettings: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
             )
         }
-        Icon(
+        AppIcon(
             HugeIcons.ChevronRight,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
             modifier = Modifier.size(18.dp),
+            size = 18.dp,
         )
     }
 }

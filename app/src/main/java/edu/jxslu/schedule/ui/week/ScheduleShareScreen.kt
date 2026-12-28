@@ -1,4 +1,5 @@
 package edu.jxslu.schedule.ui.week
+import edu.jxslu.schedule.ui.common.AppIcon
 import edu.jxslu.schedule.ui.common.AppTopBar
 
 import android.graphics.Bitmap
@@ -31,7 +32,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import edu.jxslu.schedule.ui.common.AppButton as Button
 import edu.jxslu.schedule.ui.common.AppCheckbox as Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import edu.jxslu.schedule.ui.common.AppOutlinedButton as OutlinedButton
@@ -85,6 +85,7 @@ import edu.jxslu.schedule.ui.common.GallerySaveResult
 import edu.jxslu.schedule.ui.common.GridCellStyle
 import edu.jxslu.schedule.ui.common.LoadingHint
 import edu.jxslu.schedule.ui.common.NoticeTone
+import edu.jxslu.schedule.ui.common.rememberAppHaptics
 import edu.jxslu.schedule.ui.common.shareFile
 import edu.jxslu.schedule.ui.common.saveBitmapToGallery
 import edu.jxslu.schedule.ui.common.showNotice
@@ -426,7 +427,7 @@ fun ScheduleShareScreen(
                             .weight(1f)
                             .heightIn(min = 48.dp),
                     ) {
-                        Icon(HugeIcons.ImageDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                        AppIcon(HugeIcons.ImageDownload, contentDescription = null, modifier = Modifier.size(18.dp), size = 18.dp)
                         Spacer(Modifier.width(8.dp))
                         Text("保存到相册")
                     }
@@ -437,7 +438,7 @@ fun ScheduleShareScreen(
                             .weight(1f)
                             .heightIn(min = 48.dp),
                     ) {
-                        Icon(HugeIcons.Share01, contentDescription = null, modifier = Modifier.size(18.dp))
+                        AppIcon(HugeIcons.Share01, contentDescription = null, modifier = Modifier.size(18.dp), size = 18.dp)
                         Spacer(Modifier.width(8.dp))
                         Text("分享")
                     }
@@ -476,7 +477,7 @@ private fun WeekStepper(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(onClick = { onChange(week - 1) }, enabled = enabled && week > 1) {
-            Icon(HugeIcons.ArrowLeft01, contentDescription = "上一周", modifier = Modifier.size(20.dp))
+            AppIcon(HugeIcons.ArrowLeft01, contentDescription = "上一周", modifier = Modifier.size(20.dp), size = 20.dp)
         }
         Text(
             text = buildString {
@@ -488,7 +489,7 @@ private fun WeekStepper(
             modifier = Modifier.weight(1f),
         )
         IconButton(onClick = { onChange(week + 1) }, enabled = enabled && week < totalWeeks) {
-            Icon(HugeIcons.ArrowRight01, contentDescription = "下一周", modifier = Modifier.size(20.dp))
+            AppIcon(HugeIcons.ArrowRight01, contentDescription = "下一周", modifier = Modifier.size(20.dp), size = 20.dp)
         }
     }
 }
@@ -501,12 +502,13 @@ private fun ToggleRow(
     enabled: Boolean,
     onChecked: (Boolean) -> Unit,
 ) {
+    val haptics = rememberAppHaptics()
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 44.dp)
             .clip(RoundedCornerShape(12.dp))
-            .clickable(enabled = enabled) { onChecked(!checked) }
+            .clickable(enabled = enabled) { haptics.tap(); onChecked(!checked) }
             .padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -27,7 +27,6 @@ import edu.jxslu.schedule.ui.common.AppButton as Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import edu.jxslu.schedule.ui.common.AppOutlinedButton as OutlinedButton
@@ -66,6 +65,7 @@ import edu.jxslu.schedule.data.session.SessionStatus
 import edu.jxslu.schedule.startActivityOutsideApp
 import edu.jxslu.schedule.ui.common.AccountCard
 import edu.jxslu.schedule.ui.common.AppConfirmDialog
+import edu.jxslu.schedule.ui.common.AppIcon
 import edu.jxslu.schedule.ui.common.AppNoticeVisuals
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
 import edu.jxslu.schedule.ui.common.FooterDisclaimer
@@ -442,7 +442,7 @@ fun CampusCardSettingsScreen(
                             if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
                         trailingIcon = {
                             IconButton(onClick = { showPassword = !showPassword }) {
-                                Icon(
+                                AppIcon(
                                     if (showPassword) HugeIcons.ViewOff else HugeIcons.View,
                                     contentDescription = if (showPassword) "隐藏密码" else "显示密码",
                                 )

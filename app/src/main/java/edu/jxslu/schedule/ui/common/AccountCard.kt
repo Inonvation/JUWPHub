@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -102,7 +101,7 @@ fun AccountCard(
             }
             if (username.isNotBlank()) {
                 IconButton(onClick = { revealed = !revealed }) {
-                    Icon(
+                    AppIcon(
                         imageVector = if (revealed) HugeIcons.ViewOff else HugeIcons.View,
                         contentDescription = if (revealed) "隐藏学号" else "显示学号",
                         tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),

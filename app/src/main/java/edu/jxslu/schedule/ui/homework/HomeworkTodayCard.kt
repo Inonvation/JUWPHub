@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -18,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import edu.jxslu.schedule.domain.PendingHomework
 import edu.jxslu.schedule.domain.dueLabel
 import edu.jxslu.schedule.ui.common.AppCardRow
+import edu.jxslu.schedule.ui.common.AppIcon
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.ChevronRight
 import me.rerere.hugeicons.stroke.Task01
@@ -50,11 +50,12 @@ fun HomeworkTodayCard(
         onClick = onClick,
         onClickLabel = "查看作业",
     ) {
-        Icon(
+        AppIcon(
             imageVector = HugeIcons.Task01,
             contentDescription = null,
             tint = primary,
             modifier = Modifier.size(20.dp),
+            size = 20.dp,
         )
         Spacer(Modifier.width(10.dp))
         Column(
@@ -97,11 +98,12 @@ fun HomeworkTodayCard(
         // 右箭头放卡片层级，跟左图标一样在**整张卡**上竖直居中；
         // 挂在标题行里只会跟标题居中，两行结构下看着就偏上（2026-09-22 用户反馈）
         Spacer(Modifier.width(10.dp))
-        Icon(
+        AppIcon(
             imageVector = HugeIcons.ChevronRight,
             contentDescription = null,
             tint = onSurface.copy(alpha = 0.35f),
             modifier = Modifier.size(18.dp),
+            size = 18.dp,
         )
     }
 }

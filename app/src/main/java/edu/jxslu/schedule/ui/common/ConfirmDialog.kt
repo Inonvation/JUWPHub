@@ -1,7 +1,12 @@
 package edu.jxslu.schedule.ui.common
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -12,8 +17,16 @@ import androidx.compose.material3.Text
 import edu.jxslu.schedule.ui.common.AppTextButton as TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
+import io.github.neoruaa.glasmio.core.IosTypography
+import io.github.neoruaa.glasmio.core.LocalGlassColors
+import io.github.neoruaa.glasmio.glass.LocalBlurBackdrop
+import io.github.neoruaa.glasmio.ui.GlasmioAlertButton
+import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonRole
+import io.github.neoruaa.glasmio.ui.GlasmioAlertDialog
 
 /**
  * 确认型弹窗的唯一实现（纯文案版）。
@@ -23,6 +36,9 @@ import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
  * ② 长正文要 `heightIn(max)` + `verticalScroll`，漏了小屏/大字号档位下按钮被挤出可视区，
  *    用户只能返回键退出、以为操作没生效；
  * ③ 危险动作（删除、清空、退课）确认键要用 error 色，漏了「删除」和「取消」长得一模一样。
+ *
+ * 苹果风改走 Glasmio 的 iOS 弹窗材质（玻璃 + backdrop 模糊 + 48dp 胶囊按钮），见 [AppleConfirmDialog]；
+ * 默认主题仍走 M3 AlertDialog。
  *
  * [danger] 只影响确认键颜色，不改文案——文案由调用方按动作写（「删除」「清空」「退课」），
  * 统一在这里生成会让「取消」和「确定」失去具体含义。
@@ -87,6 +103,22 @@ fun AppConfirmDialog(
     onTapOutside: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    if (LocalAppleStyle.current) {
+        AppleConfirmDialog(
+            title = title,
+            confirmLabel = confirmLabel,
+            onConfirm = onConfirm,
+            onDismiss = onDismiss,
+            modifier = modifier,
+            danger = danger,
+            dismissLabel = dismissLabel,
+            confirmEnabled = confirmEnabled,
+            dismissEnabled = dismissEnabled,
+            onTapOutside = onTapOutside,
+            content = content,
+        )
+        return
+    }
     AlertDialog(
         modifier = modifier,
         onDismissRequest = {
@@ -104,49 +136,28 @@ fun AppConfirmDialog(
             )
         },
         confirmButton = {
-            if (LocalAppleStyle.current) {
-                AppleButton(
-                    text = confirmLabel,
-                    onClick = onConfirm,
-                    modifier = Modifier.heightIn(min = 48.dp),
-                    variant = AppleButtonVariant.Tertiary,
-                    enabled = confirmEnabled,
-                    danger = danger,
-                )
-            } else {
-                // 48dp 命中区：弹窗按钮默认 40dp，低于无障碍最小触控目标。
-                // 强调色必须交给 TextButton 的 colors 而不是 Text(color = …)：后者会绕过
-                // enabled=false 的降透明，禁用态（写入中 / 重试中）的确认键仍保持鲜亮，
-                // 用户会当成按钮坏了。textButtonColors 的 disabledContentColor 默认就是
-                // 同一个色降 38% 透明度，正好是我们要的。
-                TextButton(
-                    enabled = confirmEnabled,
-                    onClick = onConfirm,
-                    modifier = Modifier.heightIn(min = 48.dp),
-                    colors = ButtonDefaults.textButtonColors(
-                        contentColor = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                    ),
-                ) {
-                    Text(confirmLabel)
-                }
+            // 48dp 命中区：弹窗按钮默认 40dp，低于无障碍最小触控目标。
+            // 强调色必须交给 TextButton 的 colors 而不是 Text(color = …)：后者会绕过
+            // enabled=false 的降透明，禁用态（写入中 / 重试中）的确认键仍保持鲜亮，
+            // 用户会当成按钮坏了。textButtonColors 的 disabledContentColor 默认就是
+            // 同一个色降 38% 透明度，正好是我们要的。
+            TextButton(
+                enabled = confirmEnabled,
+                onClick = onConfirm,
+                modifier = Modifier.heightIn(min = 48.dp),
+                colors = ButtonDefaults.textButtonColors(
+                    contentColor = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                ),
+            ) {
+                Text(confirmLabel)
             }
         },
         dismissButton = {
-            if (LocalAppleStyle.current) {
-                AppleButton(
-                    text = dismissLabel,
-                    onClick = onDismiss,
-                    modifier = Modifier.heightIn(min = 48.dp),
-                    variant = AppleButtonVariant.Tertiary,
-                    enabled = dismissEnabled,
-                )
-            } else {
-                TextButton(
-                    enabled = dismissEnabled,
-                    onClick = onDismiss,
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) { Text(dismissLabel) }
-            }
+            TextButton(
+                enabled = dismissEnabled,
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) { Text(dismissLabel) }
         },
     )
 }
@@ -171,6 +182,31 @@ fun AppInfoDialog(
     onDismissRequest: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    if (LocalAppleStyle.current) {
+        GlasmioAlertDialog(
+            onDismissRequest = onDismissRequest ?: onDismiss,
+            title = title,
+            modifier = modifier,
+            backdrop = LocalBlurBackdrop.current,
+            buttons = emptyList(),
+            content = {
+                AppleAlertScrollBody(content)
+                Spacer(Modifier.height(24.dp))
+                Row(Modifier.fillMaxWidth()) {
+                    AppleAlertAction(
+                        label = dismissLabel,
+                        onClick = onDismiss,
+                        role = GlasmioAlertButtonRole.Default,
+                        enabled = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                // 窗口级淡出，理由见 AppleSlotAlertDialog
+                DialogWindowFadeEffect()
+            },
+        )
+        return
+    }
     AlertDialog(
         modifier = modifier,
         onDismissRequest = onDismissRequest ?: onDismiss,
@@ -186,18 +222,122 @@ fun AppInfoDialog(
             )
         },
         confirmButton = {
-            if (LocalAppleStyle.current) {
-                AppleButton(
-                    text = dismissLabel,
-                    onClick = onDismiss,
-                    modifier = Modifier.heightIn(min = 48.dp),
-                    variant = AppleButtonVariant.Tertiary,
-                )
-            } else {
-                TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text(dismissLabel)
-                }
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(dismissLabel)
             }
         },
     )
+}
+
+/**
+ * 苹果风确认弹窗：Glasmio 的 iOS 弹窗材质。
+ *
+ * 按钮按 iOS 顺序排：取消在左（灰胶囊），确认在右（Default 蓝底白字 / Destructive 红字）。
+ * 不用 `GlasmioAlertDialog(buttons = …)` 的现成按钮行，改在 content 里用同一个
+ * [GlasmioAlertButton] 渲染，只为两处可见差异（见 [AppleAlertAction]）：禁用时文字一起变淡、
+ * 长中文标签单行省略。`onDismissRequest` 与 M3 分支同一口径：dismissEnabled=false 时连返回键 /
+ * 点遮罩一起挡掉。
+ */
+@Composable
+private fun AppleConfirmDialog(
+    title: String,
+    confirmLabel: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+    danger: Boolean = false,
+    dismissLabel: String = "取消",
+    confirmEnabled: Boolean = true,
+    dismissEnabled: Boolean = true,
+    onTapOutside: (() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    GlasmioAlertDialog(
+        onDismissRequest = { if (dismissEnabled) (onTapOutside ?: onDismiss).invoke() },
+        title = title,
+        modifier = modifier,
+        // AppleTheme 的 LocalBlurBackdrop：画布底 + 本窗口页面内容的共享捕获（弹窗背后是被模糊的页面）
+        backdrop = LocalBlurBackdrop.current,
+        buttons = emptyList(),
+        content = {
+            AppleAlertScrollBody(content)
+            // AlertSurface 的标题区自带 24dp 下留白，正文与按钮之间补同档留白
+            Spacer(Modifier.height(24.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                AppleAlertAction(
+                    label = dismissLabel,
+                    onClick = onDismiss,
+                    role = GlasmioAlertButtonRole.Cancel,
+                    enabled = dismissEnabled,
+                    modifier = Modifier.weight(1f),
+                )
+                AppleAlertAction(
+                    label = confirmLabel,
+                    onClick = onConfirm,
+                    role = if (danger) GlasmioAlertButtonRole.Destructive else GlasmioAlertButtonRole.Default,
+                    enabled = confirmEnabled,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            // 窗口级淡出兜底：Glasmio 自带的退场动画只在 visible=false 时播，宿主都是
+            // if (show) 直接移除组合、等不到它；放在内容之后注册才能晚于 Glasmio 的
+            // setWindowAnimations(0) 生效。
+            DialogWindowFadeEffect()
+        },
+    )
+}
+
+/** 苹果风弹窗正文槽：与 M3 分支同一套 `heightIn(max = 400.dp)` + 纵向滚动兜底。 */
+@Composable
+private fun AppleAlertScrollBody(content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        modifier = Modifier
+            .heightIn(max = 400.dp)
+            .verticalScroll(rememberScrollState()),
+        content = content,
+    )
+}
+
+/**
+ * Glasmio 的 iOS 弹窗按钮（48dp 胶囊；Default 蓝底白字，Cancel 灰胶囊，Destructive 灰胶囊红字）。
+ *
+ * 不用 `GlasmioAlertDialog(buttons = …)` 的默认按钮，是因为 Glasmio 的禁用态只把底色乘 0.45、
+ * 文字仍是满色：「清理中…」「写入中…」这类禁用确认键看上去还能点。这里复用同一个
+ * [GlasmioAlertButton]，禁用时把文字也降到 0.45 透明（与 [AppleButton] 的禁用口径一致），
+ * 并限单行省略，避免长中文标签在 48dp 胶囊里折行被裁。
+ */
+@Composable
+private fun AppleAlertAction(
+    label: String,
+    onClick: () -> Unit,
+    role: GlasmioAlertButtonRole,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    // 读到的就是 GlasmioAlertButton 自己用的那份颜色：AppleTheme 经 GlasmioTheme 提供的
+    // defaultGlassColors（浅 / 深色随主题），AlertSurface 内还会再包一层 ProvideGlassMaterialContext。
+    val colors = LocalGlassColors.current
+    val color = when (role) {
+        GlasmioAlertButtonRole.Default -> Color.White
+        GlasmioAlertButtonRole.Cancel -> colors.content
+        GlasmioAlertButtonRole.Destructive -> colors.destructive
+    }
+    GlasmioAlertButton(
+        text = label,
+        onClick = onClick,
+        modifier = modifier,
+        role = role,
+        enabled = enabled,
+    ) {
+        Text(
+            text = label,
+            style = IosTypography.headline,
+            color = if (enabled) color else color.copy(alpha = 0.45f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
 }

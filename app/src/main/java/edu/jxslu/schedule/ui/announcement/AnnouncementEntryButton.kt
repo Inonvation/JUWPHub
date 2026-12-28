@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -20,6 +19,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import edu.jxslu.schedule.ui.common.AppIcon
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Notification01
 
@@ -47,11 +47,12 @@ fun AnnouncementEntryButton(
                         .background(containerColor),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(
+                    AppIcon(
                         imageVector = HugeIcons.Notification01,
                         contentDescription = if (unreadCount > 0) "公告，$unreadCount 条未读" else "公告",
                         tint = contentColor,
                         modifier = Modifier.size(20.dp),
+                        size = 20.dp,
                     )
                 }
             }

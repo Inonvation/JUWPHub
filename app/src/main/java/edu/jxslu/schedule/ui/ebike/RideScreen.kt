@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import edu.jxslu.schedule.ui.common.AppCheckbox as Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -84,6 +83,7 @@ import edu.jxslu.schedule.domain.GcjPoint
 import edu.jxslu.schedule.domain.KqcxAuth
 import edu.jxslu.schedule.domain.capabilities
 import edu.jxslu.schedule.ui.common.AppConfirmDialog
+import edu.jxslu.schedule.ui.common.AppIcon
 import edu.jxslu.schedule.ui.common.AppHaptics
 import edu.jxslu.schedule.ui.common.AppInfoDialog
 import edu.jxslu.schedule.ui.common.AppNoticeVisuals
@@ -877,7 +877,7 @@ fun RideScreen(
                         haptics.tap()
                         showSettings = true
                     }) {
-                        Icon(
+                        AppIcon(
                             HugeIcons.Settings01,
                             contentDescription = "快趣出行设置",
                             tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
@@ -1925,6 +1925,7 @@ private fun RideModeChip(
     locked: Boolean,
     onClick: () -> Unit,
 ) {
+    val haptics = rememberAppHaptics()
     val scheme = MaterialTheme.colorScheme
     Row(
         modifier = Modifier
@@ -1936,17 +1937,18 @@ private fun RideModeChip(
                     scheme.primaryContainer
                 },
             )
-            .clickable(onClick = onClick)
+            .clickable { haptics.tap(); onClick() }
             .padding(horizontal = 11.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         if (locked) {
-            Icon(
+            AppIcon(
                 HugeIcons.Lock,
                 contentDescription = null,
                 tint = scheme.onSurface.copy(alpha = 0.5f),
                 modifier = Modifier.size(13.dp),
+                size = 13.dp,
             )
         }
         Text(
@@ -1959,7 +1961,7 @@ private fun RideModeChip(
                 scheme.onPrimaryContainer
             },
         )
-        Icon(
+        AppIcon(
             HugeIcons.ChevronDown,
             contentDescription = null,
             tint = if (locked) {
@@ -1968,6 +1970,7 @@ private fun RideModeChip(
                 scheme.onPrimaryContainer
             },
             modifier = Modifier.size(14.dp),
+            size = 14.dp,
         )
     }
 }

@@ -1,4 +1,5 @@
 package edu.jxslu.schedule.ui.wenqu
+import edu.jxslu.schedule.ui.common.AppIcon
 import edu.jxslu.schedule.ui.common.AppTopBar
 
 import androidx.compose.foundation.layout.Arrangement
@@ -21,7 +22,6 @@ import edu.jxslu.schedule.ui.common.AppAlertDialog as AlertDialog
 import edu.jxslu.schedule.ui.common.AppButton as Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import edu.jxslu.schedule.ui.common.AppFilterChip as FilterChip
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import edu.jxslu.schedule.ui.common.AppOutlinedTextField as OutlinedTextField
@@ -391,11 +391,12 @@ private fun GrabControlCard(
 
     AppCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
+            AppIcon(
                 imageVector = HugeIcons.Target01,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(20.dp),
+                size = 20.dp,
             )
             Spacer(Modifier.width(8.dp))
             Text(
@@ -427,11 +428,12 @@ private fun GrabControlCard(
         if (state.pinnedId > 0L) {
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
+                AppIcon(
                     imageVector = HugeIcons.Bookmark01,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(16.dp),
+                    size = 16.dp,
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
@@ -443,10 +445,11 @@ private fun GrabControlCard(
                     modifier = Modifier.weight(1f),
                 )
                 IconButton(onClick = onUnpin) {
-                    Icon(
+                    AppIcon(
                         imageVector = HugeIcons.Cancel01,
                         contentDescription = "不盯了",
                         modifier = Modifier.size(18.dp),
+                        size = 18.dp,
                     )
                 }
             }
@@ -474,10 +477,11 @@ private fun GrabControlCard(
                     modifier = Modifier.weight(1f),
                 )
                 IconButton(onClick = onCancelPrereg) {
-                    Icon(
+                    AppIcon(
                         imageVector = HugeIcons.Cancel01,
                         contentDescription = "取消预报名",
                         modifier = Modifier.size(18.dp),
+                        size = 18.dp,
                     )
                 }
             }

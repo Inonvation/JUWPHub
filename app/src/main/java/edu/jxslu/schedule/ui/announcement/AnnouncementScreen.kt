@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -53,6 +52,7 @@ import edu.jxslu.schedule.domain.plainExcerpt
 import edu.jxslu.schedule.ui.common.AppCard
 import edu.jxslu.schedule.ui.common.AppCardDivider
 import edu.jxslu.schedule.ui.common.AppFilterChip as FilterChip
+import edu.jxslu.schedule.ui.common.AppIcon
 import edu.jxslu.schedule.ui.common.AppNoticeVisuals
 import edu.jxslu.schedule.ui.common.AppOutlinedButton as OutlinedButton
 import edu.jxslu.schedule.ui.common.AppTextButton as TextButton
@@ -416,7 +416,7 @@ private fun ExpandableHeader(
             content()
         }
         Spacer(Modifier.width(8.dp))
-        Icon(
+        AppIcon(
             imageVector = HugeIcons.ArrowDown01,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.42f),

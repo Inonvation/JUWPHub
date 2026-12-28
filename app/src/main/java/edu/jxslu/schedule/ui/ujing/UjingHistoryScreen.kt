@@ -1,4 +1,5 @@
 package edu.jxslu.schedule.ui.ujing
+import edu.jxslu.schedule.ui.common.AppIcon
 import edu.jxslu.schedule.ui.common.AppTopBar
 
 import androidx.compose.animation.AnimatedContent
@@ -23,7 +24,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -146,11 +146,12 @@ private fun EmptyHistory(modifier: Modifier = Modifier) {
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Icon(
+        AppIcon(
             HugeIcons.WashingMachine,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f),
             modifier = Modifier.size(44.dp),
+            size = 44.dp,
         )
         Spacer(Modifier.height(12.dp))
         Text("还没有账单", style = MaterialTheme.typography.bodyLarge)

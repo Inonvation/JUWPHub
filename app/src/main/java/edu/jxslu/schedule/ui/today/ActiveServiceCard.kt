@@ -34,6 +34,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import edu.jxslu.schedule.ui.common.AppIcon
 import edu.jxslu.schedule.ui.common.AppOutlinedButton as OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -620,11 +621,12 @@ private fun rememberLastRowMode(active: Boolean, done: Boolean): LastRowMode {
 /** 完成态行尾的成功色勾（静态；呼吸点已停，勾负责把「结束了」说清）。 */
 @Composable
 private fun DoneCheck() {
-    androidx.compose.material3.Icon(
+    AppIcon(
         HugeIcons.CheckmarkCircle02,
         contentDescription = null,
         tint = MaterialTheme.semanticColors.success,
         modifier = Modifier.size(18.dp),
+        size = 18.dp,
     )
 }
 
@@ -1098,11 +1100,12 @@ private fun WaterActiveRow(
                     },
                 )
             } else {
-                androidx.compose.material3.Icon(
+                AppIcon(
                     HugeIcons.ChevronRight,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f),
                     modifier = Modifier.size(16.dp),
+                    size = 16.dp,
                 )
             }
         },
@@ -1279,11 +1282,12 @@ private fun UjingActiveRow(order: UjingOrderSnapshot, onOpen: () -> Unit) {
         onClick = onOpen,
         onClickLabel = "查看洗衣订单",
         trailing = {
-            androidx.compose.material3.Icon(
+            AppIcon(
                 HugeIcons.ChevronRight,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f),
                 modifier = Modifier.size(16.dp),
+                size = 16.dp,
             )
         },
     )

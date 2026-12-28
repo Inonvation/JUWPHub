@@ -33,7 +33,6 @@ import edu.jxslu.schedule.domain.parseBillTime
 import edu.jxslu.schedule.ui.common.AppCard
 import edu.jxslu.schedule.ui.common.AppCardDivider
 import edu.jxslu.schedule.ui.common.FooterDisclaimer
-import edu.jxslu.schedule.ui.common.PageRefreshAction
 import edu.jxslu.schedule.ui.common.PageScaffold
 import edu.jxslu.schedule.ui.common.SettingsSection
 
@@ -64,7 +63,8 @@ fun QzxyBillScreen(
         title = "消费记录",
         onBack = onBack,
         snackbar = snackbar,
-        actions = { PageRefreshAction(busy = state.loading, onClick = viewModel::refresh) },
+        refreshing = state.loading,
+        onRefresh = viewModel::refresh,
         loading = state.loading && state.months.isEmpty(),
         loadingText = "正在读取消费记录",
         // 空态**不交给 PageScaffold 的 empty 槽**：那一档会把整个内容区换成居中提示，

@@ -103,6 +103,7 @@ import edu.jxslu.schedule.ui.common.NoticeTone
 import edu.jxslu.schedule.ui.common.handleWebViewRendererGone
 import edu.jxslu.schedule.ui.common.launchWebViewExternal
 import edu.jxslu.schedule.ui.common.parseWebViewFileChooserResult
+import edu.jxslu.schedule.ui.common.rememberAppHaptics
 import edu.jxslu.schedule.ui.common.rememberWebViewGeolocationBridge
 import edu.jxslu.schedule.ui.common.resolveImportTarget
 import edu.jxslu.schedule.ui.common.showNotice
@@ -2272,11 +2273,12 @@ private fun TermSwitchErrorDialog(
  */
 @Composable
 private fun JwDesktopModeChip(desktop: Boolean, onToggle: () -> Unit) {
+    val haptics = rememberAppHaptics()
     val scheme = MaterialTheme.colorScheme
     Box(
         modifier = Modifier
             .heightIn(min = 48.dp)
-            .clickable(onClick = onToggle)
+            .clickable { haptics.tap(); onToggle() }
             .padding(horizontal = 6.dp),
         contentAlignment = Alignment.Center,
     ) {

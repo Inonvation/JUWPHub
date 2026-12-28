@@ -41,7 +41,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 // M3 1.3.0 的下拉刷新不在 material3 根包，而在 pulltorefresh 子包
@@ -103,6 +102,7 @@ import edu.jxslu.schedule.domain.capabilities
 import edu.jxslu.schedule.domain.clockOf
 import edu.jxslu.schedule.domain.dayLabel
 import edu.jxslu.schedule.domain.quickScanTargetOf
+import edu.jxslu.schedule.ui.common.AppIcon
 import edu.jxslu.schedule.ui.common.showNotice
 import edu.jxslu.schedule.ui.common.washerScanIntent
 import edu.jxslu.schedule.ui.ebike.EbikeFreeRideReminder
@@ -256,6 +256,8 @@ fun TodayScreen(
     waterViewModel: WaterViewModel? = null,
     /** 与趣智校园页共享的 Activity 作用域实例；今日页半行卡读它的登录态与余额 */
     qzxyViewModel: QzxyViewModel? = null,
+    /** 再点当前 tab（底栏「今日」）的回顶计数：值变化时列表平滑滚回顶部。 */
+    reselectTick: Int = 0,
     viewModel: TodayViewModel = viewModel(
         factory = TodayViewModel.Factory(
             Graph.repository(LocalContext.current),
@@ -630,6 +632,15 @@ fun TodayScreen(
     val apple = LocalAppleStyle.current
     val appleBackdrop = LocalAppleBackdrop.current
     val listState = rememberLazyListState()
+    // 再点当前 tab：不换页，列表滚回顶部（iOS 习惯）。已处理计数用普通 remember 并以当前计数初始化：
+    // 切走再切回来、旋转或进程重建（reselectTick 归零）都不会把旧计数当成新点击又滚一次。
+    var handledReselectTick by remember { mutableStateOf(reselectTick) }
+    LaunchedEffect(reselectTick) {
+        if (reselectTick != handledReselectTick) {
+            handledReselectTick = reselectTick
+            listState.animateScrollToItem(0)
+        }
+    }
     // 顶栏滚动边缘进度（0..1，连续）：绘制期读取，滚动时不重组。
     val glassEdge = rememberAppleTopBarEdgeProgress(listState)
     var glassBarHeight by remember { mutableStateOf(0.dp) }
@@ -667,11 +678,12 @@ fun TodayScreen(
                                         .background(colors.fillSecondary),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    Icon(
+                                    AppIcon(
                                         imageVector = HugeIcons.Menu01,
                                         contentDescription = "打开生活侧栏",
                                         tint = colors.labelPrimary,
                                         modifier = Modifier.size(18.dp),
+                                        size = 18.dp,
                                     )
                                 }
                             }
@@ -710,7 +722,7 @@ fun TodayScreen(
                     windowInsets = pinnedStatusBars(),
                     navigationIcon = {
                         IconButton(onClick = onOpenDrawer) {
-                            Icon(
+                            AppIcon(
                                 imageVector = HugeIcons.Menu01,
                                 contentDescription = "打开生活侧栏",
                             )
@@ -1920,7 +1932,7 @@ private fun DoneBlock(state: TodayState) {
     AppCardRow(
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
     ) {
-        Icon(
+        AppIcon(
             imageVector = if (state.todayAllDone) {
                 HugeIcons.CheckmarkCircle02
             } else {
@@ -1929,6 +1941,7 @@ private fun DoneBlock(state: TodayState) {
             contentDescription = null,
             tint = primary,
             modifier = Modifier.size(22.dp),
+            size = 22.dp,
         )
         Spacer(Modifier.width(10.dp))
         Text(

@@ -33,17 +33,17 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import edu.jxslu.schedule.ui.common.AppIcon
 import edu.jxslu.schedule.ui.common.AppButton as Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import edu.jxslu.schedule.ui.common.AppModalBottomSheet as ModalBottomSheet
 import edu.jxslu.schedule.ui.common.AppOutlinedButton as OutlinedButton
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
+import edu.jxslu.schedule.ui.common.rememberAppSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -87,6 +87,7 @@ import edu.jxslu.schedule.ui.common.ShortcutLauncher
 import edu.jxslu.schedule.ui.common.ShortcutPinner
 import edu.jxslu.schedule.ui.common.ShortcutSheet
 import edu.jxslu.schedule.ui.common.appIndication
+import edu.jxslu.schedule.ui.common.rememberAppHaptics
 import edu.jxslu.schedule.ui.common.postNotice
 import edu.jxslu.schedule.ui.common.rememberResumeTick
 import edu.jxslu.schedule.ui.common.rememberSheetDismisser
@@ -605,6 +606,8 @@ private fun DrawerHeader(
     onOpenStudentInfo: () -> Unit,
     onScan: () -> Unit,
 ) {
+    // 侧栏这些行是原生 clickable（不走 appPressable，外观保持原样），触感在这里补（2026-12-29）。
+    val haptics = rememberAppHaptics()
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -617,7 +620,7 @@ private fun DrawerHeader(
             modifier = Modifier
                 .weight(1f)
                 .clip(RoundedCornerShape(12.dp))
-                .clickable(onClickLabel = "学籍信息", onClick = onOpenStudentInfo)
+                .clickable(onClickLabel = "学籍信息", onClick = { haptics.tap(); onOpenStudentInfo() })
                 .padding(vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -664,6 +667,7 @@ private fun ScanCircle(onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.92f else 1f, label = "drawerScanScale")
+    val haptics = rememberAppHaptics()
     Box(
         modifier = Modifier
             .graphicsLayer {
@@ -677,15 +681,16 @@ private fun ScanCircle(onClick: () -> Unit) {
                 interactionSource = interaction,
                 indication = appIndication(),
                 onClickLabel = "扫一扫",
-                onClick = onClick,
+                onClick = { haptics.tap(); onClick() },
             ),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
+        AppIcon(
             imageVector = HugeIcons.QrCodeScan,
             contentDescription = null,
             tint = primary,
             modifier = Modifier.size(20.dp),
+            size = 20.dp,
         )
     }
 }
@@ -694,21 +699,23 @@ private fun ScanCircle(onClick: () -> Unit) {
 @Composable
 private fun AccountRow(onClick: () -> Unit) {
     val muted = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+    val haptics = rememberAppHaptics()
     Row(
         modifier = Modifier
             .padding(start = 24.dp, end = 24.dp, top = 4.dp)
             .clip(RoundedCornerShape(8.dp))
-            .clickable(onClickLabel = "账号与登录", onClick = onClick)
+            .clickable(onClickLabel = "账号与登录", onClick = { haptics.tap(); onClick() })
             .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text("账号与登录", style = MaterialTheme.typography.labelMedium, color = muted)
         Spacer(Modifier.width(2.dp))
-        Icon(
+        AppIcon(
             imageVector = HugeIcons.ChevronRight,
             contentDescription = null,
             tint = muted,
             modifier = Modifier.size(14.dp),
+            size = 14.dp,
         )
     }
 }
@@ -727,6 +734,7 @@ private fun WalletHero(
     val primary = MaterialTheme.colorScheme.primary
     val onSurface = MaterialTheme.colorScheme.onSurface
     val muted = onSurface.copy(alpha = 0.55f)
+    val haptics = rememberAppHaptics()
     // 等待到账时点「充值」不再是死按钮：先问要不要停止等待（2026-12-11 用户要求）
     var showWatchStop by remember { mutableStateOf(false) }
     if (showWatchStop) {
@@ -800,7 +808,7 @@ private fun WalletHero(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
-                        .clickable(onClickLabel = "校园卡详情", onClick = onCampusDetail)
+                        .clickable(onClickLabel = "校园卡详情", onClick = { haptics.tap(); onCampusDetail() })
                         .padding(vertical = 2.dp),
                 )
             }
@@ -857,10 +865,11 @@ private fun WalletStat(
     onClick: () -> Unit,
 ) {
     val onSurface = MaterialTheme.colorScheme.onSurface
+    val haptics = rememberAppHaptics()
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(10.dp))
-            .clickable(onClickLabel = "$label 详情", onClick = onClick)
+            .clickable(onClickLabel = "$label 详情", onClick = { haptics.tap(); onClick() })
             .padding(horizontal = 10.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -903,6 +912,7 @@ private fun RechargeButton(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.94f else 1f, label = "drawerRechargeScale")
+    val haptics = rememberAppHaptics()
     Row(
         modifier = Modifier
             .graphicsLayer {
@@ -916,16 +926,17 @@ private fun RechargeButton(
                 indication = appIndication(),
                 enabled = enabled,
                 onClickLabel = "充值",
-                onClick = onClick,
+                onClick = { haptics.tap(); onClick() },
             )
             .padding(horizontal = 12.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
+        AppIcon(
             HugeIcons.Wallet01,
             contentDescription = null,
             tint = if (enabled) primary else muted,
             modifier = Modifier.size(16.dp),
+            size = 16.dp,
         )
         Spacer(Modifier.width(4.dp))
         Text(
@@ -957,7 +968,7 @@ private fun WalletDetailSheet(
     val primary = MaterialTheme.colorScheme.primary
     val muted = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
     // 按钮动作先播完弹层退场再执行（账单页 / 充值弹层不会和这张弹层重叠一帧）
-    val sheetState = rememberModalBottomSheetState()
+    val sheetState = rememberAppSheetState()
     val dismissThen = rememberSheetDismisser(sheetState, onDismiss)
     // 等待到账时点「充值」同样给出口（2026-12-11）：与钱包卡上的按钮同一套弹窗
     var showWatchStop by remember { mutableStateOf(false) }
@@ -1066,7 +1077,7 @@ private fun RechargeChoiceSheet(
     onPickCampus: () -> Unit,
     onPickPower: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState()
+    val sheetState = rememberAppSheetState()
     val dismissThen = rememberSheetDismisser(sheetState, onDismiss)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
@@ -1113,10 +1124,11 @@ private fun RechargeTile(
 ) {
     val primary = MaterialTheme.colorScheme.primary
     val shape = if (LocalAppleStyle.current) AppleStyle.CardShape else RoundedCornerShape(14.dp)
+    val haptics = rememberAppHaptics()
     Surface(
         modifier = modifier
             .clip(shape)
-            .clickable(onClickLabel = title, onClick = onClick),
+            .clickable(onClickLabel = title, onClick = { haptics.tap(); onClick() }),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         shape = shape,
     ) {
@@ -1128,7 +1140,7 @@ private fun RechargeTile(
                     .background(primary.copy(alpha = 0.10f)),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(icon, contentDescription = null, tint = primary, modifier = Modifier.size(20.dp))
+                AppIcon(icon, contentDescription = null, tint = primary, modifier = Modifier.size(20.dp), size = 20.dp)
             }
             Text(
                 text = title,
@@ -1205,6 +1217,7 @@ private fun DrawerRow(
         targetValue = if (pressed) 0.985f else 1f,
         label = "drawerRowPress",
     )
+    val haptics = rememberAppHaptics()
     // 高亮过渡与 AppCard.highlighted 同一族（都走 `Motion.state()`）：描边色 / 底色 / 描边宽
     // 三处一起动。2026-11-06 归并到 Motion 之后不再引 `AppCardDefaults.HighlightTransitionMillis`
     // ——那个常量现在只是它的别名，绕一层没有意义。
@@ -1237,7 +1250,7 @@ private fun DrawerRow(
                 interactionSource = interaction,
                 indication = appIndication(),
                 onClickLabel = label,
-                onClick = onClick,
+                onClick = { haptics.tap(); onClick() },
             )
             .heightIn(min = 50.dp)
             // 纵向内边距 1dp：给右侧 48dp 的命中区留出空间，行高仍是 50dp
@@ -1252,11 +1265,12 @@ private fun DrawerRow(
                 contentDescription = null,
                 modifier = Modifier.size(24.dp),
             )
-            else -> Icon(
+            else -> AppIcon(
                 imageVector = icon!!,
                 contentDescription = null,
                 tint = muted,
                 modifier = Modifier.size(22.dp),
+                size = 22.dp,
             )
         }
         Spacer(Modifier.width(16.dp))
@@ -1302,7 +1316,7 @@ private fun DrawerRow(
                     }
                 }
                 if (trailing != null) Spacer(Modifier.width(2.dp))
-                Icon(
+                AppIcon(
                     imageVector = HugeIcons.ChevronRight,
                     contentDescription = null,
                     tint = if (onTrailingClick != null) {
@@ -1311,6 +1325,7 @@ private fun DrawerRow(
                         onSurface.copy(alpha = 0.3f)
                     },
                     modifier = Modifier.size(16.dp),
+                    size = 16.dp,
                 )
             }
         }
@@ -1321,7 +1336,7 @@ private fun DrawerRow(
                     .clip(RoundedCornerShape(8.dp))
                     .clickable(
                         onClickLabel = "$label 余额与入口",
-                        onClick = onTrailingClick,
+                        onClick = { haptics.tap(); onTrailingClick() },
                     )
                     // 20sp 文本 + 上下 14dp = 48dp 命中区（行内容高度正好 48dp）
                     .padding(vertical = 14.dp),
@@ -1341,18 +1356,20 @@ private fun DrawerRow(
 @Composable
 private fun SettingsEntry(onClick: () -> Unit) {
     val onSurface = MaterialTheme.colorScheme.onSurface
+    val haptics = rememberAppHaptics()
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(99.dp))
-            .clickable(onClickLabel = "设置", onClick = onClick)
+            .clickable(onClickLabel = "设置", onClick = { haptics.tap(); onClick() })
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
+        AppIcon(
             imageVector = HugeIcons.Settings01,
             contentDescription = null,
             tint = onSurface.copy(alpha = 0.7f),
             modifier = Modifier.size(20.dp),
+            size = 20.dp,
         )
         Spacer(Modifier.width(5.dp))
         Text(
@@ -1373,6 +1390,7 @@ private fun PaymentCodeEntry(onClick: () -> Unit) {
         targetValue = if (pressed) 0.94f else 1f,
         label = "drawerPayScale",
     )
+    val haptics = rememberAppHaptics()
     Row(
         modifier = Modifier
             .graphicsLayer {
@@ -1385,16 +1403,17 @@ private fun PaymentCodeEntry(onClick: () -> Unit) {
                 interactionSource = interaction,
                 indication = appIndication(),
                 onClickLabel = "出示付款码",
-                onClick = onClick,
+                onClick = { haptics.tap(); onClick() },
             )
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
+        AppIcon(
             imageVector = HugeIcons.QrCodeScan,
             contentDescription = null,
             tint = primary,
             modifier = Modifier.size(20.dp),
+            size = 20.dp,
         )
         Spacer(Modifier.width(8.dp))
         Text(

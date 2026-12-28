@@ -43,7 +43,6 @@ import edu.jxslu.schedule.domain.ExamMapper.ExamEntry
 import edu.jxslu.schedule.ui.common.AppCard
 import edu.jxslu.schedule.ui.common.AppNoticeVisuals
 import edu.jxslu.schedule.ui.common.PageEmpty
-import edu.jxslu.schedule.ui.common.PageRefreshAction
 import edu.jxslu.schedule.ui.common.PageScaffold
 import edu.jxslu.schedule.ui.common.NoticeTone
 import edu.jxslu.schedule.ui.common.showNotice
@@ -149,11 +148,12 @@ fun ExamScreen(onBack: () -> Unit) {
         snackbar = snackbar,
         actions = {
             JwWebActionButton("考试安排", JwUrls.EXAM_QUERY)
-            PageRefreshAction(busy = busy, onClick = { refresh() }, label = "从教务更新")
             IconButton(onClick = { SubpageActivity.start(context, SubpageScreen.EXAM_SETTINGS) }) {
                 Icon(Icons.Filled.Settings, contentDescription = "考试设置")
             }
         },
+        refreshing = busy,
+        onRefresh = { refresh() },
         loading = snapshot == null,
         loadingText = "正在读取考试安排",
         empty = if (rows.isEmpty()) {

@@ -33,11 +33,11 @@ import androidx.compose.foundation.verticalScroll
 import edu.jxslu.schedule.ui.common.AppAlertDialog as AlertDialog
 import edu.jxslu.schedule.ui.common.AppButton as Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import edu.jxslu.schedule.ui.common.AppIcon
 import edu.jxslu.schedule.ui.common.AppOutlinedButton as OutlinedButton
 import edu.jxslu.schedule.ui.common.AppOutlinedTextField as OutlinedTextField
 import androidx.compose.material3.SnackbarHostState
@@ -541,11 +541,12 @@ private fun MetricsSection(state: UjingUiState, onRefresh: () -> Unit) {
                 }
             } else {
                 IconButton(onClick = onRefresh) {
-                    Icon(
+                    AppIcon(
                         HugeIcons.Refresh,
                         contentDescription = "刷新空闲数",
                         tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
                         modifier = Modifier.size(18.dp),
+                        size = 18.dp,
                     )
                 }
             }
@@ -773,7 +774,7 @@ private fun BoardSection(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             TextButton(onClick = onAdd) {
-                Icon(HugeIcons.Plus, contentDescription = null, modifier = Modifier.size(16.dp))
+                AppIcon(HugeIcons.Plus, contentDescription = null, modifier = Modifier.size(16.dp), size = 16.dp)
                 Spacer(Modifier.width(4.dp))
                 Text(if (state.houses.isEmpty()) "添加洗衣房" else "添加")
             }
@@ -824,11 +825,12 @@ private fun BoardHouseRow(row: UjingBoardRow, onRemove: () -> Unit) {
         }
         // 命中区 40dp（M3 IconButton 自带 48dp 触摸目标），此前 32dp 低于无障碍下限
         IconButton(onClick = onRemove, modifier = Modifier.size(40.dp)) {
-            Icon(
+            AppIcon(
                 HugeIcons.Delete02,
                 contentDescription = "删除 ${row.house.name}",
                 tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
                 modifier = Modifier.size(20.dp),
+                size = 20.dp,
             )
         }
     }
@@ -975,11 +977,12 @@ private fun ScanSection(
                     }
 
                     ScanPhase.Failed -> {
-                        Icon(
+                        AppIcon(
                             HugeIcons.AlertCircle,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.error,
                             modifier = Modifier.size(16.dp),
+                            size = 16.dp,
                         )
                         Text(
                             failed?.message ?: "识别失败，请重试",
@@ -1016,10 +1019,11 @@ private fun ScanSection(
                         .fillMaxWidth()
                         .height(40.dp),
                 ) {
-                    Icon(
+                    AppIcon(
                         HugeIcons.QrCodeScan,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp),
+                        size = 18.dp,
                     )
                     Spacer(Modifier.width(6.dp))
                     Text("扫另一台洗衣机")
@@ -1033,10 +1037,11 @@ private fun ScanSection(
                         .fillMaxWidth()
                         .height(48.dp),
                 ) {
-                    Icon(
+                    AppIcon(
                         HugeIcons.QrCodeScan,
                         contentDescription = null,
                         modifier = Modifier.size(20.dp),
+                        size = 20.dp,
                     )
                     Spacer(Modifier.width(8.dp))
                     Text("扫码识别洗衣机")

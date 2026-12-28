@@ -122,6 +122,9 @@ fun AppleScrollEdgeHost(
                 Modifier
                     .fillMaxSize()
                     .layerBackdrop(backdrop)
+                    // 底色要录进捕获层（GlasmioPageBody 同款）：返回钮采到的是页面底色 + 背后内容，
+                    // 少了这行采到透明，玻璃圆钮会发灰。
+                    .background(pageBackground)
                     .scrollEdgeContentFade(
                         progress = progress,
                         headerHeight = barHeight,
@@ -140,6 +143,7 @@ fun AppleScrollEdgeHost(
                     actions = actions,
                     subtitle = subtitle,
                     transparent = true,
+                    backdrop = backdrop,
                 )
             }
         }

@@ -14,11 +14,9 @@ import androidx.compose.foundation.shape.CircleShape
 import edu.jxslu.schedule.ui.common.AppButton as Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import edu.jxslu.schedule.ui.common.AppOutlinedButton as OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,7 +74,7 @@ fun CourseDetailSheet(
     // 退场要走动画：调用方（课表页 / 今日页）在这四个回调里直接把 detailCourse 置 null，
     // 弹层会瞬间从组合里被抽掉（"啪"地消失，2026-09-30 车号面板同款手感）。
     // 这里统一先 hide() 播完退场，再落 onDismiss，最后才跑回调。
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberAppSheetState(skipPartiallyExpanded = true)
     val dismiss = rememberSheetDismisser(sheetState, onDismiss)
 
     AppModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
@@ -148,10 +146,11 @@ fun CourseDetailSheet(
                                 .weight(1f)
                                 .height(44.dp),
                         ) {
-                            Icon(
+                            AppIcon(
                                 imageVector = HugeIcons.Note01,
                                 contentDescription = null,
                                 modifier = Modifier.size(17.dp),
+                                size = 17.dp,
                             )
                             Spacer(Modifier.size(6.dp))
                             Text("笔记·课件")
@@ -164,10 +163,11 @@ fun CourseDetailSheet(
                                 .weight(1f)
                                 .height(44.dp),
                         ) {
-                            Icon(
+                            AppIcon(
                                 imageVector = HugeIcons.Task01,
                                 contentDescription = null,
                                 modifier = Modifier.size(17.dp),
+                                size = 17.dp,
                             )
                             Spacer(Modifier.size(6.dp))
                             Text("作业")

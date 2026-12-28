@@ -30,7 +30,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import edu.jxslu.schedule.ui.common.AppButton as Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import edu.jxslu.schedule.ui.common.AppModalBottomSheet as ModalBottomSheet
@@ -41,7 +40,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import edu.jxslu.schedule.ui.common.AppTextButton as TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.rememberModalBottomSheetState
+import edu.jxslu.schedule.ui.common.rememberAppSheetState
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
@@ -77,6 +76,7 @@ import edu.jxslu.schedule.domain.QzxyWatering
 import edu.jxslu.schedule.domain.QzxyWateringFormat
 import edu.jxslu.schedule.domain.QzxyPhoneMask
 import edu.jxslu.schedule.ui.common.AccountHeroCard
+import edu.jxslu.schedule.ui.common.AppIcon
 import edu.jxslu.schedule.ui.common.AppNoticeVisuals
 import edu.jxslu.schedule.ui.common.AppPermissions
 import edu.jxslu.schedule.ui.common.AppConfirmDialog
@@ -585,7 +585,7 @@ private fun QzxyHeroCard(
 /** 手机号显隐的眼睛：页面会被截图、会被旁人瞥见，默认遮蔽（与「我的」页学号同口径）。 */
 @Composable
 private fun PhoneEye(shown: Boolean, onToggle: () -> Unit) {
-    Icon(
+    AppIcon(
         imageVector = if (shown) HugeIcons.ViewOff else HugeIcons.View,
         contentDescription = if (shown) "隐藏手机号" else "显示手机号",
         tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
@@ -645,6 +645,7 @@ private fun BalanceSection(state: QzxyUiState) {
  */
 @Composable
 private fun DeviceRowItem(state: QzxyUiState, onPick: () -> Unit) {
+    val haptics = rememberAppHaptics()
     val primary = MaterialTheme.colorScheme.primary
     val onSurface = MaterialTheme.colorScheme.onSurface
     val watering = state.watering
@@ -673,15 +674,16 @@ private fun DeviceRowItem(state: QzxyUiState, onPick: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
-            .clickable(enabled = canPick, onClickLabel = "选择热水器") { onPick() }
+            .clickable(enabled = canPick, onClickLabel = "选择热水器") { haptics.tap(); onPick() }
             .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
+        AppIcon(
             HugeIcons.Droplet,
             contentDescription = null,
             tint = if (name != null) primary else onSurface.copy(alpha = 0.45f),
             modifier = Modifier.size(20.dp),
+            size = 20.dp,
         )
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
@@ -987,7 +989,7 @@ private fun DevicePickerSheet(
     val onSurface = MaterialTheme.colorScheme.onSurface
     // 选中设备后调用方直接把弹层从组合里摘掉，退场来不及播（"啪"地消失）。
     // 先 hide() 播完再落状态，与 WaterScreen 的 DeviceSheet 同一口径。
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberAppSheetState(skipPartiallyExpanded = true)
     val dismiss = rememberSheetDismisser(sheetState, onDismiss)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
@@ -1146,11 +1148,12 @@ private fun DeviceRow(
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
+        AppIcon(
             HugeIcons.Droplet,
             contentDescription = null,
             tint = accent,
             modifier = Modifier.size(18.dp),
+            size = 18.dp,
         )
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {

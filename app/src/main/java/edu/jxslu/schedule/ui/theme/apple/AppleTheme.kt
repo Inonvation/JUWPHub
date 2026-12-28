@@ -1,6 +1,8 @@
 package edu.jxslu.schedule.ui.theme.apple
 
 import androidx.compose.material3.ColorScheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
@@ -12,6 +14,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.kyant.capsule.ContinuousRoundedRectangle
 import edu.jxslu.schedule.ui.theme.JuwTypography
@@ -23,7 +26,11 @@ import io.github.neoruaa.glasmio.core.LocalGlassAppearance
 import io.github.neoruaa.glasmio.core.LocalGlassDimensions
 import io.github.neoruaa.glasmio.core.defaultGlassColors
 import io.github.neoruaa.glasmio.glass.LocalGlassBackdrop
+import io.github.neoruaa.glasmio.glass.LocalBlurBackdrop
+import io.github.neoruaa.glasmio.glass.rememberSharedGlassBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberCanvasBackdrop
+import io.github.neoruaa.glasmio.glass.render.backdrops.layerBackdrop
+import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
 
 /**
  * 苹果风主题（2026-12-17，现由 JuwRoot 统一包住全部窗口）。
@@ -85,6 +92,11 @@ internal fun AppleTheme(
         defaultGlassColors(isDark = dark, accent = colors.tint)
     }
     val glassBackdrop = rememberCanvasBackdrop(glassColors.groupedBackground)
+    // 2026-12-28：整窗页面内容捕获（与 MeiloX 同构）。弹窗 / 底部弹层 / 玻璃控件都在独立窗口里
+    // 采样 LocalBlurBackdrop，只有纯色画布时弹窗背后是「平涂」而不是被模糊的页面内容；
+    // 这里录一份本窗口内容并共享给它，弹窗、弹层、返回钮才真正透出背后的页面。
+    val pageContentBackdrop = rememberLayerBackdrop()
+    val sharedBlurBackdrop = rememberSharedGlassBackdrop(glassBackdrop, pageContentBackdrop)
     GlasmioTheme(
         isDark = dark,
         colorScheme = colorScheme,
@@ -97,6 +109,9 @@ internal fun AppleTheme(
     ) {
         CompositionLocalProvider(
             LocalGlassBackdrop provides glassBackdrop,
+            // GlasmioBottomSheet / 玻璃弹层的 backdrop 默认读 LocalBlurBackdrop（默认实现直接 error），
+            // 这里给「画布底 + 本窗口页面内容」的共享 backdrop：跨窗口采样到真实页面内容。
+            LocalBlurBackdrop provides sharedBlurBackdrop,
             LocalContentColor provides colorScheme.onBackground,
             // 苹果风不画 Material 涟漪（按压反馈由 appPressable 的底色 / 自带缩放承担）：
             // 这里关掉 M3 组件内部 ripple()（IconButton、DropdownMenuItem 等）的绘制，默认主题不受影响。
@@ -105,8 +120,12 @@ internal fun AppleTheme(
             LocalAppleColors provides colors,
             LocalAppleMaterialTier provides materialTier,
             LocalSemanticColors provides if (dark) AppleDarkSemantic else AppleLightSemantic,
-            content = content,
-        )
+        ) {
+            // 页面内容层：录进 pageContentBackdrop，供独立窗口里的玻璃弹窗 / 弹层 / 返回钮采样。
+            Box(Modifier.fillMaxSize().layerBackdrop(pageContentBackdrop)) {
+                content()
+            }
+        }
     }
 }
 

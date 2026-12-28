@@ -1,4 +1,5 @@
 package edu.jxslu.schedule.ui.water
+import edu.jxslu.schedule.ui.common.AppIcon
 import edu.jxslu.schedule.ui.common.AppTopBar
 
 import androidx.activity.compose.BackHandler
@@ -24,7 +25,6 @@ import edu.jxslu.schedule.ui.common.AppButton as Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import edu.jxslu.schedule.ui.common.AppModalBottomSheet as ModalBottomSheet
@@ -37,7 +37,7 @@ import edu.jxslu.schedule.ui.common.AppTextButton as TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
-import androidx.compose.material3.rememberModalBottomSheetState
+import edu.jxslu.schedule.ui.common.rememberAppSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -275,7 +275,7 @@ fun WaterScreen(
                 // 退出登录已挪到页尾（2026-11-05 改版）：顶栏只留复制 Token 这个
                 // 排障入口，避免同一个危险动作在页面上出现两次
                 IconButton(onClick = copyToken) {
-                    Icon(HugeIcons.Copy01, contentDescription = "复制 Token")
+                    AppIcon(HugeIcons.Copy01, contentDescription = "复制 Token")
                 }
             }
         },
@@ -614,7 +614,7 @@ private fun QiekjHeroCard(
 /** 手机号显隐的眼睛（与趣智页同款）：页面会被截图、会被旁人瞥见，默认遮蔽。 */
 @Composable
 private fun PhoneEye(shown: Boolean, onToggle: () -> Unit) {
-    Icon(
+    AppIcon(
         imageVector = if (shown) HugeIcons.ViewOff else HugeIcons.View,
         contentDescription = if (shown) "隐藏手机号" else "显示手机号",
         tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
@@ -738,20 +738,22 @@ private fun SignInSection(
 @Composable
 private fun DeviceRowItem(state: WaterUiState, onPick: () -> Unit) {
     val canPick = state.flow is UnlockFlowState.Idle && state.devices.isNotEmpty()
+    val haptics = rememberAppHaptics()
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
-            .clickable(enabled = canPick, onClickLabel = "切换开水设备") { onPick() }
+            .clickable(enabled = canPick, onClickLabel = "切换开水设备") { haptics.tap(); onPick() }
             .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
+        AppIcon(
             HugeIcons.Droplet,
             contentDescription = null,
             tint = if (state.selectedDevice != null) MaterialTheme.colorScheme.primary
             else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
             modifier = Modifier.size(20.dp),
+            size = 20.dp,
         )
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
@@ -946,7 +948,7 @@ private fun DeviceSheet(
     val haptics = rememberAppHaptics()
     // 选完设备后调用方直接把 showDeviceSheet 置 false，弹层会被瞬间抽掉（无退场动画）。
     // 这里先 hide() 播完退场再落状态，与 QzxyEntrySheet / WaterEntrySheet 同一口径。
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberAppSheetState(skipPartiallyExpanded = true)
     val dismiss = rememberSheetDismisser(sheetState, onDismiss)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
@@ -989,12 +991,13 @@ private fun DeviceSheet(
                         .padding(horizontal = 10.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(
+                    AppIcon(
                         HugeIcons.Droplet,
                         contentDescription = null,
                         tint = if (isSelected) MaterialTheme.colorScheme.primary
                         else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
                         modifier = Modifier.size(18.dp),
+                        size = 18.dp,
                     )
                     Spacer(Modifier.width(10.dp))
                     Text(
@@ -1068,7 +1071,7 @@ private fun OrderListSheet(
     LaunchedEffect(Unit) { onLoadServer() }
     // 只补 sheetState（skipPartiallyExpanded）：弹层直接全展开，不会先停在半高再要用户往上拖。
     // 行点击刻意不套 dismiss —— 点单笔是「在弹层上叠一层详情弹窗」，弹层要留着让用户接着翻下一笔。
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberAppSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
             modifier = Modifier

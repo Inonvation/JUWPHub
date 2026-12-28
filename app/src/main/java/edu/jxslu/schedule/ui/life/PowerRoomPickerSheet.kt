@@ -219,11 +219,12 @@ fun PowerRoomPickerSheet(
 /** 候选一行：名称 + 右箭头，整行可点。 */
 @Composable
 private fun OptionRow(option: PowerSceneOption, onClick: () -> Unit) {
+    val haptics = rememberAppHaptics()
     Column {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(onClickLabel = "选择${option.name}", onClick = onClick)
+                .clickable(onClickLabel = "选择${option.name}", onClick = { haptics.tap(); onClick() })
                 .padding(vertical = 12.dp, horizontal = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

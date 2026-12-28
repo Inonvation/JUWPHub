@@ -1,4 +1,5 @@
 package edu.jxslu.schedule.ui.life
+import edu.jxslu.schedule.ui.common.AppIcon
 import edu.jxslu.schedule.ui.common.AppTopBar
 
 import android.annotation.SuppressLint
@@ -32,7 +33,6 @@ import androidx.compose.foundation.layout.size
 import edu.jxslu.schedule.ui.common.AppButton as Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -138,12 +138,12 @@ fun PowerBankPayScreen(
                     // 再动网页只会把用户带回收银台
                     if (!returned) {
                         IconButton(onClick = { webView?.reload() }) {
-                            Icon(HugeIcons.Refresh, contentDescription = "刷新")
+                            AppIcon(HugeIcons.Refresh, contentDescription = "刷新")
                         }
                         // 兜底出口：同一个链接交给系统浏览器（已验证可用），页面在 WebView 里
                         // 出任何幺蛾子时用户都有一条确定能走的路
                         IconButton(onClick = openInBrowser) {
-                            Icon(HugeIcons.Browser, contentDescription = "用浏览器打开")
+                            AppIcon(HugeIcons.Browser, contentDescription = "用浏览器打开")
                         }
                     }
                 },

@@ -56,10 +56,11 @@ android {
     // 实测 resources.arsc 里 88% 的 string 值是外语，本项目纯中文用不上。
     androidResources {
         localeFilters += listOf("zh", "en")
-        // glasmio-icons 0.1.7 的 AAR 带整套 SF Symbols 目录（assets/glasmio/sfcompose/*.sfc，
-        // 约 90MB）。本项目用 HugeIcons + Glasmio 默认 Material resolver，不用 SF Symbols：
-        // 打包时排除，既控制体积也避免再分发 Apple 资产。
-        ignoreAssetsPatterns += "!*.sfc"
+        // glasmio-icons 0.1.7 的 AAR 带整套 SF Symbols 目录（assets/glasmio/sfcompose/0..72.sfc + index/names，
+        // 约 72MB）。苹果风只用脚本裁出的子集（app/src/main/assets/glasmio/sfcompose：73.sfc + index + names，
+        // 约 1.0MB，见 scripts/trim-sf-symbols.ps1）：这里排除 AAR 的 0..72 切片，index.sfc / names.sfc
+        // 由 app main assets 同名覆盖。升级 Glasmio 后若切片数变了，同步改这个范围并重跑脚本。
+        ignoreAssetsPatterns += (0..72).map { "!$it.sfc" }
     }
 
     signingConfigs {

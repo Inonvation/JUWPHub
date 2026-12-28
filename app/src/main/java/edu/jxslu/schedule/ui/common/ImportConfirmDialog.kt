@@ -16,7 +16,6 @@ import edu.jxslu.schedule.ui.common.AppAlertDialog as AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import edu.jxslu.schedule.ui.common.AppDropdownMenu as DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import edu.jxslu.schedule.ui.common.AppRadioButton as RadioButton
 import androidx.compose.material3.Text
@@ -90,6 +89,7 @@ fun ImportTargetDialogHost(
     /** 用户选了另一个学期；触发方负责重爬并替换草稿。 */
     onTermSelected: ((TermOption) -> Unit)? = null,
 ) {
+    val haptics = rememberAppHaptics()
     val timetables by repo.timetables.collectAsStateWithLifecycle(emptyList())
     val currentId by repo.currentTimetableId.collectAsStateWithLifecycle(0L)
 
@@ -133,7 +133,7 @@ fun ImportTargetDialogHost(
                         Box {
                             Row(
                                 modifier = Modifier
-                                    .clickable(enabled = !switching) { termMenuOpen = true },
+                                    .clickable(enabled = !switching) { haptics.tap(); termMenuOpen = true },
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
@@ -149,11 +149,12 @@ fun ImportTargetDialogHost(
                                     )
                                 } else {
                                     Spacer(Modifier.size(2.dp))
-                                    Icon(
+                                    AppIcon(
                                         HugeIcons.ArrowDown01,
                                         contentDescription = "切换学期",
                                         modifier = Modifier.size(15.dp),
                                         tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                                        size = 15.dp,
                                     )
                                 }
                             }
@@ -166,10 +167,11 @@ fun ImportTargetDialogHost(
                                         text = { Text(opt.text) },
                                         trailingIcon = {
                                             if (opt.text == term || opt.value == term) {
-                                                Icon(
+                                                AppIcon(
                                                     HugeIcons.Tick02,
                                                     contentDescription = null,
                                                     modifier = Modifier.size(15.dp),
+                                                    size = 15.dp,
                                                 )
                                             }
                                         },

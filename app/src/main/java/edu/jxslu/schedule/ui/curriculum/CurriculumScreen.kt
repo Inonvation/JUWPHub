@@ -53,7 +53,6 @@ import edu.jxslu.schedule.ui.common.rememberRevealSpacePx
 import edu.jxslu.schedule.ui.common.scrollToReveal
 import edu.jxslu.schedule.ui.common.LabelValueRow
 import edu.jxslu.schedule.ui.common.PageEmpty
-import edu.jxslu.schedule.ui.common.PageRefreshAction
 import edu.jxslu.schedule.ui.common.PageScaffold
 import edu.jxslu.schedule.ui.common.AppCardDefaults
 import edu.jxslu.schedule.ui.common.ImeAwareModalBottomSheet
@@ -164,12 +163,9 @@ fun CurriculumScreen(onBack: () -> Unit) {
         state = listState,
         actions = {
             JwWebActionButton("培养方案", JwUrls.CURRICULUM)
-            PageRefreshAction(
-                busy = busy,
-                onClick = { runSync(force = true, silent = false) },
-                label = "重新导入",
-            )
         },
+        refreshing = busy,
+        onRefresh = { runSync(force = true, silent = false) },
         // 首帧（Room 未发射）与首次抓取都算加载：原实现首帧画一屏纯空白
         loading = !ready || (busy && courses.isEmpty()),
         loadingText = if (!ready) "正在读取培养方案" else "正在从教务获取…",

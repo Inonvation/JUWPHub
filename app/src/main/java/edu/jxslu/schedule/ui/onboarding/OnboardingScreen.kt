@@ -62,7 +62,6 @@ import androidx.compose.foundation.verticalScroll
 import edu.jxslu.schedule.ui.common.AppAlertDialog as AlertDialog
 import edu.jxslu.schedule.ui.common.AppButton as Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import edu.jxslu.schedule.ui.common.AppOutlinedTextField as OutlinedTextField
@@ -126,6 +125,7 @@ import edu.jxslu.schedule.domain.FirstRunNotice
 import edu.jxslu.schedule.domain.FirstRunNotices
 import edu.jxslu.schedule.domain.NoticeConsent
 import edu.jxslu.schedule.domain.QzxySessionLink
+import edu.jxslu.schedule.ui.common.AppIcon
 import edu.jxslu.schedule.ui.common.DialogWindowFadeEffect
 import edu.jxslu.schedule.ui.common.InlineNoticeRow
 import edu.jxslu.schedule.ui.common.NoticeDialog
@@ -133,6 +133,7 @@ import edu.jxslu.schedule.ui.common.NoticeFeedback
 import edu.jxslu.schedule.ui.common.NoticeTone
 import edu.jxslu.schedule.ui.common.AppSegmentedControl
 import edu.jxslu.schedule.ui.common.emphasizedText
+import edu.jxslu.schedule.ui.common.rememberAppHaptics
 import edu.jxslu.schedule.ui.jwvw.JwImportResultBus
 import edu.jxslu.schedule.ui.theme.rememberAnimationsEnabled
 import edu.jxslu.schedule.ui.theme.semanticColors
@@ -610,10 +611,11 @@ private fun OnboardingTopBar(
                 AppleCircleBackButton(onClick = onBack, contentDescription = "上一步")
             } else {
                 IconButton(onClick = onBack) {
-                    Icon(
+                    AppIcon(
                         HugeIcons.ArrowLeft02,
                         contentDescription = "上一步",
                         modifier = Modifier.size(22.dp),
+                        size = 22.dp,
                     )
                 }
             }
@@ -767,11 +769,12 @@ private fun StepHeader(tile: @Composable () -> Unit, title: String, desc: String
                         .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(
+                    AppIcon(
                         HugeIcons.Tick02,
                         contentDescription = "已验证",
                         tint = MaterialTheme.colorScheme.surface,
                         modifier = Modifier.size(11.dp),
+                        size = 11.dp,
                     )
                 }
             }
@@ -822,7 +825,7 @@ private fun WhyCard(question: String, body: String, modifier: Modifier = Modifie
                 fontWeight = FontWeight.SemiBold,
             )
             Spacer(Modifier.weight(1f))
-            Icon(
+            AppIcon(
                 HugeIcons.ArrowDown01,
                 contentDescription = if (open) "收起" else "展开",
                 tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
@@ -853,11 +856,12 @@ private fun TrustBar(text: String, modifier: Modifier = Modifier) {
             .padding(horizontal = 13.dp, vertical = 11.dp),
         verticalAlignment = Alignment.Top,
     ) {
-        Icon(
+        AppIcon(
             HugeIcons.Shield01,
             contentDescription = null,
             tint = MaterialTheme.semanticColors.success,
             modifier = Modifier.size(17.dp),
+            size = 17.dp,
         )
         Spacer(Modifier.width(9.dp))
         Text(
@@ -1031,11 +1035,12 @@ private fun PasswordField(
         visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
         trailingIcon = {
             IconButton(onClick = { visible = !visible }, modifier = Modifier.size(40.dp)) {
-                Icon(
+                AppIcon(
                     if (visible) HugeIcons.EyeOff else HugeIcons.Eye,
                     contentDescription = if (visible) "隐藏密码" else "显示密码",
                     tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
                     modifier = Modifier.size(19.dp),
+                    size = 19.dp,
                 )
             }
         },
@@ -1199,11 +1204,12 @@ private fun WelcomeHero() {
                     .background(MaterialTheme.colorScheme.primaryContainer),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(
+                AppIcon(
                     HugeIcons.Droplet,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(40.dp),
+                    size = 40.dp,
                 )
             }
         }
@@ -1301,11 +1307,12 @@ private fun FeatureCell(icon: ImageVector, label: String) {
                 .background(MaterialTheme.colorScheme.primaryContainer),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
+            AppIcon(
                 icon,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(20.dp),
+                size = 20.dp,
             )
         }
         Spacer(Modifier.height(7.dp))
@@ -2121,11 +2128,12 @@ private fun QzxyStep(
                                 },
                                 trailingIcon = {
                                     IconButton(onClick = { sessionVisible = !sessionVisible }, modifier = Modifier.size(40.dp)) {
-                                        Icon(
+                                        AppIcon(
                                             if (sessionVisible) HugeIcons.EyeOff else HugeIcons.Eye,
                                             contentDescription = if (sessionVisible) "隐藏会话串" else "显示会话串",
                                             tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
                                             modifier = Modifier.size(19.dp),
+                                            size = 19.dp,
                                         )
                                     }
                                 },
@@ -2362,12 +2370,13 @@ private fun OptionalAccountRow(
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val haptics = rememberAppHaptics()
     Row(
         modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(15.dp))
             .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.04f))
-            .clickable(onClick = onOpen)
+            .clickable { haptics.tap(); onOpen() }
             .padding(horizontal = 15.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -2389,11 +2398,12 @@ private fun OptionalAccountRow(
             fontWeight = FontWeight.SemiBold,
         )
         Spacer(Modifier.width(2.dp))
-        Icon(
+        AppIcon(
             HugeIcons.ChevronRight,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.primary,
             modifier = Modifier.size(14.dp),
+            size = 14.dp,
         )
     }
 }
@@ -2415,20 +2425,22 @@ private fun BgSyncLine(phase: BgSyncPhase) {
             NoteText("课表、成绩与学业完成情况正在后台自动同步，不用等")
         }
         BgSyncPhase.DoneOk -> CenteredNote {
-            Icon(
+            AppIcon(
                 HugeIcons.Tick02,
                 contentDescription = null,
                 tint = MaterialTheme.semanticColors.success,
                 modifier = Modifier.size(14.dp),
+                size = 14.dp,
             )
             NoteText("同步结果稍后在主界面弹出，也可在「我的 → 学习」查看")
         }
         BgSyncPhase.DoneFailed -> CenteredNote {
-            Icon(
+            AppIcon(
                 HugeIcons.InformationCircle,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
                 modifier = Modifier.size(14.dp),
+                size = 14.dp,
             )
             NoteText("后台同步没成功（可能是网络），进主界面后会弹窗提醒，也可以手动导入")
         }

@@ -83,6 +83,7 @@ import edu.jxslu.schedule.domain.YearGroup
 import edu.jxslu.schedule.ui.common.EmptyHint
 import edu.jxslu.schedule.ui.common.AppCard
 import edu.jxslu.schedule.ui.common.AppCardRow
+import edu.jxslu.schedule.ui.common.AppIcon
 import edu.jxslu.schedule.ui.common.LoadingHint
 import edu.jxslu.schedule.ui.common.SectionHeader
 import edu.jxslu.schedule.ui.common.rememberAppHaptics
@@ -326,7 +327,7 @@ fun ScoreScreen(onBack: () -> Unit) {
                                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                                 )
                             }
-                            Icon(
+                            AppIcon(
                                 HugeIcons.BellRing,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
@@ -823,7 +824,7 @@ private fun TranscriptAction(onClick: () -> Unit) {
             .padding(horizontal = 6.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Icon(
+        AppIcon(
             HugeIcons.FileDownload,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.primary,
@@ -865,7 +866,7 @@ private fun ExportTranscriptCard(
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
             )
         }
-        Icon(
+        AppIcon(
             HugeIcons.FileDownload,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.primary,

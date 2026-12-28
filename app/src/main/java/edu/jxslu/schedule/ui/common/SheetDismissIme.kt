@@ -18,6 +18,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
+import io.github.neoruaa.glasmio.ui.GlasmioSheetState
+import io.github.neoruaa.glasmio.ui.GlasmioSheetValue
+import io.github.neoruaa.glasmio.ui.rememberGlasmioSheetState
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -87,6 +91,10 @@ fun ImeAwareModalBottomSheet(
     pendingDismiss: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    if (LocalAppleStyle.current) {
+        GlasmioImeAwareModalBottomSheet(onDismiss, modifier, pendingDismiss, content)
+        return
+    }
     // 键盘可见性：由弹层内容里的宿主逐帧从弹窗窗口的 IME inset 同步（M3 询问
     // confirmValueChange 时读到的是最新一帧的值）
     val imeVisible = remember { mutableStateOf(false) }
@@ -110,8 +118,12 @@ fun ImeAwareModalBottomSheet(
                 }
             },
         )
+    // 默认主题分支的 M3 状态包一层 AppSheetState 才能交给 AppModalBottomSheet（只转调 m3）。
+    val appSheetState = remember(sheetState) {
+        AppSheetState(m3 = sheetState, glasmio = null, skipPartiallyExpanded = true)
+    }
 
-    AppModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState, modifier = modifier) {
+    AppModalBottomSheet(onDismissRequest = onDismiss, sheetState = appSheetState, modifier = modifier) {
         SheetDismissImeHost(
             sheetState = sheetState,
             imeVisible = imeVisible,
@@ -120,6 +132,63 @@ fun ImeAwareModalBottomSheet(
             after = { pendingDismiss?.invoke() },
         )
         content()
+    }
+}
+
+/**
+ * 苹果风（Glasmio）分支的 [ImeAwareModalBottomSheet]。
+ *
+ * 与默认主题分支的两点不同：
+ * - **不能照搬 M3 的 `confirmValueChange` 否决写法**：Glasmio 的 `beginDrag` 也会先问一次
+ *   `confirmValueChange(Hidden)`（GlasmioSheetState.kt），键盘起着时否决等于一拖就退不了场。
+ *   Glasmio 的退场弹簧遇锚点变化会保留当前速度继续跑，不需要「先收键盘、再 hide」的两段排队。
+ * - 退场时**并行**收键盘：`hide()` 一开始（targetValue 变 Hidden）就清焦点收键盘；
+ *   落 `onDismiss` 与 `pendingDismiss` 交给 GlasmioBottomSheet 的 `onDismissRequest`——
+ *   它只在弹层完全隐藏（退场动画跑完）后回调。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun GlasmioImeAwareModalBottomSheet(
+    onDismiss: () -> Unit,
+    modifier: Modifier,
+    pendingDismiss: (() -> Unit)?,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val glasmioState = rememberGlasmioSheetState(skipPartiallyExpanded = true)
+    val sheetState = remember(glasmioState) {
+        AppSheetState(m3 = null, glasmio = glasmioState, skipPartiallyExpanded = true)
+    }
+    // pendingDismiss 非 null = 内容请求「带动画地关闭」：hide() 播完退场，之后由 onDismissRequest 落状态。
+    LaunchedEffect(pendingDismiss != null) {
+        if (pendingDismiss != null) glasmioState.hide()
+    }
+    AppModalBottomSheet(
+        onDismissRequest = {
+            onDismiss()
+            pendingDismiss?.invoke()
+        },
+        sheetState = sheetState,
+        modifier = modifier,
+    ) {
+        GlasmioImeDismissHost(glasmioState)
+        content()
+    }
+}
+
+/**
+ * 苹果风退场时并行收键盘的宿主：**必须组合在弹层内容里**（GlasmioBottomSheet 的 content
+ * 在弹窗窗口里，这里拿到的才是弹窗窗口的焦点/键盘管理器）。
+ */
+@Composable
+private fun GlasmioImeDismissHost(sheetState: GlasmioSheetState) {
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val hiding = sheetState.isVisible && sheetState.targetValue == GlasmioSheetValue.Hidden
+    LaunchedEffect(hiding) {
+        if (hiding) {
+            focusManager.clearFocus()
+            keyboard?.hide()
+        }
     }
 }
 
@@ -136,19 +205,26 @@ fun ImeAwareModalBottomSheet(
  * 直接改 `showXxx = false` 会把弹层从组合里瞬间抽掉，退场根本来不及播——表现就是"啪"地消失
  * （2026-09-30 用户在车号面板上报过的那个手感）。
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun rememberSheetDismisser(
-    sheetState: SheetState,
+    sheetState: AppSheetState,
     onDismiss: () -> Unit,
 ): (after: () -> Unit) -> Unit {
     val scope = rememberCoroutineScope()
     return remember(sheetState, onDismiss) {
         { after ->
-            scope.launch {
-                sheetState.hide()
-                onDismiss()
-                after()
+            if (sheetState.glasmio != null) {
+                // 苹果风：只排队 after 再 hide()。Glasmio 退场弹簧跑完、弹层完全隐藏后回调
+                // onDismissRequest，由 AppModalBottomSheet 落 onDismiss 再执行 after——
+                // 这里不再自己调 onDismiss，避免与 onDismissRequest 重复落状态。
+                sheetState.afterDismiss = after
+                scope.launch { sheetState.hide() }
+            } else {
+                scope.launch {
+                    sheetState.hide()
+                    onDismiss()
+                    after()
+                }
             }
         }
     }

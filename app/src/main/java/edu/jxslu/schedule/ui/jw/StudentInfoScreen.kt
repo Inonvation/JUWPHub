@@ -27,7 +27,6 @@ import edu.jxslu.schedule.Graph
 import edu.jxslu.schedule.data.jw.JwUrls
 import edu.jxslu.schedule.domain.ScheduleCalculator
 import edu.jxslu.schedule.ui.common.AppCard
-import edu.jxslu.schedule.ui.common.PageRefreshAction
 import edu.jxslu.schedule.ui.common.PageScaffoldColumn
 import edu.jxslu.schedule.ui.common.SettingsNote
 import edu.jxslu.schedule.ui.common.SettingsSection
@@ -91,8 +90,9 @@ fun StudentInfoScreen(onBack: () -> Unit) {
         snackbar = snackbar,
         actions = {
             JwWebActionButton("学籍信息", JwUrls.STUDENT_CARD)
-            PageRefreshAction(busy = refreshing, onClick = { refresh() }, label = "更新学籍信息")
         },
+        refreshing = refreshing,
+        onRefresh = { refresh() },
     ) {
         AppCard {
             Row(

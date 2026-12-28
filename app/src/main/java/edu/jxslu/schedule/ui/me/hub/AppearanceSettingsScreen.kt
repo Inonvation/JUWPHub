@@ -135,7 +135,12 @@ fun AppearanceSettingsScreen(
                         progress = { glassEdge.value },
                         barHeight = barHeight,
                     )
-                    AppTopBar(title = "外观与交互", onBack = onBack, transparent = true)
+                    AppTopBar(
+                        title = "外观与交互",
+                        onBack = onBack,
+                        transparent = true,
+                        backdrop = pageBackdrop,
+                    )
                 }
             } else {
                 AppTopBar(title = "外观与交互", onBack = onBack)
@@ -150,6 +155,8 @@ fun AppearanceSettingsScreen(
                     if (apple) {
                         Modifier
                             .layerBackdrop(pageBackdrop)
+                            // 底色录进捕获层：返回钮采到页面底色 + 背后内容，不会发灰。
+                            .background(MaterialTheme.colorScheme.background)
                             .scrollEdgeContentFade(
                                 progress = { glassEdge.value },
                                 headerHeight = barHeight,

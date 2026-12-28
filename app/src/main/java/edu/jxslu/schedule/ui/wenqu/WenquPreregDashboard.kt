@@ -49,6 +49,7 @@ import edu.jxslu.schedule.data.wenqu.WenquSessionExpiredException
 import edu.jxslu.schedule.domain.WenquRules
 import edu.jxslu.schedule.ui.common.AppConfirmDialog
 import edu.jxslu.schedule.ui.common.DialogWindowFadeEffect
+import edu.jxslu.schedule.ui.common.rememberAppHaptics
 import edu.jxslu.schedule.ui.reminder.ReminderVibration
 import edu.jxslu.schedule.ui.theme.rememberAnimationsEnabled
 import kotlinx.coroutines.delay
@@ -297,6 +298,7 @@ private fun DashCollapsedPill(
     onClick: () -> Unit,
 ) {
     val running = state.isRunning
+    val haptics = rememberAppHaptics()
     // 终态后胶囊停留几秒（用户点开看结果），随后消失；在跑时常驻
     var resultVisible by remember { mutableStateOf(true) }
     LaunchedEffect(state.phase) {
@@ -319,7 +321,7 @@ private fun DashCollapsedPill(
                 .padding(top = 4.dp)
                 // 顶栏 inset 之下一点：二级页与主窗口的顶栏各自让位状态栏，胶囊跟随窗口
                 .statusBarsPadding()
-                .clickable(onClick = onClick)
+                .clickable(onClick = { haptics.tap(); onClick() })
                 .padding(horizontal = 6.dp),
         ) {
             Row(

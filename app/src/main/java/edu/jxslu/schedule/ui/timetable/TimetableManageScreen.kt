@@ -1,4 +1,5 @@
 package edu.jxslu.schedule.ui.timetable
+import edu.jxslu.schedule.ui.common.AppIcon
 import edu.jxslu.schedule.ui.common.AppTopBar
 
 import android.app.Application
@@ -27,7 +28,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import edu.jxslu.schedule.ui.common.AppFilledTonalButton as FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import edu.jxslu.schedule.ui.common.AppOutlinedButton as OutlinedButton
@@ -309,7 +309,7 @@ fun TimetableManageScreen(
                 },
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Icon(HugeIcons.Add01, contentDescription = null, modifier = Modifier.size(18.dp))
+                AppIcon(HugeIcons.Add01, contentDescription = null, modifier = Modifier.size(18.dp), size = 18.dp)
                 Spacer(Modifier.width(6.dp))
                 Text("新建课表")
             }
@@ -502,17 +502,18 @@ private fun TimetableCard(
                         },
                         modifier = Modifier.size(32.dp),
                     ) {
-                        Icon(
+                        AppIcon(
                             HugeIcons.MoreVertical,
                             contentDescription = "更多操作",
                             tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
                             modifier = Modifier.size(18.dp),
+                            size = 18.dp,
                         )
                     }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                         DropdownMenuItem(
                             text = { Text("重命名") },
-                            leadingIcon = { Icon(HugeIcons.Edit02, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                            leadingIcon = { AppIcon(HugeIcons.Edit02, contentDescription = null, modifier = Modifier.size(18.dp), size = 18.dp) },
                             onClick = {
                                 menuOpen = false
                                 onRename()
@@ -520,7 +521,7 @@ private fun TimetableCard(
                         )
                         DropdownMenuItem(
                             text = { Text("复制") },
-                            leadingIcon = { Icon(HugeIcons.Copy01, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                            leadingIcon = { AppIcon(HugeIcons.Copy01, contentDescription = null, modifier = Modifier.size(18.dp), size = 18.dp) },
                             onClick = {
                                 menuOpen = false
                                 onDuplicate()
@@ -529,7 +530,7 @@ private fun TimetableCard(
                         DropdownMenuItem(
                             text = { Text(if (isDefaultSource) "取消默认" else "设为默认") },
                             leadingIcon = {
-                                Icon(HugeIcons.BookMarked, contentDescription = null, modifier = Modifier.size(18.dp))
+                                AppIcon(HugeIcons.BookMarked, contentDescription = null, modifier = Modifier.size(18.dp), size = 18.dp)
                             },
                             onClick = {
                                 menuOpen = false
@@ -539,11 +540,12 @@ private fun TimetableCard(
                         DropdownMenuItem(
                             text = { Text("删除", color = MaterialTheme.colorScheme.error) },
                             leadingIcon = {
-                                Icon(
+                                AppIcon(
                                     HugeIcons.Delete02,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.error,
                                     modifier = Modifier.size(18.dp),
+                                    size = 18.dp,
                                 )
                             },
                             // 只有一张时禁用删除：Repository 也会拒绝，这里提前禁掉入口

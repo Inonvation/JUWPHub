@@ -32,9 +32,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import edu.jxslu.schedule.ui.common.AppIcon
 import edu.jxslu.schedule.ui.common.AppOutlinedTextField as OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -299,7 +299,7 @@ fun ShortcutSettingsScreen(
                 onClick = { confirmResetAll = true },
                 modifier = Modifier.padding(vertical = 4.dp),
             ) {
-                Icon(HugeIcons.RefreshCcw, contentDescription = null, modifier = Modifier.size(16.dp))
+                AppIcon(HugeIcons.RefreshCcw, contentDescription = null, modifier = Modifier.size(16.dp), size = 16.dp)
                 Spacer(Modifier.width(6.dp))
                 Text("恢复全部默认")
             }
@@ -403,27 +403,30 @@ private fun ShortcutRow(
             )
         }
         IconButton(onClick = { onMove(-1) }, enabled = canMoveUp) {
-            Icon(
+            AppIcon(
                 HugeIcons.ArrowUp01,
                 contentDescription = "上移",
                 tint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (canMoveUp) 0.6f else 0.2f),
                 modifier = Modifier.size(18.dp),
+                size = 18.dp,
             )
         }
         IconButton(onClick = { onMove(1) }, enabled = canMoveDown) {
-            Icon(
+            AppIcon(
                 HugeIcons.ArrowDown01,
                 contentDescription = "下移",
                 tint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (canMoveDown) 0.6f else 0.2f),
                 modifier = Modifier.size(18.dp),
+                size = 18.dp,
             )
         }
         IconButton(onClick = onEdit) {
-            Icon(
+            AppIcon(
                 HugeIcons.Edit02,
                 contentDescription = "编辑",
                 tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                 modifier = Modifier.size(18.dp),
+                size = 18.dp,
             )
         }
     }
@@ -554,7 +557,7 @@ private fun ShortcutEditSheet(
                                 .clickable { icon = key },
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(
+                            AppIcon(
                                 vector,
                                 contentDescription = null,
                                 tint = if (selected) {
@@ -563,6 +566,7 @@ private fun ShortcutEditSheet(
                                     MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                                 },
                                 modifier = Modifier.size(20.dp),
+                                size = 20.dp,
                             )
                         }
                     }
@@ -597,7 +601,7 @@ private fun ShortcutEditSheet(
                 singleLine = true,
                 trailingIcon = {
                     IconButton(onClick = { showPicker = true }) {
-                        Icon(
+                        AppIcon(
                             HugeIcons.AppStore,
                             contentDescription = "从已安装应用选择",
                         )
@@ -652,13 +656,13 @@ private fun ShortcutEditSheet(
                         }
                     },
                 ) {
-                    Icon(HugeIcons.Play, contentDescription = null, modifier = Modifier.size(16.dp))
+                    AppIcon(HugeIcons.Play, contentDescription = null, modifier = Modifier.size(16.dp), size = 16.dp)
                     Spacer(Modifier.width(6.dp))
                     Text("测试")
                 }
                 if (onResetConfirmed != null) {
                     TextButton(onClick = onResetConfirmed) {
-                        Icon(HugeIcons.RefreshCcw, contentDescription = null, modifier = Modifier.size(16.dp))
+                        AppIcon(HugeIcons.RefreshCcw, contentDescription = null, modifier = Modifier.size(16.dp), size = 16.dp)
                         Spacer(Modifier.width(6.dp))
                         Text("重置为默认")
                     }
@@ -666,7 +670,7 @@ private fun ShortcutEditSheet(
                 Spacer(Modifier.weight(1f))
                 if (onDelete != null) {
                     TextButton(onClick = onDelete) {
-                        Icon(HugeIcons.Delete02, contentDescription = null, modifier = Modifier.size(16.dp))
+                        AppIcon(HugeIcons.Delete02, contentDescription = null, modifier = Modifier.size(16.dp), size = 16.dp)
                         Spacer(Modifier.width(6.dp))
                         Text("删除")
                     }

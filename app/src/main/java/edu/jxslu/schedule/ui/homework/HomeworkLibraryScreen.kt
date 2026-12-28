@@ -25,7 +25,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -54,6 +53,7 @@ import edu.jxslu.schedule.domain.Homework
 import edu.jxslu.schedule.domain.courseHomeworkOrder
 import edu.jxslu.schedule.domain.homeworkDisplayTitle
 import edu.jxslu.schedule.ui.common.AppCard
+import edu.jxslu.schedule.ui.common.AppIcon
 import edu.jxslu.schedule.ui.common.rememberRevealSpacePx
 import edu.jxslu.schedule.ui.common.scrollToReveal
 import edu.jxslu.schedule.ui.common.AppCardDivider
@@ -237,11 +237,12 @@ internal fun HomeworkCourseCard(
     onImageClick: (String) -> Unit,
     onLinkClick: (String) -> Unit,
 ) {
+    val haptics = rememberAppHaptics()
     AppCard(modifier = modifier, contentPadding = PaddingValues(0.dp)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(onClickLabel = "展开或收起 $courseName 的作业") { onToggle() }
+                .clickable(onClickLabel = "展开或收起 $courseName 的作业") { haptics.tap(); onToggle() }
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -267,15 +268,16 @@ internal fun HomeworkCourseCard(
             if (onAdd != null) {
                 // 48dp 而不是 32dp：分组头整行是可点的（展开/收起），按钮命中区太小会误触成展开
                 IconButton(onClick = onAdd, modifier = Modifier.size(48.dp)) {
-                    Icon(
+                    AppIcon(
                         imageVector = HugeIcons.Add01,
                         contentDescription = "在 $courseName 新建作业",
                         modifier = Modifier.size(18.dp),
                         tint = MaterialTheme.colorScheme.primary,
+                        size = 18.dp,
                     )
                 }
             }
-            Icon(
+            AppIcon(
                 imageVector = HugeIcons.ArrowDown01,
                 contentDescription = null,
                 modifier = Modifier

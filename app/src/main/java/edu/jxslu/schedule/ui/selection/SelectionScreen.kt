@@ -17,7 +17,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import edu.jxslu.schedule.ui.common.AppButton as Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
@@ -53,6 +52,7 @@ import edu.jxslu.schedule.domain.SelectionRound
 import edu.jxslu.schedule.domain.SelectionRoundPhase
 import edu.jxslu.schedule.domain.SelectionRounds
 import edu.jxslu.schedule.ui.common.AppCard
+import edu.jxslu.schedule.ui.common.AppIcon
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
 import edu.jxslu.schedule.ui.common.AppleEdgePage
 import edu.jxslu.schedule.ui.common.AppleRefreshIndicator
@@ -455,10 +455,11 @@ private fun RoundRow(
     modifier: Modifier = Modifier,
 ) {
     val phase = SelectionRounds.phase(round, now)
+    val haptics = rememberAppHaptics()
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .then(if (onOpen != null) Modifier.clickable(onClick = onOpen) else Modifier),
+            .then(if (onOpen != null) Modifier.clickable(onClick = { haptics.tap(); onOpen() }) else Modifier),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
@@ -476,7 +477,7 @@ private fun RoundRow(
         }
         PhaseTag(phase)
         if (onOpen != null) {
-            Icon(
+            AppIcon(
                 HugeIcons.ArrowRight01,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f),

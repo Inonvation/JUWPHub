@@ -21,7 +21,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -218,10 +217,11 @@ fun MarkdownToolbar(
                 },
                 modifier = Modifier.size(38.dp),
             ) {
-                Icon(
+                AppIcon(
                     imageVector = item.icon,
                     contentDescription = item.label,
                     modifier = Modifier.size(19.dp),
+                    size = 19.dp,
                 )
             }
         }
@@ -233,10 +233,11 @@ fun MarkdownToolbar(
                 },
                 modifier = Modifier.size(38.dp),
             ) {
-                Icon(
+                AppIcon(
                     imageVector = HugeIcons.ImageAdd01,
                     contentDescription = "插入图片",
                     modifier = Modifier.size(19.dp),
+                    size = 19.dp,
                 )
             }
         }

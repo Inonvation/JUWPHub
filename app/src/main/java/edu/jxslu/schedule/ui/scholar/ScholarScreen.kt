@@ -27,7 +27,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -223,7 +222,9 @@ fun ScholarScreen(onBack: () -> Unit) {
                         Spacer(Modifier.width(8.dp))
                     }
                     CircularProgressIndicator(
-                        modifier = Modifier.padding(end = 14.dp).width(20.dp),
+                        // 必须给正方形尺寸：M3 内部还会 .size(40.dp)，只写 width(20.dp) 时画布只有 20 宽、
+                        // 圆弧按 40dp 画，右半边被裁掉，看起来像偏移的残弧（2026-12-28 用户反馈）。
+                        modifier = Modifier.padding(end = 14.dp).size(20.dp),
                         strokeWidth = 2.dp,
                     )
                 }
@@ -237,11 +238,10 @@ fun ScholarScreen(onBack: () -> Unit) {
                         contentDescription = if (searchOpen) "关闭搜索" else "搜索课程",
                     )
                 }
-                IconButton(onClick = { runSync(force = true, silent = false) }) {
-                    Icon(Icons.Filled.Refresh, contentDescription = "重新导入")
-                }
             }
         },
+        refreshing = busy,
+        onRefresh = { runSync(force = true, silent = false) },
         // 首帧（Room 未发射）与首次抓取都算加载：原实现首帧画一屏纯空白，
         // 用户会以为点空了。三态顺序现在由骨架保证，这里只描述状态。
         loading = !ready || (busy && groups.isEmpty()),

@@ -217,6 +217,7 @@ fun CampusCalendarScreen(onBack: () -> Unit) {
 /** 已下载的镜像图：满宽按真实比例，圆角卡形态，点开全屏。 */
 @Composable
 private fun CalendarImage(bitmap: ImageBitmap, year: String, onClick: () -> Unit) {
+    val haptics = rememberAppHaptics()
     val ratio = bitmap.width.toFloat() / bitmap.height.coerceAtLeast(1).toFloat()
     Image(
         bitmap = bitmap,
@@ -226,13 +227,14 @@ private fun CalendarImage(bitmap: ImageBitmap, year: String, onClick: () -> Unit
             .fillMaxWidth()
             .aspectRatio(ratio.coerceIn(0.4f, 3f))
             .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick),
+            .clickable { haptics.tap(); onClick() },
     )
 }
 
 /** 内置兜底图（res/drawable-nodpi/ic_campus_calendar.webp，2026-2027 学年）。 */
 @Composable
 private fun BuiltinFallbackImage(onClick: () -> Unit) {
+    val haptics = rememberAppHaptics()
     // 打包资源是固定图，比例写死 1375×1020（与 res 里那张一致；改图要同步这行）
     Image(
         painter = painterResource(R.drawable.ic_campus_calendar),
@@ -242,7 +244,7 @@ private fun BuiltinFallbackImage(onClick: () -> Unit) {
             .fillMaxWidth()
             .aspectRatio(1375f / 1020f)
             .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick),
+            .clickable { haptics.tap(); onClick() },
     )
 }
 

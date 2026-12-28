@@ -24,6 +24,7 @@ import edu.jxslu.schedule.domain.calculateActualCost
 import edu.jxslu.schedule.domain.cashPaidAmount
 import edu.jxslu.schedule.domain.ticketPaidAmount
 import edu.jxslu.schedule.ui.common.AppSwitch
+import edu.jxslu.schedule.ui.common.rememberAppHaptics
 import java.math.BigDecimal
 
 /**
@@ -127,6 +128,7 @@ internal fun WaterWorkingBlock(
 /** 成功后的结算明细块（用户拍板口径）：本次花费大行 + 支付构成副行 + 「订单详情 ›」。 */
 @Composable
 internal fun WaterSettlementBlock(result: UnlockResult, onShowDetail: () -> Unit) {
+    val haptics = rememberAppHaptics()
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -140,7 +142,7 @@ internal fun WaterSettlementBlock(result: UnlockResult, onShowDetail: () -> Unit
                 "订单详情 ›",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.clickable(onClick = onShowDetail),
+                modifier = Modifier.clickable(onClick = { haptics.tap(); onShowDetail() }),
             )
         }
         Spacer(Modifier.height(2.dp))

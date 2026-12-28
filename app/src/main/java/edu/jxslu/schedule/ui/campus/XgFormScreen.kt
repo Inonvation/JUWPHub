@@ -69,6 +69,7 @@ import edu.jxslu.schedule.ui.common.CasLoginDialog
 import edu.jxslu.schedule.ui.common.handleWebViewRendererGone
 import edu.jxslu.schedule.ui.common.launchWebViewExternal
 import edu.jxslu.schedule.ui.common.parseWebViewFileChooserResult
+import edu.jxslu.schedule.ui.common.rememberAppHaptics
 import edu.jxslu.schedule.ui.common.rememberWebViewGeolocationBridge
 import edu.jxslu.schedule.ui.common.shouldHandOffToSystem
 import kotlinx.coroutines.delay
@@ -106,6 +107,7 @@ private const val HOME_SHELL_STUCK_JS =
 fun XgFormScreen(form: XgForm, onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val haptics = rememberAppHaptics()
     // 会话层单例（DESIGN §4.27）：打开前准备好 CAS 会话，学工那一跳就是免密的
     val cas = remember { Graph.casSession(context) }
     var webView by remember { mutableStateOf<WebView?>(null) }
@@ -283,6 +285,7 @@ fun XgFormScreen(form: XgForm, onBack: () -> Unit) {
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier
                             .clickable(onClickLabel = "清理并刷新") {
+                                haptics.tap()
                                 val wv = webView ?: return@clickable
                                 // 用户明确要求「清缓存」：清整库 HTTP 资源缓存（HTML + JS），
                                 // 再用 no-cache 重取首页。**不动 cookie / localStorage**，

@@ -19,7 +19,6 @@ import edu.jxslu.schedule.ui.common.AppAlertDialog as AlertDialog
 import edu.jxslu.schedule.ui.common.AppDropdownMenu as DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -49,6 +48,7 @@ import edu.jxslu.schedule.domain.Note
 import edu.jxslu.schedule.domain.imageRefs
 import edu.jxslu.schedule.domain.removeImageRef
 import edu.jxslu.schedule.ui.common.AppConfirmDialog
+import edu.jxslu.schedule.ui.common.AppIcon
 import edu.jxslu.schedule.ui.common.AppNoticeVisuals
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
 import edu.jxslu.schedule.ui.common.appleEdgeInnerPadding
@@ -274,7 +274,7 @@ fun NoteDetailScreen(
                                 editing = false
                             },
                         ) {
-                            Icon(HugeIcons.Eye, contentDescription = "预览")
+                            AppIcon(HugeIcons.Eye, contentDescription = "预览")
                         }
                         TextButton(
                             onClick = {
@@ -292,12 +292,12 @@ fun NoteDetailScreen(
                                 editing = true
                             },
                         ) {
-                            Icon(HugeIcons.PencilEdit02, contentDescription = "编辑")
+                            AppIcon(HugeIcons.PencilEdit02, contentDescription = "编辑")
                         }
                     }
                     Box {
                         IconButton(onClick = { menuOpen = true }) {
-                            Icon(HugeIcons.MoreVertical, contentDescription = "更多")
+                            AppIcon(HugeIcons.MoreVertical, contentDescription = "更多")
                         }
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                             if (original != null) {

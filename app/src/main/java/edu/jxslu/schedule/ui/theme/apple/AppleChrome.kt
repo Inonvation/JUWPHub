@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -17,10 +16,13 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import edu.jxslu.schedule.ui.common.AppIcon
 import edu.jxslu.schedule.ui.common.pinnedStatusBars
 import edu.jxslu.schedule.ui.common.rememberAppHaptics
 import edu.jxslu.schedule.ui.theme.Motion
 import io.github.neoruaa.glasmio.ui.GlasmioIconButton
+import io.github.neoruaa.glasmio.glass.LocalGlassBackdrop
+import io.github.neoruaa.glasmio.glass.render.Backdrop
 import io.github.neoruaa.glasmio.ui.GlasmioTopBar
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.ArrowLeft01
@@ -49,11 +51,12 @@ internal fun AppleCircleBackButton(
         modifier = modifier,
         size = AppleChromeMetrics.BackVisualSizeDp.dp,
     ) {
-        Icon(
+        AppIcon(
             imageVector = icon,
             contentDescription = contentDescription,
             tint = colors.tint,
             modifier = Modifier.size(22.dp),
+            size = 22.dp,
         )
     }
 }
@@ -80,6 +83,11 @@ internal fun ApplePageTopBar(
     actions: @Composable RowScope.() -> Unit = {},
     /** 透明模式：顶栏自己不画底色（由 AppleScrollEdgeHost 的渐进模糊承担材质）。 */
     transparent: Boolean = false,
+    /**
+     * 返回钮玻璃采样用的页面捕获（捕获层必须把页面底色一起录进去，否则采到透明会发灰）。
+     * 不传则退回主题的纯色画布 backdrop（只有磨砂高光，不透出背后内容）。
+     */
+    backdrop: Backdrop? = null,
 ) {
     val colors = LocalAppleColors.current
     val dividerProgress by animateFloatAsState(
@@ -111,10 +119,19 @@ internal fun ApplePageTopBar(
             .windowInsetsPadding(pinnedStatusBars()),
         navigation = if (onBack != null) {
             {
-                AppleCircleBackButton(
-                    onClick = onBack,
-                    contentDescription = backContentDescription,
-                )
+                if (backdrop != null) {
+                    CompositionLocalProvider(LocalGlassBackdrop provides backdrop) {
+                        AppleCircleBackButton(
+                            onClick = onBack,
+                            contentDescription = backContentDescription,
+                        )
+                    }
+                } else {
+                    AppleCircleBackButton(
+                        onClick = onBack,
+                        contentDescription = backContentDescription,
+                    )
+                }
             }
         } else {
             null

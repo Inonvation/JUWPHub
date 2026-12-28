@@ -14,7 +14,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import edu.jxslu.schedule.ui.common.AppButton as Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import edu.jxslu.schedule.ui.common.AppOutlinedTextField as OutlinedTextField
@@ -52,6 +51,7 @@ import edu.jxslu.schedule.domain.capabilities
 import edu.jxslu.schedule.ui.common.AccountHeroCard
 import edu.jxslu.schedule.ui.common.AppCard
 import edu.jxslu.schedule.ui.common.AppConfirmDialog
+import edu.jxslu.schedule.ui.common.AppIcon
 import edu.jxslu.schedule.ui.common.AppInfoDialog
 import edu.jxslu.schedule.ui.common.AppSwitch
 import edu.jxslu.schedule.ui.common.FooterDisclaimer
@@ -69,7 +69,6 @@ import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.ChevronRight
 import me.rerere.hugeicons.stroke.History
 import me.rerere.hugeicons.stroke.InformationCircle
-import me.rerere.hugeicons.stroke.Refresh
 import me.rerere.hugeicons.stroke.View
 import me.rerere.hugeicons.stroke.ViewOff
 import java.time.Instant
@@ -133,7 +132,13 @@ fun KvcxScreen(
         }
     }
 
-    PageScaffoldColumn(title = "快趣账号", onBack = onBack, snackbar = snackbar) {
+    PageScaffoldColumn(
+        title = "快趣账号",
+        onBack = onBack,
+        snackbar = snackbar,
+        refreshing = state.assetsLoading,
+        onRefresh = viewModel::refreshAll,
+    ) {
         when {
             // 兜底：本页入口在「小程序方式」下是隐藏的（校园服务里那一行按模式显隐），
             // 正常进不来。真进来了也不该给一个死胡同，所以说清去哪儿切
@@ -149,7 +154,6 @@ fun KvcxScreen(
                 AssetsSection(
                     state = state,
                     savings = cardSavings,
-                    onRefreshAssets = viewModel::refreshAll,
                 )
                 OrdersSection(
                     onOpenOrders = { SubpageActivity.start(context, SubpageScreen.KVCX_ORDERS) },
@@ -222,7 +226,6 @@ private fun maskMobile(mobile: String): String {
 private fun AssetsSection(
     state: KvcxUiState,
     savings: EbikeCardSavings.Result?,
-    onRefreshAssets: () -> Unit,
 ) {
     var showStatsDetail by remember { mutableStateOf(false) }
     var showSavingsDetail by remember { mutableStateOf(false) }
@@ -243,20 +246,11 @@ private fun AssetsSection(
                 Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                 }
-            } else {
-                IconButton(onClick = onRefreshAssets) {
-                    Icon(
-                        HugeIcons.Refresh,
-                        contentDescription = "刷新资产",
-                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
             }
         }
         if (assets == null) {
             Text(
-                text = if (state.assetsLoading) "正在查询资产…" else "资产查询失败，点右上角刷新再试一次。",
+                text = if (state.assetsLoading) "正在查询资产…" else "资产查询失败，下拉刷新再试一次。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                 modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
@@ -419,11 +413,12 @@ private fun SumRow(label: String, value: String, onInfo: (() -> Unit)? = null) {
         Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
         if (onInfo != null) {
             IconButton(onClick = onInfo, modifier = Modifier.size(36.dp)) {
-                Icon(
+                AppIcon(
                     HugeIcons.InformationCircle,
                     contentDescription = "$label 的算法说明",
                     tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
                     modifier = Modifier.size(16.dp),
+                    size = 16.dp,
                 )
             }
         }
@@ -523,7 +518,7 @@ private fun StatsSumRow(
             fontWeight = FontWeight.SemiBold,
         )
         if (summary != null) {
-            Icon(
+            AppIcon(
                 HugeIcons.ChevronRight,
                 contentDescription = "查看超时费明细",
                 tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
@@ -722,7 +717,7 @@ private fun LoginSection(state: KvcxUiState, viewModel: KvcxViewModel) {
             trailingIcon = {
                 // 眼睛图标与一卡通 / 胖乖 / 「我的」页同一套（2026-10-07 统一，原是文字按钮）
                 IconButton(onClick = { showPassword = !showPassword }) {
-                    Icon(
+                    AppIcon(
                         imageVector = if (showPassword) HugeIcons.ViewOff else HugeIcons.View,
                         contentDescription = if (showPassword) "隐藏密码" else "显示密码",
                         tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),

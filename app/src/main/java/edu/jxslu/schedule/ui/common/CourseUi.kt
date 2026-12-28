@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import edu.jxslu.schedule.ui.common.AppTextButton as TextButton
@@ -201,7 +200,7 @@ private fun KindBadge(
             .background(Color.White.copy(alpha = 0.88f)),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
+        AppIcon(
             imageVector = icon,
             contentDescription = kind.label,
             tint = Color.Black.copy(alpha = 0.66f),
@@ -233,6 +232,7 @@ fun GridCourseCard(
     style: GridCellStyle = GridCellStyle(),
 ) {
     val compact = days > 5
+    val haptics = rememberAppHaptics()
     val nameSize = if (compact) 11.sp else 12.5.sp
     val metaSize = if (compact) 9.sp else 10.5.sp
     // 教室/教师：用户单独设置过就用解析好的 sp，否则回落到 meta 档（跟随课名倍率）
@@ -261,7 +261,7 @@ fun GridCourseCard(
                     else -> Modifier
                 },
             )
-            .clickable(onClickLabel = "查看课程详情", onClick = onClick),
+            .clickable(onClickLabel = "查看课程详情", onClick = { haptics.tap(); onClick() }),
     ) {
         Column(
             modifier = Modifier
@@ -363,6 +363,7 @@ fun SingleSectionCard(
     style: GridCellStyle = GridCellStyle(),
 ) {
     val accent = courseColor(course.colorIndex)
+    val haptics = rememberAppHaptics()
     val textSize = if (days > 5) 10.sp else 11.5.sp
     val onAccent = onCourseColor(accent)
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
@@ -378,7 +379,7 @@ fun SingleSectionCard(
                     else -> Modifier
                 },
             )
-            .clickable(onClickLabel = "查看课程详情", onClick = onClick),
+            .clickable(onClickLabel = "查看课程详情", onClick = { haptics.tap(); onClick() }),
         contentAlignment = if (style.centerHorizontal) Alignment.Center else Alignment.CenterStart,
     ) {
         Text(

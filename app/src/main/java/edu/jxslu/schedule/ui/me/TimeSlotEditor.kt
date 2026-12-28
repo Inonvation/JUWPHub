@@ -178,6 +178,7 @@ private fun TimeSlotRow(
 /** 时间值胶囊：点击弹滚轮。定宽居中，保证各行时间列对齐。 */
 @Composable
 private fun TimeChip(value: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val haptics = rememberAppHaptics()
     Text(
         text = value,
         style = MaterialTheme.typography.bodyMedium,
@@ -185,7 +186,7 @@ private fun TimeChip(value: String, onClick: () -> Unit, modifier: Modifier = Mo
         color = MaterialTheme.colorScheme.primary,
         textAlign = TextAlign.Center,
         modifier = modifier
-            .clickable(onClick = onClick)
+            .clickable { haptics.tap(); onClick() }
             .padding(vertical = 6.dp),
     )
 }

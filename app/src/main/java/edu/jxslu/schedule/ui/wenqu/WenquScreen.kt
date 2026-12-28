@@ -1,4 +1,5 @@
 package edu.jxslu.schedule.ui.wenqu
+import edu.jxslu.schedule.ui.common.AppIcon
 import edu.jxslu.schedule.ui.common.AppTopBar
 
 import androidx.compose.foundation.clickable
@@ -29,7 +30,6 @@ import androidx.compose.material3.BadgedBox
 import edu.jxslu.schedule.ui.common.AppButton as Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import edu.jxslu.schedule.ui.common.AppFilterChip as FilterChip
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import edu.jxslu.schedule.ui.common.AppOutlinedTextField as OutlinedTextField
@@ -222,11 +222,11 @@ fun WenquScreen(
                     // 蹲点抢活动（2026-10-11，DESIGN §3.28）：独立二级页 WenquGrabScreen，
                     // 到点自动检测目标活动、命中弹确认框（不自动提交）
                     IconButton(onClick = onOpenGrab) {
-                        Icon(HugeIcons.Target01, contentDescription = "蹲点抢活动")
+                        AppIcon(HugeIcons.Target01, contentDescription = "蹲点抢活动")
                     }
                     // 设置（DESIGN §3.28）：活动提醒 / 退出登录都在那一页
                     IconButton(onClick = onOpenSettings) {
-                        Icon(HugeIcons.Settings01, contentDescription = "问渠设置")
+                        AppIcon(HugeIcons.Settings01, contentDescription = "问渠设置")
                     }
                 }
             },
@@ -307,14 +307,14 @@ fun WenquScreen(
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                     },
-                                    leadingIcon = { Icon(HugeIcons.Search01, contentDescription = null) },
+                                    leadingIcon = { AppIcon(HugeIcons.Search01, contentDescription = null) },
                                     trailingIcon = {
                                         if (searchText.isNotEmpty()) {
                                             IconButton(onClick = {
                                                 // 清空 = 回浏览模式；浏览那串一直留着，不用重新请求
                                                 searchText = ""
                                                 vm.search("")
-                                            }) { Icon(HugeIcons.Cancel01, contentDescription = "清空") }
+                                            }) { AppIcon(HugeIcons.Cancel01, contentDescription = "清空") }
                                         }
                                     },
                                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -334,7 +334,7 @@ fun WenquScreen(
                                     },
                                 ) {
                                     IconButton(onClick = { filterSheetOpen = true }) {
-                                        Icon(HugeIcons.Filter, contentDescription = "筛选与排序")
+                                        AppIcon(HugeIcons.Filter, contentDescription = "筛选与排序")
                                     }
                                 }
                             }
@@ -365,11 +365,12 @@ fun WenquScreen(
                                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
                                     )
                                     Spacer(Modifier.width(2.dp))
-                                    Icon(
+                                    AppIcon(
                                         imageVector = HugeIcons.ChevronDown,
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
                                         modifier = Modifier.size(16.dp),
+                                        size = 16.dp,
                                     )
                                 }
                             }
@@ -468,7 +469,7 @@ fun WenquScreen(
                             .padding(16.dp)
                             .padding(bottom = if (apple) padding.calculateBottomPadding() else 0.dp),
                     ) {
-                        Icon(HugeIcons.ArrowUp01, contentDescription = "回到顶部")
+                        AppIcon(HugeIcons.ArrowUp01, contentDescription = "回到顶部")
                     }
                 }
             }
@@ -743,13 +744,15 @@ private fun RememberLoginRow(checked: Boolean, onCheckedChange: (Boolean) -> Uni
 private fun HoursRow(state: WenquViewModel.UiState, onOpenRecords: () -> Unit) {
     // 首屏还没数时别把 0 摆成大数字（看着像工时被清了），给个占位
     val hoursText = if (state.loading && state.hours == 0.0) "…" else state.hoursText
+    val haptics = rememberAppHaptics()
     AppCard(contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
+            AppIcon(
                 imageVector = HugeIcons.HeartHandshake,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(20.dp),
+                size = 20.dp,
             )
             Spacer(Modifier.width(10.dp))
             Text(
@@ -765,11 +768,12 @@ private fun HoursRow(state: WenquViewModel.UiState, onOpenRecords: () -> Unit) {
             )
             Spacer(Modifier.weight(1f))
             if (state.starLabel.isNotBlank()) {
-                Icon(
+                AppIcon(
                     imageVector = HugeIcons.Medal02,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(14.dp),
+                    size = 14.dp,
                 )
                 Spacer(Modifier.width(3.dp))
                 Text(
@@ -783,7 +787,7 @@ private fun HoursRow(state: WenquViewModel.UiState, onOpenRecords: () -> Unit) {
             Row(
                 modifier = Modifier
                     .heightIn(min = 44.dp)
-                    .clickable(onClick = onOpenRecords)
+                    .clickable(onClick = { haptics.tap(); onOpenRecords() })
                     .padding(horizontal = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -792,11 +796,12 @@ private fun HoursRow(state: WenquViewModel.UiState, onOpenRecords: () -> Unit) {
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
                 )
-                Icon(
+                AppIcon(
                     imageVector = HugeIcons.ChevronRight,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
                     modifier = Modifier.size(16.dp),
+                    size = 16.dp,
                 )
             }
         }
@@ -830,11 +835,12 @@ private fun StatusSegmented(status: Int?, onSelect: (Int?) -> Unit) {
 private fun BlockedBanner(reason: String, expanded: Boolean, onToggle: () -> Unit) {
     AppCard(onClick = onToggle) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
+            AppIcon(
                 imageVector = HugeIcons.Alert02,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.error,
                 modifier = Modifier.size(18.dp),
+                size = 18.dp,
             )
             Spacer(Modifier.width(8.dp))
             Text(
@@ -844,11 +850,12 @@ private fun BlockedBanner(reason: String, expanded: Boolean, onToggle: () -> Uni
                 color = MaterialTheme.colorScheme.error,
                 modifier = Modifier.weight(1f),
             )
-            Icon(
+            AppIcon(
                 imageVector = if (expanded) HugeIcons.ChevronUp else HugeIcons.ChevronDown,
                 contentDescription = if (expanded) "收起" else "展开",
                 tint = MaterialTheme.colorScheme.error,
                 modifier = Modifier.size(18.dp),
+                size = 18.dp,
             )
         }
         if (expanded) {

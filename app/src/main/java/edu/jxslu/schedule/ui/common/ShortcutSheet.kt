@@ -27,10 +27,8 @@ import edu.jxslu.schedule.ui.common.AppDropdownMenu as DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -83,7 +81,7 @@ fun ShortcutSheet(
 ) {
     val presets = settings.items.filter { it.presetIndex >= 0 }
     val customs = settings.items.filter { it.presetIndex < 0 }
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberAppSheetState(skipPartiallyExpanded = true)
     val dismiss = rememberSheetDismisser(sheetState, onDismiss)
     AppModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
@@ -190,13 +188,14 @@ private fun ShortcutCategoryHeader(
     expanded: Boolean,
     onToggle: () -> Unit,
 ) {
+    val haptics = rememberAppHaptics()
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
             .clickable(
                 onClickLabel = if (expanded) "收起$title" else "展开$title",
-                onClick = onToggle,
+                onClick = { haptics.tap(); onToggle() },
             )
             .heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -216,11 +215,12 @@ private fun ShortcutCategoryHeader(
             )
         }
         Spacer(Modifier.weight(1f))
-        Icon(
+        AppIcon(
             imageVector = if (expanded) HugeIcons.ChevronUp else HugeIcons.ChevronDown,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
             modifier = Modifier.size(18.dp),
+            size = 18.dp,
         )
     }
 }
@@ -295,7 +295,7 @@ private fun ShortcutSheetTile(
             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                 DropdownMenuItem(
                     text = { Text("添加到桌面") },
-                    leadingIcon = { Icon(HugeIcons.Link01, null, modifier = Modifier.size(18.dp)) },
+                    leadingIcon = { AppIcon(HugeIcons.Link01, null, modifier = Modifier.size(18.dp), size = 18.dp) },
                     onClick = {
                         menuOpen = false
                         haptics.tap()
@@ -304,7 +304,7 @@ private fun ShortcutSheetTile(
                 )
                 DropdownMenuItem(
                     text = { Text("编辑") },
-                    leadingIcon = { Icon(HugeIcons.Edit02, null, modifier = Modifier.size(18.dp)) },
+                    leadingIcon = { AppIcon(HugeIcons.Edit02, null, modifier = Modifier.size(18.dp), size = 18.dp) },
                     onClick = {
                         menuOpen = false
                         onEdit()
@@ -326,6 +326,7 @@ private fun ShortcutSheetTile(
 /** 虚线「新增」格子。 */
 @Composable
 private fun AddShortcutTile(modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val haptics = rememberAppHaptics()
     val onSurface = MaterialTheme.colorScheme.onSurface
     Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
@@ -334,14 +335,15 @@ private fun AddShortcutTile(modifier: Modifier = Modifier, onClick: () -> Unit) 
                 .height(72.dp)
                 .clip(RoundedCornerShape(16.dp))
                 .background(onSurface.copy(alpha = 0.03f))
-                .clickable(onClickLabel = "新增快捷方式") { onClick() },
+                .clickable(onClickLabel = "新增快捷方式") { haptics.tap(); onClick() },
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
+            AppIcon(
                 HugeIcons.Add01,
                 contentDescription = null,
                 tint = onSurface.copy(alpha = 0.5f),
                 modifier = Modifier.size(26.dp),
+                size = 26.dp,
             )
         }
         Spacer(Modifier.height(6.dp))

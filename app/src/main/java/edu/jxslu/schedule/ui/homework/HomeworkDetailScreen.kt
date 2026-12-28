@@ -33,7 +33,6 @@ import edu.jxslu.schedule.ui.common.AppDatePickerDialog as DatePickerDialog
 import edu.jxslu.schedule.ui.common.AppDropdownMenu as DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -70,6 +69,7 @@ import edu.jxslu.schedule.startActivityOutsideApp
 import edu.jxslu.schedule.ui.common.AppCard
 import edu.jxslu.schedule.ui.common.AppCardDivider
 import edu.jxslu.schedule.ui.common.AppConfirmDialog
+import edu.jxslu.schedule.ui.common.AppIcon
 import edu.jxslu.schedule.ui.common.AppleEdgePage
 import edu.jxslu.schedule.ui.common.AppNoticeVisuals
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
@@ -367,7 +367,7 @@ fun HomeworkDetailScreen(
                                 editing = false
                             },
                         ) {
-                            Icon(HugeIcons.Eye, contentDescription = "预览")
+                            AppIcon(HugeIcons.Eye, contentDescription = "预览")
                         }
                         TextButton(
                             onClick = {
@@ -385,12 +385,12 @@ fun HomeworkDetailScreen(
                                 editing = true
                             },
                         ) {
-                            Icon(HugeIcons.PencilEdit02, contentDescription = "编辑")
+                            AppIcon(HugeIcons.PencilEdit02, contentDescription = "编辑")
                         }
                     }
                     Box {
                         IconButton(onClick = { menuOpen = true }) {
-                            Icon(HugeIcons.MoreVertical, contentDescription = "更多")
+                            AppIcon(HugeIcons.MoreVertical, contentDescription = "更多")
                         }
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                             DropdownMenuItem(
@@ -663,11 +663,12 @@ private fun HomeworkMetaCard(
                 .padding(horizontal = 14.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(
+            AppIcon(
                 imageVector = HugeIcons.Calendar03,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                 modifier = Modifier.size(18.dp),
+                size = 18.dp,
             )
             Spacer(Modifier.width(10.dp))
             Text(

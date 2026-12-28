@@ -2,6 +2,7 @@ package edu.jxslu.schedule.ui.me
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -118,6 +119,7 @@ fun SettingsScreen(
                         windowInsets = WindowInsets.statusBars,
                         backIcon = HugeIcons.ArrowLeft01,
                         transparent = true,
+                        backdrop = pageBackdrop,
                     )
                 }
             } else {
@@ -141,6 +143,8 @@ fun SettingsScreen(
                     if (apple) {
                         Modifier
                             .layerBackdrop(pageBackdrop)
+                            // 底色录进捕获层：返回钮采到页面底色 + 背后内容，不会发灰。
+                            .background(MaterialTheme.colorScheme.background)
                             .scrollEdgeContentFade(
                                 progress = { glassEdge.value },
                                 headerHeight = barHeight,

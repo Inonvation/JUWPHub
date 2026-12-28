@@ -1,4 +1,5 @@
 package edu.jxslu.schedule.ui.toolbox
+import edu.jxslu.schedule.ui.common.AppIcon
 import edu.jxslu.schedule.ui.common.AppTopBar
 
 import androidx.compose.foundation.layout.Arrangement
@@ -15,7 +16,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import edu.jxslu.schedule.ui.common.AppButton as Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import edu.jxslu.schedule.ui.common.AppOutlinedTextField as OutlinedTextField
@@ -150,7 +150,7 @@ fun CainiaoQueryScreen(onBack: () -> Unit) {
                     trailingIcon = {
                         if (input.isNotEmpty()) {
                             IconButton(onClick = { input = "" }) {
-                                Icon(HugeIcons.Cancel01, contentDescription = "清空输入")
+                                AppIcon(HugeIcons.Cancel01, contentDescription = "清空输入")
                             }
                         }
                     },
@@ -215,7 +215,7 @@ fun CainiaoQueryScreen(onBack: () -> Unit) {
                                 }
                             },
                         ) {
-                            Icon(HugeIcons.Cancel01, contentDescription = "删除这条历史")
+                            AppIcon(HugeIcons.Cancel01, contentDescription = "删除这条历史")
                         }
                     }
                 }

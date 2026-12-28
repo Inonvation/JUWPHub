@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -27,6 +26,7 @@ import edu.jxslu.schedule.domain.GuessPick
 import edu.jxslu.schedule.domain.GuessSource
 import edu.jxslu.schedule.domain.GuessTarget
 import edu.jxslu.schedule.ui.common.AppCard
+import edu.jxslu.schedule.ui.common.AppIcon
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.ChevronRight
 import me.rerere.hugeicons.stroke.QrCodeScan
@@ -79,11 +79,12 @@ fun GuessYouWantCard(
                         .background(primary.copy(alpha = 0.10f)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(
+                    AppIcon(
                         imageVector = HugeIcons.QrCodeScan,
                         contentDescription = null,
                         tint = primary,
                         modifier = Modifier.size(18.dp),
+                        size = 18.dp,
                     )
                 }
             }
@@ -114,11 +115,12 @@ fun GuessYouWantCard(
                 }
             }
             Spacer(Modifier.width(8.dp))
-            Icon(
+            AppIcon(
                 imageVector = HugeIcons.ChevronRight,
                 contentDescription = null,
                 tint = onSurface.copy(alpha = 0.35f),
                 modifier = Modifier.size(18.dp),
+                size = 18.dp,
             )
         }
     }
