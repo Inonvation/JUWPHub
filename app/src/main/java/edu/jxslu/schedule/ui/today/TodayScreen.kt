@@ -264,15 +264,17 @@ fun TodayScreen(
             // 属于非组合 lambda；Graph 是单例快路径，每次重组取一次的成本可以忽略。
             // 冷启动的落盘提示也算「有骑行」（`rideHint`，2026-11-18）：否则第一帧会先推一次
             // 快趣、订单回包到了再换卡，推荐卡在进页后自己跳一次。
-            kvcxRideActive = runCatching { Graph.kvcxRide(LocalContext.current) }
-                .getOrNull()
-                ?.let { controller ->
-                    combine(
-                        controller.state.map { it.ride != null }.distinctUntilChanged(),
-                        controller.rideHint,
-                    ) { riding, hint -> riding || hint }
-                }
-                ?: flowOf(false),
+            kvcxRideActive = LocalContext.current.let { ctx ->
+                runCatching { Graph.kvcxRide(ctx) }
+                    .getOrNull()
+                    ?.let { controller ->
+                        combine(
+                            controller.state.map { it.ride != null }.distinctUntilChanged(),
+                            controller.rideHint,
+                        ) { riding, hint -> riding || hint }
+                    }
+                    ?: flowOf(false)
+            },
             // 快趣使用方式 / 免费计时起点：VM 首帧同步读真值，见 TodayViewModel.ebikeFirstFrame。
             // 页面不再各自订阅 DataStore 冷流——那正是「切 Tab 时服务卡晚一帧、整列卡片跳一下」的来路。
             ebikePrefs = Graph.displayPrefs(LocalContext.current),
@@ -934,7 +936,7 @@ fun TodayScreen(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .padding(top = topInset),
-                threshold = TodayPullRefreshThreshold,
+                maxDistance = TodayPullRefreshThreshold,
             )
         }
     }

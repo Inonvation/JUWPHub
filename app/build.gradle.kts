@@ -1,8 +1,8 @@
 import java.util.Properties
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
     id("org.jetbrains.kotlin.plugin.serialization")
     id("com.google.devtools.ksp")
@@ -28,32 +28,38 @@ val releaseStoreFile = keystoreProps.getProperty("storeFile")
 
 android {
     namespace = "edu.jxslu.schedule"
-    // compileSdk 36（Android 16）：倒计时通知要上灵动岛，用的是系统标准的 Live Updates
-    // （promoted ongoing notification）——`NotificationCompat.setRequestPromotedOngoing` /
-    // `setShortCriticalText` 要 androidx.core 1.17，而它的 AAR 元数据要求 compileSdk 36
-    // 与 AGP 8.9.1（见 DESIGN §3.9「灵动岛」）。targetSdk 一并跟到 36：官方示例与
-    // RikkaHub（同机型同 ROM 已跑通）都是 36+。
-    compileSdk = 36
+    // compileSdk 37.1（Android 17）：Glasmio 0.1.7 的 AAR 元数据要求 minCompileSdk=37.1。
+    // 用 AGP 9 的新 DSL 指定 minorApiLevel；targetSdk 先保持 36，行为变更后置。
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
         applicationId = "edu.jxslu.schedule"
-        minSdk = 26
+        // Glasmio 0.1.7（仿 iOS 液态玻璃）AAR 的 minSdkVersion=31；Android 8–11 不再支持。
+        minSdk = 31
         targetSdk = 36
         versionCode = 38
         versionName = "3.8.0"
 
         // 只发 64 位（2026-11-18）：高德 3dmap 带 arm64 19.1MB + v7a 12.8MB 两个 .so，
         // 两个都留 release 是 22.5MB，砍掉 v7a 回到 ~15MB（§5 的体积目标）。
-        // minSdk 26 的设备绝大多数是 64 位；真要支持 32 位老机，把这条去掉即可。
+        // 只发 64 位；真要支持 32 位老机，把这条去掉即可。
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
+    }
 
-        // 只留中英（2026-11-06）：androidx / material3 / glance 会带进 89 个 locale，
-        // 实测 resources.arsc 里 88% 的 string 值是外语，本项目纯中文用不上。
-        // AGP 8.9 还没有 `androidResources.localeFilters`（8.13 才有），只能用这个已弃用的口子；
-        // 升到 AGP 8.13+ 时改过去，别两个都留。
-        resourceConfigurations += listOf("zh", "en")
+    // 只留中英（2026-11-06）：androidx / material3 / glance 会带进 89 个 locale，
+    // 实测 resources.arsc 里 88% 的 string 值是外语，本项目纯中文用不上。
+    androidResources {
+        localeFilters += listOf("zh", "en")
+        // glasmio-icons 0.1.7 的 AAR 带整套 SF Symbols 目录（assets/glasmio/sfcompose/*.sfc，
+        // 约 90MB）。本项目用 HugeIcons + Glasmio 默认 Material resolver，不用 SF Symbols：
+        // 打包时排除，既控制体积也避免再分发 Apple 资产。
+        ignoreAssetsPatterns += "!*.sfc"
     }
 
     signingConfigs {
@@ -121,9 +127,6 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions {
-        jvmTarget = "17"
-    }
     buildFeatures {
         compose = true
         // 「关于」卡片用 BuildConfig.VERSION_NAME 取版本，不再手写字符串
@@ -131,20 +134,38 @@ android {
     }
     sourceSets {
         getByName("main") {
-            assets.srcDir(layout.buildDirectory.dir("generated/announceAssets"))
+            // AGP 9 的 Android SourceSet API 不再接受 Provider，先取 File 再加入；
+            // 生成任务依赖由下面的 preBuild.dependsOn(syncAnnounceFeedAssets) 保证。
+            assets.directories.add(layout.buildDirectory.dir("generated/announceAssets").get().asFile.absolutePath)
         }
     }
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
+            // Glasmio 的许可文本在仓库 THIRD_PARTY_NOTICES.md 与应用 assets/licenses 里保留一份，
+            // AAR 内的重复副本不再重复打包。
+            excludes += "/META-INF/glasmio/**"
+            excludes += "/META-INF/Glasmio-*"
+        }
+        dex {
+            // 与 MeiloX 一致：dex 在 APK 内走 deflate（安装时解压一次），下载体积优先。
+            useLegacyPackaging = true
         }
         jniLibs {
+            // 未使用 Glasmio 的 liquid menu morph，SDF 原生库不打包（约 134KB 压缩）。
+            excludes += "**/libglasmio_liquid_menu_sdf.so"
             // 高德 3dmap 的两个 .so 合计 32MB（arm64 19.1 + v7a 12.8）。AGP 默认把它们
             // **不压缩**塞进 APK（为了安装后直接 mmap），实测 release 从 5.4MB 涨到 40.8MB。
             // 打开 legacy 打包后 .so 走 deflate：APK 回到十几 MB，代价是安装时解压一次、
             // 磁盘上多占一份。对分发的 APK 来说下载体积优先（2026-11-17 实测）。
             useLegacyPackaging = true
         }
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget = JvmTarget.JVM_17
     }
 }
 
@@ -160,48 +181,49 @@ ksp {
 }
 
 dependencies {
-    val composeBom = platform("androidx.compose:compose-bom:2024.10.00")
+    val composeBom = platform("androidx.compose:compose-bom:2026.12.00")
     implementation(composeBom)
 
-    // 1.17.0 起有 NotificationCompat.setRequestPromotedOngoing / setShortCriticalText
-    // （倒计时通知上灵动岛用，DESIGN §3.9）。它的 AAR 元数据要求 compileSdk 36 + AGP 8.9.1，
-    // 所以这次工具链一起抬；别升到 1.18+（那要 compileSdk 36.1）。
-    implementation("androidx.core:core-ktx:1.17.0")
-    implementation("androidx.activity:activity-compose:1.9.3")
-    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
-    implementation("androidx.navigation:navigation-compose:2.8.4")
+    // compileSdk 37.1 后对齐 MeiloX 的 AndroidX 版本组合。
+    implementation("androidx.core:core-ktx:1.20.0")
+    implementation("androidx.activity:activity-compose:1.13.1")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.11.1")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
+    implementation("androidx.navigation:navigation-compose:2.10.2")
 
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.material3:material3")
-    // material-icons-extended 已移除（2026-12-12）：全仓只用到 History 与 FileDownload
-    // 两个扩展图标，已换成 HugeIcons 的同名图标。其余用到的（Close / Refresh / Settings /
-    // Search / Share / Home / Add / Check / Delete / KeyboardArrowDown / ArrowBack）都在
-    // material3 传递带进来的 material-icons-core 里，不额外声明。
+    // material3 1.5 不再传递 material-icons-core；本仓仍用 Icons.Filled/AutoMirrored 的基础图标，
+    // 显式声明（BOM 2026.12.00 管版本为 1.7.8）。
+    implementation("androidx.compose.material:material-icons-core")
+
+    // 仿 iOS 主题：Glasmio 0.1.7。只用 ui（传递 core/glass）；icons 的 SF Symbols 目录
+    // 不使用也不打包，scaffold/preference 未使用，不引入。
+    implementation("io.github.neoruaa.glasmio:glasmio-ui:0.1.7")
+    implementation("io.github.kyant0:capsule:2.1.3")
 
     implementation("com.squareup.retrofit2:retrofit:2.11.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     // 胖乖调试诊断用（BASIC 级，只打请求行不打 header，token/sign 不进日志）
     implementation("com.squareup.okhttp3:logging-interceptor:4.12.0")
     implementation("com.jakewharton.retrofit:retrofit2-kotlinx-serialization-converter:1.0.0")
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
 
     // 胖乖 Token 加密存储（DESIGN 4.16 决策 2）：EncryptedSharedPreferences，密钥在 Android Keystore
     implementation("androidx.security:security-crypto:1.1.0")
 
-    implementation("androidx.datastore:datastore-preferences:1.1.1")
-    implementation("androidx.room:room-runtime:2.7.1")
-    implementation("androidx.room:room-ktx:2.7.1")
-    ksp("androidx.room:room-compiler:2.7.1")
+    implementation("androidx.datastore:datastore-preferences:1.3.0")
+    implementation("androidx.room:room-runtime:2.8.5")
+    implementation("androidx.room:room-ktx:2.8.5")
+    ksp("androidx.room:room-compiler:2.8.5")
 
     // 桌面小组件（DESIGN §3.6 / §4.13）：Compose 风格 API，与项目技术栈一致。
-    // 传递引入 work-runtime（Glance 内部排更新走 androidx.startup 默认初始化）与 core-remoteviews；
-    // compose runtime 由 BOM 的 1.7.4 抬到 1.7.8（glance 的 requirement，同 1.7 线，Gradle 取高）。
+    // 先保持 1.2.0 稳定版；若与 Compose 1.13 不兼容再单独评估。
     implementation("androidx.glance:glance-appwidget:1.2.0")
     // 小组件兜底刷新：WorkManager 15 分钟周期任务（进程被杀后仍能刷）
-    implementation("androidx.work:work-runtime-ktx:2.7.1")
+    implementation("androidx.work:work-runtime-ktx:2.12.0")
 
     // 非传递：只用它的图标 AAR，不借它的依赖把 compose/core 的版本边界搅进来
     implementation("com.github.rikkahub:hugeicons-compose:1.4") {

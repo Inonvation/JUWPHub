@@ -14,7 +14,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Slider
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.SliderState
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -68,15 +70,21 @@ fun AppSlider(
         ),
         label = "appleSliderThumbScale",
     )
-    Slider(
+    val sliderState = rememberSliderState(
         value = value,
+        steps = steps,
+        trackRange = valueRange,
+    )
+    LaunchedEffect(value) {
+        if (sliderState.value != value) sliderState.value = value
+    }
+    Slider(
+        state = sliderState,
         onValueChange = onValueChange,
         modifier = modifier,
         enabled = enabled,
         onValueChangeFinished = onValueChangeFinished,
         interactionSource = interactionSource,
-        valueRange = valueRange,
-        steps = steps,
         thumb = {
             Box(
                 modifier = Modifier
@@ -90,7 +98,7 @@ fun AppSlider(
             )
         },
         track = { state ->
-            val range = state.valueRange
+            val range = state.trackRange
             val fraction = if (range.endInclusive > range.start) {
                 ((state.value - range.start) / (range.endInclusive - range.start)).coerceIn(0f, 1f)
             } else {

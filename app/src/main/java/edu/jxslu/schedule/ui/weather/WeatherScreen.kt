@@ -175,7 +175,7 @@ fun WeatherScreen(
                     state = pullState,
                     isRefreshing = refreshHold.isRefreshing,
                     modifier = Modifier.align(Alignment.TopCenter),
-                    threshold = WeatherPullRefreshThreshold,
+                    maxDistance = WeatherPullRefreshThreshold,
                 )
             }
         }

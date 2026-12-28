@@ -64,6 +64,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
@@ -110,6 +111,11 @@ import edu.jxslu.schedule.ui.jwvw.SCHEDULE_IMPORT_CAVEAT
 import edu.jxslu.schedule.ui.reminder.DormRepairReminder
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.launch
+import io.github.neoruaa.glasmio.core.GlassAppearance
+import io.github.neoruaa.glasmio.core.LocalGlassAppearance
+import io.github.neoruaa.glasmio.glass.render.isRuntimeShaderSupported
+import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonSpec
+import io.github.neoruaa.glasmio.ui.GlasmioAlertDialog
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -147,6 +153,7 @@ import edu.jxslu.schedule.ui.theme.apple.AppleDockOuterHorizontalPaddingDp
 import edu.jxslu.schedule.ui.theme.apple.AppleFilledTabIcons
 import edu.jxslu.schedule.ui.theme.apple.AppleMaterialTier
 import edu.jxslu.schedule.ui.theme.apple.AppleTheme
+import edu.jxslu.schedule.ui.theme.apple.appleGlassPolicy
 import edu.jxslu.schedule.ui.theme.apple.LocalAppleMaterialTier
 import edu.jxslu.schedule.ui.theme.apple.LocalAppleBackdrop
 import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
@@ -533,7 +540,8 @@ private fun readThemeSnapshotBlocking(): ThemeSnapshot = startupSnapshotBlocking
  */
 @Composable
 internal fun JuwRoot(content: @Composable () -> Unit) {
-    val prefs by Graph.repository(LocalContext.current).displayPrefs
+    val context = LocalContext.current
+    val prefs by Graph.repository(context).displayPrefs
         .collectAsStateWithLifecycle(initialValue = null)
     // 真值到达前用进程快照兜首帧（不是默认值，见 ThemeSnapshot 的 KDoc）
     val snapshot = themeSnapshot ?: readThemeSnapshotBlocking().also { themeSnapshot = it }
@@ -552,6 +560,34 @@ internal fun JuwRoot(content: @Composable () -> Unit) {
         ThemeMode.Dark -> true
         ThemeMode.System -> isSystemInDarkTheme()
     }
+    // Glasmio 0.1.7：Android 13+（API 33）才支持 AGSL 折射/玻璃材质；
+    // Android 12/12L 强制关闭 Liquid Glass 并开启「降低透明度」，与 MeiloX 同口径。
+    val shaderEffectsSupported = isRuntimeShaderSupported()
+    val glassPolicy = remember(
+        shaderEffectsSupported,
+        prefs?.liquidGlassEnabled,
+        prefs?.reduceTransparency,
+    ) {
+        appleGlassPolicy(
+            shaderEffectsSupported = shaderEffectsSupported,
+            liquidGlassEnabled = prefs?.liquidGlassEnabled ?: true,
+            reduceTransparency = prefs?.reduceTransparency ?: false,
+        )
+    }
+    val glassAppearance = remember(glassPolicy) {
+        GlassAppearance(
+            liquidGlassEnabled = glassPolicy.liquidGlassEnabled,
+            reduceTransparency = glassPolicy.reduceTransparency,
+        )
+    }
+    var legacyGlassNoticeDismissed by rememberSaveable { mutableStateOf(false) }
+    val showLegacyGlassNotice = themeStyle == ThemeStyle.Apple && !shaderEffectsSupported &&
+        !legacyGlassNoticeDismissed && prefs?.legacyGlassNoticeShown != true
+    val scope = rememberCoroutineScope()
+    val dismissLegacyGlassNotice: () -> Unit = {
+        legacyGlassNoticeDismissed = true
+        scope.launch { Graph.repository(context).setLegacyGlassNoticeShown() }
+    }
     // 动态取色默认关；关着时用内置配色里选中的那套（默认晴空蓝），开着才跟壁纸
     JuwTheme(
         darkTheme = darkTheme,
@@ -560,18 +596,34 @@ internal fun JuwRoot(content: @Composable () -> Unit) {
     ) {
         // 苹果风从 JuwRoot 统一包住全部窗口（主界面 / 设置 / 二级页 / 独立 Activity），
         // 避免每个页面各自判断 themeStyle；默认主题直接透传，不改变原 Material3 树。
-        AppleTheme(enabled = themeStyle == ThemeStyle.Apple) {
-            // 字体缩放锁定（「固定字体大小」，默认开）：全 App 唯一的字形缩放覆盖点。
-            // 立即生效：开关一动，displayPrefs 发射，这里跟着重组
-            ProvideFixedFontScale(locked = fontScaleLocked) {
-                // VPN / 代理拦截（2026-12-12）：blocked 时不组合业务树，WebView / 高德地图 /
-                // ViewModel 的初始化请求都不会发生；中途切 blocked 时已有的 WebView 随
-                // AndroidView 的 onRelease 销毁。正常（无 VPN）时零额外节点。
-                VpnBlockHost {
-                    // 预报名仪表板（DESIGN §4.45，2026-10-21）：JuwRoot 是全 App 共用根，
-                    // 主窗口与设置等独立窗口都会弹；与内容同级，弹层压在页面之上。
-                    edu.jxslu.schedule.ui.wenqu.WenquPreregDashboardHost()
-                    content()
+        CompositionLocalProvider(LocalGlassAppearance provides glassAppearance) {
+            AppleTheme(enabled = themeStyle == ThemeStyle.Apple) {
+                if (showLegacyGlassNotice) {
+                    GlasmioAlertDialog(
+                        onDismissRequest = dismissLegacyGlassNotice,
+                        visible = true,
+                        title = stringResource(R.string.apple_legacy_glass_notice_title),
+                        message = stringResource(R.string.apple_legacy_glass_notice_message),
+                        buttons = listOf(
+                            GlasmioAlertButtonSpec(
+                                label = stringResource(android.R.string.ok),
+                                onClick = dismissLegacyGlassNotice,
+                            ),
+                        ),
+                    )
+                }
+                // 字体缩放锁定（「固定字体大小」，默认开）：全 App 唯一的字形缩放覆盖点。
+                // 立即生效：开关一动，displayPrefs 发射，这里跟着重组
+                ProvideFixedFontScale(locked = fontScaleLocked) {
+                    // VPN / 代理拦截（2026-12-12）：blocked 时不组合业务树，WebView / 高德地图 /
+                    // ViewModel 的初始化请求都不会发生；中途切 blocked 时已有的 WebView 随
+                    // AndroidView 的 onRelease 销毁。正常（无 VPN）时零额外节点。
+                    VpnBlockHost {
+                        // 预报名仪表板（DESIGN §4.45，2026-10-21）：JuwRoot 是全 App 共用根，
+                        // 主窗口与设置等独立窗口都会弹；与内容同级，弹层压在页面之上。
+                        edu.jxslu.schedule.ui.wenqu.WenquPreregDashboardHost()
+                        content()
+                    }
                 }
             }
         }

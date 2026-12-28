@@ -52,7 +52,7 @@
 
 ## 🛠 开发
 
-环境：JDK 17 · Android SDK 36 · Gradle Wrapper 8.11.1（随仓库配置，minSdk 26 / targetSdk 36）。
+环境：JDK 21 · Android SDK 37.1 · Gradle Wrapper 9.6.0（随仓库配置，minSdk 31 / targetSdk 36）。
 
 ```bash
 ./gradlew.bat :app:testDebugUnitTest :app:assembleDebug   # 单测 + Debug 包
@@ -92,3 +92,5 @@
 Copyright (C) 2026 Inonvation。本项目以 [GPL-3.0](LICENSE) 发布。
 
 你可以自由使用、修改、分发；分发修改版或衍生作品时，必须同样以 GPL-3.0 开放源码。
+
+第三方组件声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。仿 iOS 主题使用 Glasmio（Apache-2.0）与 Capsule（Apache-2.0），许可证文本在 `third_party/`。

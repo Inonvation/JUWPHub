@@ -118,10 +118,13 @@ class ScheduleRepository(
         val useMode: EbikeUseMode,
     )
 
-    /** 页面外壳类偏好的收拢切片：底栏形态（§4.22）与启动页（§3.3）。 */
+    /** 页面外壳类偏好的收拢切片：底栏形态（§4.22）、启动页（§3.3）与苹果风玻璃外观。 */
     private data class ShellPrefs(
         val floatingNavBar: Boolean,
         val startPage: StartPage,
+        val liquidGlassEnabled: Boolean,
+        val reduceTransparency: Boolean,
+        val legacyGlassNoticeShown: Boolean,
     )
 
     /** 杂项单值的收拢切片：校园卡开关 + 字体缩放锁定 + 百宝箱 + VPN 检测开关（combine 上限同款处理）。 */
@@ -206,6 +209,9 @@ class ScheduleRepository(
         combine(
             prefs.floatingNavBar,
             prefs.startPage,
+            prefs.liquidGlassEnabled,
+            prefs.reduceTransparency,
+            prefs.legacyGlassNoticeShown,
             ::ShellPrefs,
         ),
     ) { global, ebike, misc, p, shell ->
@@ -224,6 +230,9 @@ class ScheduleRepository(
             vpnGuardEnabled = misc.vpnGuardEnabled,
             floatingNavBar = shell.floatingNavBar,
             startPage = shell.startPage,
+            liquidGlassEnabled = shell.liquidGlassEnabled,
+            reduceTransparency = shell.reduceTransparency,
+            legacyGlassNoticeShown = shell.legacyGlassNoticeShown,
             // 遗留单开关也一并透出，与实际存储保持一致，免得读了它的人拿到陈旧值。
             // **这个字段不能删**：它是导出格式（`TimetablePrefs`）的一部分，拾光侧可能读它；
             // 删了镜像会让「用户关掉周末」在导出文件里永远写成 true（2026-11-06 复核）。
@@ -468,6 +477,15 @@ class ScheduleRepository(
 
     /** 主题风格（2026-12-17）：默认原 Material3；苹果风由 JuwRoot 全局启用，即时生效。 */
     suspend fun setThemeStyle(value: ThemeStyle) = prefs.setThemeStyle(value)
+
+    /** 苹果风液态玻璃总开关（仅 Apple 风格生效）。 */
+    suspend fun setLiquidGlassEnabled(value: Boolean) = prefs.setLiquidGlassEnabled(value)
+
+    /** 降低透明度（Android 12/12L 上运行时强制开启，不响应开关）。 */
+    suspend fun setReduceTransparency(value: Boolean) = prefs.setReduceTransparency(value)
+
+    /** 标记 Android 12/12L 外观兼容提示已弹过（只弹一次）。 */
+    suspend fun setLegacyGlassNoticeShown() = prefs.setLegacyGlassNoticeShown()
 
     /** 悬浮导航栏（DESIGN §4.22）：底栏半透明磨砂，课表背景图透到屏幕底部。默认关。 */
     suspend fun setFloatingNavBar(value: Boolean) = prefs.setFloatingNavBar(value)

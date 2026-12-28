@@ -109,7 +109,7 @@ abstract class JuwDatabase : RoomDatabase() {
                 db.execSQL(
                     "INSERT INTO timetables (id, name, createdAt, sortOrder, slotsCustomized, prefsJson) " +
                         "VALUES (1, '我的课表', ?, 0, 0, ?)",
-                    arrayOf(System.currentTimeMillis(), TimetablePrefs().encode()),
+                    arrayOf<Any>(System.currentTimeMillis(), TimetablePrefs().encode()),
                 )
 
                 db.execSQL(

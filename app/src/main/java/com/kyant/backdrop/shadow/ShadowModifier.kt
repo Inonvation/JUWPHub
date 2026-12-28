@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.nativePaint
 import androidx.compose.ui.graphics.layer.CompositingStrategy
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -129,7 +130,7 @@ internal class ShadowNode(
     private fun DrawScope.configurePaint(shadow: Shadow) {
         paint.color = shadow.color
         val blurRadius = shadow.radius.toPx()
-        paint.asFrameworkPaint().maskFilter =
+        paint.nativePaint.maskFilter =
             if (blurRadius > 0f) {
                 BlurMaskFilter(blurRadius, BlurMaskFilter.Blur.NORMAL)
             } else {

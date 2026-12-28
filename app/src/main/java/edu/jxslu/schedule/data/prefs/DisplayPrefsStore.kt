@@ -147,6 +147,21 @@ class DisplayPrefsStore(internal val context: Context) {
         ThemeStyle.fromId(p[KEY_THEME_STYLE])
     }
 
+    /** 苹果风液态玻璃总开关。默认开；Android 12/12L 上由调用方按运行时能力强制降级。 */
+    val liquidGlassEnabled: Flow<Boolean> = context.displayDataStore.data.map { p ->
+        p[KEY_LIQUID_GLASS_ENABLED] ?: true
+    }
+
+    /** 降低透明度。默认关；Android 12/12L 上运行时强制为 true。 */
+    val reduceTransparency: Flow<Boolean> = context.displayDataStore.data.map { p ->
+        p[KEY_REDUCE_TRANSPARENCY] ?: false
+    }
+
+    /** Android 12/12L 外观兼容提示是否已经弹过。默认 false（只弹一次）。 */
+    val legacyGlassNoticeShown: Flow<Boolean> = context.displayDataStore.data.map { p ->
+        p[KEY_LEGACY_GLASS_NOTICE_SHOWN] ?: false
+    }
+
     /** 悬浮导航栏（DESIGN §4.22）。默认关：不透明底栏是既有观感，用户显式开启才改。 */
     val floatingNavBar: Flow<Boolean> = context.displayDataStore.data.map { p ->
         p[KEY_FLOATING_NAV_BAR] ?: false
@@ -1442,6 +1457,14 @@ class DisplayPrefsStore(internal val context: Context) {
 
     suspend fun setThemeStyle(value: ThemeStyle) {
         context.displayDataStore.edit { it[KEY_THEME_STYLE] = value.id }
+    }
+
+    suspend fun setLiquidGlassEnabled(value: Boolean) = put(KEY_LIQUID_GLASS_ENABLED, value)
+
+    suspend fun setReduceTransparency(value: Boolean) = put(KEY_REDUCE_TRANSPARENCY, value)
+
+    suspend fun setLegacyGlassNoticeShown() {
+        context.displayDataStore.edit { it[KEY_LEGACY_GLASS_NOTICE_SHOWN] = true }
     }
 
     suspend fun setFloatingNavBar(value: Boolean) = put(KEY_FLOATING_NAV_BAR, value)

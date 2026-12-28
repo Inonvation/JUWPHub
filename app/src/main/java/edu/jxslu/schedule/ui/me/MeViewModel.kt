@@ -448,6 +448,16 @@ class MeViewModel(private val repo: ScheduleRepository) : ViewModel() {
         viewModelScope.launch { repo.setThemeStyle(value) }
     }
 
+    /** 苹果风液态玻璃总开关（仅 Apple 风格生效）。 */
+    fun setLiquidGlassEnabled(value: Boolean) {
+        viewModelScope.launch { repo.setLiquidGlassEnabled(value) }
+    }
+
+    /** 降低透明度（Android 12/12L 上强制开启，不响应开关）。 */
+    fun setReduceTransparency(value: Boolean) {
+        viewModelScope.launch { repo.setReduceTransparency(value) }
+    }
+
     /** 悬浮导航栏（DESIGN §4.22）。 */
     fun setFloatingNavBar(value: Boolean) {
         viewModelScope.launch { repo.setFloatingNavBar(value) }

@@ -29,4 +29,7 @@
     <string name="tile_pay_code_label">付款码</string>
     <string name="tile_qiekj_water_label">胖乖开水</string>
     <string name="tile_qzxy_water_label">趣智开水</string>
+    <!-- 仿 iOS 主题：Android 12/12L 的液态玻璃降级提示（首次启动弹一次）。 -->
+    <string name="apple_legacy_glass_notice_title">Android 12 外观兼容</string>
+    <string name="apple_legacy_glass_notice_message">此设备始终开启「降低透明度」，液态玻璃、渐进模糊与玻璃折射需要 Android 13 或更高版本。</string>
 </resources>

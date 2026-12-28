@@ -63,6 +63,7 @@ import edu.jxslu.schedule.ui.common.rememberAppHaptics
 import edu.jxslu.schedule.ui.common.showNotice
 import edu.jxslu.schedule.ui.me.MeViewModel
 import edu.jxslu.schedule.ui.theme.paletteSwatch
+import io.github.neoruaa.glasmio.glass.render.isRuntimeShaderSupported
 import kotlinx.coroutines.launch
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Blur
@@ -92,6 +93,7 @@ fun AppearanceSettingsScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     // 主题风格重启生效：这里看的是当前进程真正生效的冻结值，不是刚选中待重启的落盘值。
     val appleStyle = effectiveThemeStyleBlocking() == ThemeStyle.Apple
+    val shaderEffectsSupported = isRuntimeShaderSupported()
     // 「猜你想用」开关（DESIGN §4.51）：单独一条流，不掺进 displayPrefs 合并模型
     val guessEnabled by viewModel.guessYouWantEnabled.collectAsStateWithLifecycle()
     val haptics = rememberAppHaptics()
@@ -186,6 +188,38 @@ fun AppearanceSettingsScreen(
                     icon = HugeIcons.TextFont,
                     iconTone = SettingIconTone.Gray,
                 )
+            }
+
+            if (appleStyle) {
+                SettingsSection(title = "液态玻璃") {
+                    SettingSwitchRow(
+                        title = "Liquid Glass",
+                        subtitle = if (!shaderEffectsSupported) {
+                            "需要 Android 13 或更高版本"
+                        } else {
+                            "液态玻璃材质与折射效果"
+                        },
+                        checked = shaderEffectsSupported && state.displayPrefs.liquidGlassEnabled,
+                        onCheckedChange = viewModel::setLiquidGlassEnabled,
+                        icon = HugeIcons.Blur,
+                        iconTone = SettingIconTone.Blue,
+                        enabled = shaderEffectsSupported && !state.displayPrefs.reduceTransparency,
+                    )
+                    SettingSwitchRow(
+                        title = "降低透明度",
+                        subtitle = if (!shaderEffectsSupported) {
+                            "Android 12 / 12L 上始终开启"
+                        } else {
+                            "关闭玻璃折射，提升文字可读性"
+                        },
+                        checked = !shaderEffectsSupported || state.displayPrefs.reduceTransparency,
+                        onCheckedChange = viewModel::setReduceTransparency,
+                        icon = HugeIcons.Blur,
+                        iconTone = SettingIconTone.Gray,
+                        enabled = shaderEffectsSupported,
+                        dimWhenDisabled = false,
+                    )
+                }
             }
 
             SettingsSection(title = "导航与悬浮") {

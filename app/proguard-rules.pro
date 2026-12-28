@@ -1,3 +1,8 @@
+# R8：把未 keep 的类重打包到单包，并允许改访问修饰符，减少 dex 类型名/常量池开销。
+# 被 keep 的反射面（Retrofit 接口、序列化模型、高德/支付宝 SDK、JS Bridge）不受影响。
+-repackageclasses 'o'
+-allowaccessmodification
+
 # Retrofit / OkHttp / kotlinx-serialization
 # 属性：Retrofit 全靠反射读它们——少一个都会在运行期才炸
 # （生成方法体、参数注解、以及 suspend 方法的泛型签名）

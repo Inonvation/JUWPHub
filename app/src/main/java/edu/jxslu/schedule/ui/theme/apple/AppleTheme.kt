@@ -1,22 +1,28 @@
 package edu.jxslu.schedule.ui.theme.apple
 
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Shapes
-import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
+import com.kyant.capsule.ContinuousRoundedRectangle
 import edu.jxslu.schedule.ui.theme.JuwTypography
 import edu.jxslu.schedule.ui.theme.LocalSemanticColors
 import edu.jxslu.schedule.ui.theme.SemanticColors
+import io.github.neoruaa.glasmio.core.GlasmioShapes
+import io.github.neoruaa.glasmio.core.GlasmioTheme
+import io.github.neoruaa.glasmio.core.LocalGlassAppearance
+import io.github.neoruaa.glasmio.core.LocalGlassDimensions
+import io.github.neoruaa.glasmio.core.defaultGlassColors
+import io.github.neoruaa.glasmio.glass.LocalGlassBackdrop
+import io.github.neoruaa.glasmio.glass.render.backdrops.rememberCanvasBackdrop
 
 /**
  * 苹果风主题（2026-12-17，现由 JuwRoot 统一包住全部窗口）。
@@ -29,8 +35,8 @@ import edu.jxslu.schedule.ui.theme.SemanticColors
 internal val LocalAppleStyle = staticCompositionLocalOf { false }
 
 internal object AppleStyle {
-    /** 苹果风卡片圆角：22dp，比原描边卡的 14dp 大一档。 */
-    val CardShape = RoundedCornerShape(22.dp)
+    /** 苹果风卡片圆角：22dp 连续圆角（Glasmio / capsule），比原描边卡的 14dp 大一档。 */
+    val CardShape = ContinuousRoundedRectangle(22.dp)
 
     /** iOS 系统蓝：只给选中态和高亮，不作为全局主色。 */
     fun accent(dark: Boolean): Color = appleColors(dark).tint
@@ -41,6 +47,25 @@ internal object AppleStyle {
 
 /** 苹果风的浅 / 深色方案；独立成函数，测试可以直接钉住“主色必须是中性色”。 */
 internal fun appleColorScheme(dark: Boolean): ColorScheme = if (dark) AppleDark else AppleLight
+
+/** 苹果风玻璃在当前设备上的实际生效策略（API 31/32 强制降级，见 [appleGlassPolicy]）。 */
+internal data class AppleGlassPolicy(
+    val liquidGlassEnabled: Boolean,
+    val reduceTransparency: Boolean,
+)
+
+/**
+ * Glasmio 0.1.7 的 AGSL 折射/玻璃材质需要 Android 13+（API 33）。
+ * 不支持时强制关闭 Liquid Glass、强制开启「降低透明度」，与 MeiloX 同口径。
+ */
+internal fun appleGlassPolicy(
+    shaderEffectsSupported: Boolean,
+    liquidGlassEnabled: Boolean,
+    reduceTransparency: Boolean,
+): AppleGlassPolicy = AppleGlassPolicy(
+    liquidGlassEnabled = shaderEffectsSupported && liquidGlassEnabled,
+    reduceTransparency = !shaderEffectsSupported || reduceTransparency,
+)
 
 @Composable
 internal fun AppleTheme(
@@ -55,14 +80,22 @@ internal fun AppleTheme(
     val colorScheme = appleColorScheme(dark)
     val colors = appleColors(dark)
     val materialTier = rememberAppleMaterialTier()
-    MaterialTheme(
+    val glassColors = remember(dark, colors.tint) {
+        defaultGlassColors(isDark = dark, accent = colors.tint)
+    }
+    val glassBackdrop = rememberCanvasBackdrop(glassColors.groupedBackground)
+    GlasmioTheme(
+        isDark = dark,
         colorScheme = colorScheme,
-        // 字号与默认主题完全一致：此前 AppleTypography 把 title/body/label 普遍放大 1~3sp，
-        // 全局启用后会让所有页面文字发胀，苹果风只保留配色、圆角与玻璃质感。
+        // 字号与默认主题完全一致：苹果风只保留配色、连续圆角与 Glasmio 玻璃质感。
         typography = JuwTypography,
-        shapes = AppleShapes,
+        colors = glassColors,
+        appearance = LocalGlassAppearance.current,
+        dimensions = LocalGlassDimensions.current,
+        shapes = AppleGlasmioShapes,
     ) {
         CompositionLocalProvider(
+            LocalGlassBackdrop provides glassBackdrop,
             LocalContentColor provides colorScheme.onBackground,
             LocalAppleStyle provides true,
             LocalAppleColors provides colors,
@@ -157,10 +190,10 @@ private val AppleDarkSemantic = SemanticColors(
     warning = Color(0xFFFF9F0A),
 )
 
-private val AppleShapes = Shapes(
-    extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(22.dp),
-    extraLarge = RoundedCornerShape(28.dp),
+private val AppleGlasmioShapes = GlasmioShapes(
+    extraSmall = ContinuousRoundedRectangle(2.dp),
+    small = ContinuousRoundedRectangle(4.dp),
+    medium = ContinuousRoundedRectangle(8.dp),
+    large = ContinuousRoundedRectangle(16.dp),
+    extraLarge = ContinuousRoundedRectangle(32.dp),
 )

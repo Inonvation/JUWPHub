@@ -1,0 +1,20 @@
+﻿# 第三方开源声明
+
+JUWPHub 以 GPL-3.0 发布。下列第三方组件按各自许可证使用：
+
+| 组件 | 版本 / 来源 | 许可证 | 说明 |
+| --- | --- | --- | --- |
+| Glasmio | `io.github.neoruaa.glasmio:glasmio-ui:0.1.7` | Apache-2.0 | 仿 iOS 主题框架（主题、玻璃材质、开关、分段控件、弹窗）。许可证见 [third_party/glasmio/LICENSE](third_party/glasmio/LICENSE) |
+| Capsule | `io.github.kyant0:capsule:2.1.3` | Apache-2.0 | 连续圆角形状（`ContinuousRoundedRectangle`）。许可证见 [third_party/capsule/LICENSE](third_party/capsule/LICENSE) |
+| Kyant Backdrop | `app/src/main/java/com/kyant/backdrop/`（源码内置） | Apache-2.0 | 旧苹果风玻璃组件使用。许可证与来源见 [third_party/kyant-backdrop/](third_party/kyant-backdrop/) |
+| AndroidX / Jetpack Compose / Material3 | Google | Apache-2.0 | 各 AAR 自带许可与 NOTICE |
+| HugeIcons | `com.github.rikkahub:hugeicons-compose:1.4` | 见上游仓库 | 应用图标；不引入 Glasmio 的 SF Symbols 目录 |
+| 高德地图 SDK | `com.amap.api:3dmap:10.0.600` | 高德开放平台许可 | 地图底图 |
+| 其他依赖 | 见 `app/build.gradle.kts` | 各自许可证 | Retrofit / OkHttp / kotlinx-serialization / Room / Glance / osmdroid / ZXing / 支付宝 SDK 等 |
+
+## 仿 iOS 主题相关说明
+
+- Glasmio 的完整许可与第三方声明副本在 [third_party/glasmio/](third_party/glasmio/)（含 `THIRD_PARTY_NOTICES.md` 与 `licenses/Apache-2.0.txt`）。
+- 本项目**不打包** Glasmio 的 SF Symbols 目录（`glasmio-icons` 的 `assets/glasmio/sfcompose/*.sfc`）与任何 SF Pro 字体；应用图标使用 HugeIcons 与 Material 默认图标。
+- Glasmio 的 `libglasmio_liquid_menu_sdf.so` 未使用，构建时已从 APK 排除。
+- 本项目对 Glasmio / Capsule 的使用不改变其各自许可证；分发本项目的 APK 或源码时请保留本声明与 `third_party/` 下的许可文本。

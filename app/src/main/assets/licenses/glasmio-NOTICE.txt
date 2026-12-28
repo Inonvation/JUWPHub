@@ -1,0 +1,12 @@
+Glasmio 0.1.7 (glasmio-ui)
+Copyright (c) NEORUAA
+Licensed under the Apache License, Version 2.0.
+https://github.com/NEORUAA/Glasmio
+
+Capsule 2.1.3 (io.github.kyant0:capsule)
+Copyright (c) Kyant0
+Licensed under the Apache License, Version 2.0.
+https://github.com/Kyant0/Capsule
+
+This app uses Glasmio UI components. The SF Symbols catalog assets
+(glasmio-icons assets/glasmio/sfcompose/*.sfc) are not included.

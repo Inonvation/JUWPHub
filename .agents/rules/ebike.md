@@ -989,7 +989,7 @@ min(档位上限, max(视口 × 1.2, 采样半径 × 1.5))`——放大到 z20 �
   它用的就是这套标准 API。官方资格清单现在全满足：Standard/BigText/Call/Progress/Metric 样式之一 ·
   `ongoing` · 有 contentTitle · 无自定义 RemoteViews · 非 group summary · 不 colorized ·
   渠道非 `IMPORTANCE_MIN`——**别加 `setCustomContentView`、别把倒计时渠道降成 IMPORTANCE_MIN**，
-  那会当场取消资格。工具链代价：compileSdk 36 + AGP 8.9.1 + androidx.core 1.17（见 AGENTS 工程实况）。
+那会当场取消资格。工具链代价：compileSdk 37.1 + AGP 9.4.1 + androidx.core 1.20（见 AGENTS 工程实况）。
   两条到点提醒**不做**提升（不是 ongoing）。
 
 - **收尾顺序是不变量**（2026-11-03 修用户报的「还车成功后退后台灵动岛通知不消失、倒计时也不动」）：

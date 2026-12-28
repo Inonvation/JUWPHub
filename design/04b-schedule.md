@@ -179,7 +179,7 @@ Description = `教师：xxx`，Location = 教室；含逗号/引号的字段按 
 
 | 项 | 值 |
 |----|-----|
-| 库 | `androidx.glance:glance-appwidget:1.2.0`（要求 compileSdk 35 / AGP 8.6+ / minSdk 23，本项目 36 / 8.9.1 / 26 均满足） |
+| 库 | `androidx.glance:glance-appwidget:1.2.0`（要求 compileSdk 35 / AGP 8.6+ / minSdk 23，本项目 37.1 / 9.4.1 / 31 均满足） |
 | 刷新 | 边界闹钟（`setAlarmClock` 精确闹钟，2026-09-24 起，理由见 §3.6）+ WorkManager 15 分钟周期 + 冷启动/数据变更主动刷；后台刷新 = 写状态 + `widget.update()` 双步（光写状态不重绘），首帧快照由 `provideGlance` 直接捕获进组合。15 分钟 Worker 里追加 `LifeWidgetSync.onPeriodicTick`（电费本地镜像 + 校园卡闸门取数，2026-09-27）与 `WaterWidgetSync.onPeriodicTick`（开水两卡本地镜像 + 胖乖/趣智余额闸门取数，2026-09-28） |
 | 尺寸 | **`SizeMode.Exact`**（2026-09-20）：宿主给多少 dp 就按多少算，`LocalSize` 量实测宽高后按 `WidgetScale` 分档（Compact / List / Week）；旧版是 `SizeMode.Responsive` 四档就近吸附 |
 | 条目 | **四条（按内容拆，2026-09-27 / 2026-09-28）**：4 个 `GlanceAppWidgetReceiver`——课表（`ScheduleWidgetReceiver` + `widget_info.xml`）、合并卡（`CampusCardWidgetReceiver` + `widget_campus_info.xml`）、胖乖开水（`QiekjWaterWidgetReceiver` + `widget_water_qiekj.xml`）与趣智开水（`QzxyWaterWidgetReceiver` + `widget_water_qzxy.xml`），`updatePeriodMillis="0"`；开水两卡**固定 2×2**（`resizeMode="none"`），前两条可拖。删条目会让桌面上旧实例失效，需重新添加——原 `PowerWidgetReceiver` 当天拆出来又合并回去，若桌面上加过电费条目需手动删掉 |
@@ -193,8 +193,8 @@ Description = `教师：xxx`，Location = 教室；含逗号/引号的字段按 
 | 点击 | 课表：整卡 → 今日页、4×4 网格区 → 课表页；校园卡 → 付款码页（未开凭证 → 校园卡设置页）；电费 → 用电统计页；胖乖开水 / 趣智开水：胶囊「去开水」→ 页面并自动开水（`water_start` / `qzxy_start` + `WaterAutoStart` 一次性令牌）、整卡其余 → 页面（route extra 共 `pay_code` / `power_bill` / `campus_card` / `water` / `qzxy` / `water_start` / `qzxy_start`，消费后起 `SubpageActivity`） |
 
 **依赖影响**（加 glance 时实测）：传递引入 `androidx.work:work-runtime`、`androidx.core:core-remoteviews`，
-`androidx.compose.runtime` 由 BOM 的 1.7.4 抬到 1.7.8（同 1.7 线，`dependencyInsight` 复核通过，
-`androidx.core` 由项目显式依赖决定（2026-10-16 为倒计时上灵动岛从 1.15.0 抬到 **1.17.0**）。
+`androidx.compose.runtime` 由 Compose BOM 2026.12.00 统一到 **1.13.1**（`dependencyInsight` 复核通过），
+`androidx.core` 由项目显式依赖决定（2026-12-28 工具链升级后为 **1.20.0**）。
 HugeIcons 的 `isTransitive = false` 仍保留（只用它的图标 AAR，不让它把自己的依赖版本带进来）。
 
 ### 4.14 考试安排导入（2026-09-19，与实验课同构的 kind 扩展）

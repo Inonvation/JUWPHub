@@ -44,6 +44,12 @@ data class DisplayPrefs(
      * （进程内冻结），运行中改写只落盘，下次启动生效。
      */
     val themeStyle: ThemeStyle = ThemeStyle.Default,
+    /** 苹果风液态玻璃总开关（仅 [ThemeStyle.Apple] 生效）。默认开。 */
+    val liquidGlassEnabled: Boolean = true,
+    /** 降低透明度：关闭玻璃折射/模糊，改用不透明底。Android 12/12L 强制开启。 */
+    val reduceTransparency: Boolean = false,
+    /** Android 12/12L 外观兼容提示是否已经弹过一次（只弹一次）。 */
+    val legacyGlassNoticeShown: Boolean = false,
     /**
      * 悬浮导航栏（DESIGN §4.22）。全局项，**默认关**：底栏半透明磨砂，
      * 课表页背景图透到屏幕底部。关 = 保持原样（不透明底栏）。

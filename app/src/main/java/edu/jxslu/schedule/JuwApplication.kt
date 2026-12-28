@@ -54,8 +54,8 @@ class JuwApplication : Application(), Configuration.Provider {
      * **不要**把这里的配置改复杂（自定义 WorkerFactory 等）：按需初始化要求
      * `Application` 实现本接口，配置必须能在任何线程上廉价构造。
      */
-    override fun getWorkManagerConfiguration(): Configuration =
-        Configuration.Builder().build()
+    override val workManagerConfiguration: Configuration
+        get() = Configuration.Builder().build()
 
     override fun onCreate() {
         super.onCreate()
