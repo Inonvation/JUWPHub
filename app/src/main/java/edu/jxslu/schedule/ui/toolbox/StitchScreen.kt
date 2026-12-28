@@ -56,12 +56,17 @@ import edu.jxslu.schedule.ui.common.AppCard
 import edu.jxslu.schedule.ui.common.AppCardDivider
 import edu.jxslu.schedule.ui.common.AppNoticeVisuals
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
+import edu.jxslu.schedule.ui.common.AppleEdgePage
 import edu.jxslu.schedule.ui.common.GallerySaveResult
 import edu.jxslu.schedule.ui.common.NoticeTone
 import edu.jxslu.schedule.ui.common.SettingChoiceRow
+import edu.jxslu.schedule.ui.common.appleEdgeInnerPadding
+import edu.jxslu.schedule.ui.common.appleEdgeOuterPadding
 import edu.jxslu.schedule.ui.common.decodeUriSampled
 import edu.jxslu.schedule.ui.common.pinnedStatusBars
 import edu.jxslu.schedule.ui.common.showNotice
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
+import edu.jxslu.schedule.ui.theme.apple.rememberAppleTopBarEdgeProgress
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -109,6 +114,8 @@ fun StitchScreen(onBack: () -> Unit) {
     val statusBarRows = with(LocalDensity.current) { WindowInsets.statusBars.getTop(this) }
     // 拼接完成后自动滚回顶部看结果：按钮在页底，预览在页顶，图多时不自动滚会「点了没反应」
     val scroll = rememberScrollState()
+    val apple = LocalAppleStyle.current
+    val glassEdge = rememberAppleTopBarEdgeProgress(scroll)
 
     fun notice(message: String, tone: NoticeTone) {
         scope.launch { snackbar.showNotice(AppNoticeVisuals(message, tone = tone)) }
@@ -278,14 +285,11 @@ fun StitchScreen(onBack: () -> Unit) {
     }
     BackHandler(enabled = busy) { requestBack() }
 
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = "图片拼接",
-                onBack = requestBack,
-                windowInsets = pinnedStatusBars(),
-            )
-        },
+    AppleEdgePage(
+        title = "图片拼接",
+        onBack = requestBack,
+        progress = { glassEdge.value },
+        windowInsets = pinnedStatusBars(),
         // 主操作冻结在底部（DESIGN §4.47）：随状态切换「添加图片 / 开始拼接 / 保存·分享」
         bottomBar = {
             ToolboxActionBar(progress = busy) {
@@ -320,8 +324,9 @@ fun StitchScreen(onBack: () -> Unit) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
+                .appleEdgeOuterPadding(apple, padding)
                 .verticalScroll(scroll)
+                .appleEdgeInnerPadding(apple, padding)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {

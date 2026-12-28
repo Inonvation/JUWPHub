@@ -43,6 +43,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import edu.jxslu.schedule.Graph
@@ -57,10 +58,13 @@ import edu.jxslu.schedule.domain.TimeSlot
 import edu.jxslu.schedule.domain.compactPosition
 import edu.jxslu.schedule.domain.dayLabel
 import edu.jxslu.schedule.ui.common.AppCard
+import edu.jxslu.schedule.ui.common.AppleEdgePage
 import edu.jxslu.schedule.ui.common.PageEmpty
+import edu.jxslu.schedule.ui.common.appleEdgeOuterPadding
 import edu.jxslu.schedule.ui.common.courseColor
 import edu.jxslu.schedule.ui.common.pinnedStatusBars
 import edu.jxslu.schedule.ui.jwvw.JwWebActionButton
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.flow.collectLatest
@@ -138,21 +142,22 @@ fun JwScheduleListScreen(kind: CourseKind, onBack: () -> Unit) {
     }
     val pagerScope = rememberCoroutineScope()
 
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = title,
-                onBack = onBack,
-                windowInsets = pinnedStatusBars(),
-                backIcon = HugeIcons.ArrowLeft01,
-                actions = { JwWebActionButton(title, webUrl) },
-            )
-        },
+    val apple = LocalAppleStyle.current
+    AppleEdgePage(
+        title = title,
+        onBack = onBack,
+        // 周导航固定在顶栏下、列表在它下面：内容永远到不了顶栏下方，滚动边缘进度恒为 0
+        progress = { 0f },
+        windowInsets = pinnedStatusBars(),
+        backIcon = HugeIcons.ArrowLeft01,
+        actions = { JwWebActionButton(title, webUrl) },
     ) { padding ->
         Column(
             Modifier
                 .fillMaxSize()
-                .padding(padding),
+                .appleEdgeOuterPadding(apple, padding)
+                // 周导航不随列表滚动：苹果风下它和下面的分页整体让开顶栏，底部净空并进列表
+                .then(if (apple) Modifier.padding(top = padding.calculateTopPadding()) else Modifier),
         ) {
             WeekNavRow(
                 week = displayWeek,
@@ -209,6 +214,7 @@ fun JwScheduleListScreen(kind: CourseKind, onBack: () -> Unit) {
                             semester = semester,
                             plan = plan,
                             todayWeek = todayWeek,
+                            bottomInset = if (apple) padding.calculateBottomPadding() else 0.dp,
                         )
                     }
                 }
@@ -312,13 +318,14 @@ private fun WeekDayList(
     semester: SemesterConfig?,
     plan: Map<ScheduleOverrides.Slot, ScheduleOverrides.Directive>,
     todayWeek: Int?,
+    bottomInset: Dp = 0.dp,
 ) {
     val today = LocalDate.now()
     val todayIsHere = todayWeek != null && week == todayWeek
     val todayDay = today.dayOfWeek.value
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp + bottomInset),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         (1..7).forEach { day ->

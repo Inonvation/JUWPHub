@@ -38,6 +38,7 @@ import edu.jxslu.schedule.domain.WenquRules
 import edu.jxslu.schedule.ui.common.AppConfirmDialog
 import edu.jxslu.schedule.ui.common.AppNoticeVisuals
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
+import edu.jxslu.schedule.ui.common.AppleEdgePage
 import edu.jxslu.schedule.ui.common.FooterDisclaimer
 import edu.jxslu.schedule.ui.common.NoticeTone
 import edu.jxslu.schedule.ui.common.SettingItem
@@ -45,11 +46,15 @@ import edu.jxslu.schedule.ui.common.SettingsNote
 import edu.jxslu.schedule.ui.common.SettingSwitchRow
 import edu.jxslu.schedule.ui.common.SettingsSection
 import edu.jxslu.schedule.ui.common.WheelValueDialog
+import edu.jxslu.schedule.ui.common.appleEdgeInnerPadding
+import edu.jxslu.schedule.ui.common.appleEdgeOuterPadding
 import edu.jxslu.schedule.ui.common.showNotice
 import edu.jxslu.schedule.ui.reminder.WenquActivityAlertReminder
 import edu.jxslu.schedule.ui.reminder.WenquWeeklyAlertReminder
 import edu.jxslu.schedule.ui.score.maybeRequestNotifPermission
 import edu.jxslu.schedule.ui.score.openPdf
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
+import edu.jxslu.schedule.ui.theme.apple.rememberAppleTopBarEdgeProgress
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import me.rerere.hugeicons.HugeIcons
@@ -117,21 +122,22 @@ fun WenquSettingsScreen(onBack: () -> Unit, onOpenRecords: () -> Unit) {
         recordsCount = runCatching { Graph.wenqu(context).volunteer().list.size }.getOrNull()
     }
 
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = "问渠设置",
-                onBack = onBack,
-                titleStyle = MaterialTheme.typography.titleMedium,
-            )
-        },
+    val apple = LocalAppleStyle.current
+    val scrollState = rememberScrollState()
+    val glassEdge = rememberAppleTopBarEdgeProgress(scrollState)
+    AppleEdgePage(
+        title = "问渠设置",
+        onBack = onBack,
+        progress = { glassEdge.value },
+        titleStyle = MaterialTheme.typography.titleMedium,
         snackbarHost = { AppSnackbarHost(snackbar) },
     ) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
+                .appleEdgeOuterPadding(apple, padding)
+                .verticalScroll(scrollState)
+                .appleEdgeInnerPadding(apple, padding)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {

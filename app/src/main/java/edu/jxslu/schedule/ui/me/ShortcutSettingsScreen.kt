@@ -69,6 +69,7 @@ import edu.jxslu.schedule.domain.ShortcutSettings
 import edu.jxslu.schedule.domain.Shortcuts
 import edu.jxslu.schedule.ui.common.AppConfirmDialog
 import edu.jxslu.schedule.ui.common.AppTopBar
+import edu.jxslu.schedule.ui.common.AppleEdgePage
 import edu.jxslu.schedule.ui.common.InlineNoticeRow
 import edu.jxslu.schedule.ui.common.NoticeFeedback
 import edu.jxslu.schedule.ui.common.NoticeTone
@@ -76,12 +77,16 @@ import edu.jxslu.schedule.ui.common.SettingItem
 import edu.jxslu.schedule.ui.common.SettingSwitchRow
 import edu.jxslu.schedule.ui.common.SettingsDivider
 import edu.jxslu.schedule.ui.common.SettingsSection
+import edu.jxslu.schedule.ui.common.appleEdgeInnerPadding
+import edu.jxslu.schedule.ui.common.appleEdgeOuterPadding
 import edu.jxslu.schedule.ui.common.settingsRow
 import edu.jxslu.schedule.ui.common.ShortcutIcon
 import edu.jxslu.schedule.ui.common.ImeAwareModalBottomSheet
 import edu.jxslu.schedule.ui.common.ShortcutLauncher
 import edu.jxslu.schedule.ui.common.pinnedStatusBars
 import edu.jxslu.schedule.ui.common.shortcutIconChoices
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
+import edu.jxslu.schedule.ui.theme.apple.rememberAppleTopBarEdgeProgress
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -210,20 +215,21 @@ fun ShortcutSettingsScreen(
         editing = item.toDraft()
     }
 
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = "快捷方式",
-                onBack = onBack,
-                windowInsets = pinnedStatusBars(),
-            )
-        },
+    val apple = LocalAppleStyle.current
+    val scrollState = rememberScrollState()
+    val glassEdge = rememberAppleTopBarEdgeProgress(scrollState)
+    AppleEdgePage(
+        title = "快捷方式",
+        onBack = onBack,
+        progress = { glassEdge.value },
+        windowInsets = pinnedStatusBars(),
     ) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
+                .appleEdgeOuterPadding(apple, padding)
+                .verticalScroll(scrollState)
+                .appleEdgeInnerPadding(apple, padding)
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {

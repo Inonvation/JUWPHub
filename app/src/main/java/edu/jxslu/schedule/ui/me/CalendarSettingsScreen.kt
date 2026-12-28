@@ -49,11 +49,16 @@ import edu.jxslu.schedule.ui.common.AppConfirmDialog
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
 import edu.jxslu.schedule.ui.common.AppPermissions
 import edu.jxslu.schedule.ui.common.AppTopBar
+import edu.jxslu.schedule.ui.common.AppleEdgePage
 import edu.jxslu.schedule.ui.common.SettingItem
 import edu.jxslu.schedule.ui.common.SettingsSection
 import edu.jxslu.schedule.ui.common.WheelValueDialog
+import edu.jxslu.schedule.ui.common.appleEdgeInnerPadding
+import edu.jxslu.schedule.ui.common.appleEdgeOuterPadding
 import edu.jxslu.schedule.ui.common.showNotice
 import edu.jxslu.schedule.ui.common.OneShotNoticeEffect
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
+import edu.jxslu.schedule.ui.theme.apple.rememberAppleTopBarEdgeProgress
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -176,17 +181,21 @@ fun CalendarSettingsScreen(
     // 未授权不禁用同步行：点「同步」本身就是授权入口（运行时申请后续跑）
     val syncEnabled = readiness is SyncReadiness.Ready && !busy
 
-    Scaffold(
-        topBar = {
-            AppTopBar(title = "日历同步", onBack = onBack)
-        },
+    val apple = LocalAppleStyle.current
+    val scrollState = rememberScrollState()
+    val glassEdge = rememberAppleTopBarEdgeProgress(scrollState)
+    AppleEdgePage(
+        title = "日历同步",
+        onBack = onBack,
+        progress = { glassEdge.value },
         snackbarHost = { AppSnackbarHost(snackbar) },
     ) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
+                .appleEdgeOuterPadding(apple, padding)
+                .verticalScroll(scrollState)
+                .appleEdgeInnerPadding(apple, padding)
                 .padding(16.dp),
             // 分区卡之间的 12dp 换气：漏了这行三张卡会上下紧贴（其余设置页统一口径）
             verticalArrangement = Arrangement.spacedBy(12.dp),

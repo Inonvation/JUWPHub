@@ -41,10 +41,15 @@ import edu.jxslu.schedule.ui.common.AppCard
 import edu.jxslu.schedule.ui.common.AppCardRow
 import edu.jxslu.schedule.ui.common.AppNoticeVisuals
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
+import edu.jxslu.schedule.ui.common.AppleEdgePage
 import edu.jxslu.schedule.ui.common.NoticeTone
 import edu.jxslu.schedule.ui.common.ShortcutLauncher
+import edu.jxslu.schedule.ui.common.appleEdgeInnerPadding
+import edu.jxslu.schedule.ui.common.appleEdgeOuterPadding
 import edu.jxslu.schedule.ui.common.pinnedStatusBars
 import edu.jxslu.schedule.ui.common.showNotice
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
+import edu.jxslu.schedule.ui.theme.apple.rememberAppleTopBarEdgeProgress
 import kotlinx.coroutines.launch
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Cancel01
@@ -73,6 +78,8 @@ fun CainiaoQueryScreen(onBack: () -> Unit) {
     var input by remember { mutableStateOf("") }
     val parsed = remember(input) { CainiaoQuery.parseInput(input) }
     val scroll = rememberScrollState()
+    val apple = LocalAppleStyle.current
+    val glassEdge = rememberAppleTopBarEdgeProgress(scroll)
 
     fun send() {
         val items = CainiaoQuery.parseInput(input).numbers
@@ -106,14 +113,11 @@ fun CainiaoQueryScreen(onBack: () -> Unit) {
         }
     }
 
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = "菜鸟批量查",
-                onBack = onBack,
-                windowInsets = pinnedStatusBars(),
-            )
-        },
+    AppleEdgePage(
+        title = "菜鸟批量查",
+        onBack = onBack,
+        progress = { glassEdge.value },
+        windowInsets = pinnedStatusBars(),
         // 主操作冻结在底部（DESIGN §4.47）：输入框与计数行留在内容里
         bottomBar = {
             ToolboxActionBar {
@@ -129,8 +133,9 @@ fun CainiaoQueryScreen(onBack: () -> Unit) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
+                .appleEdgeOuterPadding(apple, padding)
                 .verticalScroll(scroll)
+                .appleEdgeInnerPadding(apple, padding)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {

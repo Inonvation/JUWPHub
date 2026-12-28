@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -17,6 +18,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -37,10 +39,15 @@ import edu.jxslu.schedule.ui.common.AppCard
 import edu.jxslu.schedule.ui.common.AppNoticeVisuals
 import edu.jxslu.schedule.ui.common.OneShotNoticeEffect
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
+import edu.jxslu.schedule.ui.common.AppleEdgePage
+import edu.jxslu.schedule.ui.common.AppleRefreshIndicator
+import edu.jxslu.schedule.ui.common.appleEdgeOuterPadding
 import edu.jxslu.schedule.ui.common.FooterDisclaimer
 import edu.jxslu.schedule.ui.common.rememberAppHaptics
 import edu.jxslu.schedule.ui.common.rememberRefreshHold
 import edu.jxslu.schedule.ui.common.showNotice
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
+import edu.jxslu.schedule.ui.theme.apple.rememberAppleTopBarEdgeProgress
 import kotlinx.coroutines.launch
 
 /**
@@ -66,6 +73,9 @@ fun WenquRecordsScreen(onBack: () -> Unit) {
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val haptics = rememberAppHaptics()
+    val apple = LocalAppleStyle.current
+    val listState = rememberLazyListState()
+    val glassEdge = rememberAppleTopBarEdgeProgress(listState)
 
     OneShotNoticeEffect(
         notice = state.message,
@@ -75,14 +85,11 @@ fun WenquRecordsScreen(onBack: () -> Unit) {
         snackbar.showNotice(AppNoticeVisuals(notice.text, tone = notice.tone))
     }
 
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = "志愿服务记录",
-                onBack = onBack,
-                titleStyle = MaterialTheme.typography.titleMedium,
-            )
-        },
+    AppleEdgePage(
+        title = "志愿服务记录",
+        onBack = onBack,
+        progress = { glassEdge.value },
+        titleStyle = MaterialTheme.typography.titleMedium,
         snackbarHost = { AppSnackbarHost(snackbar) },
     ) { padding ->
         if (state.loading && state.records.isEmpty()) {
@@ -95,12 +102,13 @@ fun WenquRecordsScreen(onBack: () -> Unit) {
             ) {
                 WenquRecordsSkeleton()
             }
-            return@Scaffold
+            return@AppleEdgePage
         }
 
         // 指示器驻留口径见 ui/common/RefreshHold.kt（2026-11-05）：点亮只认 onRefresh，
         // busy 只续命——直接接 state.refreshing 会让「秒失败 / 逐请求抖动」漏成抽搐回弹。
         val refreshHold = rememberRefreshHold(busy = state.refreshing)
+        val pullState = rememberPullToRefreshState()
         PullToRefreshBox(
             // 首屏取数不走下拉指示器（上面已有「正在读取志愿记录」），只有刷新时才转
             isRefreshing = refreshHold.isRefreshing,
@@ -109,11 +117,25 @@ fun WenquRecordsScreen(onBack: () -> Unit) {
                 haptics.tap()
                 vm.load(force = true)
             },
-            modifier = Modifier.fillMaxSize().padding(padding),
+            state = pullState,
+            indicator = {
+                AppleRefreshIndicator(
+                    state = pullState,
+                    isRefreshing = refreshHold.isRefreshing,
+                    topInset = if (apple) padding.calculateTopPadding() else 0.dp,
+                )
+            },
+            modifier = Modifier.fillMaxSize().appleEdgeOuterPadding(apple, padding),
         ) {
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 28.dp),
+                    contentPadding = PaddingValues(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = 12.dp + if (apple) padding.calculateTopPadding() else 0.dp,
+                        bottom = 28.dp + if (apple) padding.calculateBottomPadding() else 0.dp,
+                    ),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                 // 页首一行：条数 + 累计工时——回答「我一共做了多少」，此前要回主页看工时卡

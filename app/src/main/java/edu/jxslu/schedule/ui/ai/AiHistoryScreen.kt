@@ -53,6 +53,11 @@ import edu.jxslu.schedule.ui.common.OneShotNoticeEffect
 import edu.jxslu.schedule.ui.common.ScheduleChangeGroupCard
 import edu.jxslu.schedule.ui.common.rememberAppHaptics
 import edu.jxslu.schedule.ui.common.showNotice
+import edu.jxslu.schedule.ui.common.AppleEdgePage
+import edu.jxslu.schedule.ui.common.appleEdgeInnerPadding
+import edu.jxslu.schedule.ui.common.appleEdgeOuterPadding
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
+import edu.jxslu.schedule.ui.theme.apple.rememberAppleTopBarEdgeProgress
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -96,21 +101,23 @@ fun AiHistoryScreen(onBack: () -> Unit) {
         snackbar.showNotice(AppNoticeVisuals(it.text, tone = it.tone))
     }
 
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = "调课记录",
-                onBack = onBack,
-                titleStyle = MaterialTheme.typography.titleMedium,
-            )
-        },
+    // 苹果风：内容铺到顶栏下面，顶栏用 Glasmio 渐进模糊采样页面内容（见 AppleEdgePage）。
+    val apple = LocalAppleStyle.current
+    val scrollState = rememberScrollState()
+    val glassEdge = rememberAppleTopBarEdgeProgress(scrollState)
+    AppleEdgePage(
+        title = "调课记录",
+        onBack = onBack,
+        progress = { glassEdge.value },
+        titleStyle = MaterialTheme.typography.titleMedium,
         snackbarHost = { AppSnackbarHost(snackbar) },
     ) { padding ->
         if (records.isEmpty()) {
             Box(
                 Modifier
                     .fillMaxSize()
-                    .padding(padding),
+                    .appleEdgeOuterPadding(apple, padding)
+                    .appleEdgeInnerPadding(apple, padding),
                 contentAlignment = Alignment.Center,
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -134,7 +141,20 @@ fun AiHistoryScreen(onBack: () -> Unit) {
             val undoable = remember(records, aliveIds) {
                 AiApplyHistoryStore.latestUndoable(records, aliveIds)
             }
-            Column(Modifier.fillMaxSize().padding(padding)) {
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    // 苹果风：提示行随内容一起滚（外层整列滚动、让开顶栏高度），列表才能从顶栏下滚过。
+                    .then(
+                        if (apple) {
+                            Modifier
+                                .verticalScroll(scrollState)
+                                .padding(top = padding.calculateTopPadding())
+                        } else {
+                            Modifier.padding(padding)
+                        },
+                    ),
+            ) {
                 Text(
                     "智能调课只能撤销最近一次未撤销的应用；教务合并的记录仅留痕，点开可看明细",
                     style = MaterialTheme.typography.labelSmall,
@@ -143,8 +163,13 @@ fun AiHistoryScreen(onBack: () -> Unit) {
                 )
                 Column(
                     Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
+                        .then(
+                            if (apple) {
+                                Modifier.fillMaxWidth()
+                            } else {
+                                Modifier.fillMaxSize().verticalScroll(scrollState)
+                            },
+                        )
                         .padding(horizontal = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
@@ -168,6 +193,7 @@ fun AiHistoryScreen(onBack: () -> Unit) {
                     }
                     Spacer(Modifier.height(16.dp))
                 }
+                if (apple) Spacer(Modifier.height(padding.calculateBottomPadding()))
             }
         }
     }

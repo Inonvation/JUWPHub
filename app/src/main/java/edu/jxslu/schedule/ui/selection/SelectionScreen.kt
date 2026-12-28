@@ -12,18 +12,19 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Refresh
 import edu.jxslu.schedule.ui.common.AppButton as Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -53,15 +54,22 @@ import edu.jxslu.schedule.domain.SelectionRoundPhase
 import edu.jxslu.schedule.domain.SelectionRounds
 import edu.jxslu.schedule.ui.common.AppCard
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
+import edu.jxslu.schedule.ui.common.AppleEdgePage
+import edu.jxslu.schedule.ui.common.AppleRefreshIndicator
 import edu.jxslu.schedule.ui.common.SettingItem
 import edu.jxslu.schedule.ui.common.SettingSwitchRow
 import edu.jxslu.schedule.ui.common.SettingsSection
 import edu.jxslu.schedule.ui.common.WheelValueDialog
+import edu.jxslu.schedule.ui.common.appleEdgeOuterPadding
+import edu.jxslu.schedule.ui.common.rememberAppHaptics
+import edu.jxslu.schedule.ui.common.rememberRefreshHold
 import edu.jxslu.schedule.ui.common.showNotice
 import edu.jxslu.schedule.ui.jwvw.JwImportMode
 import edu.jxslu.schedule.ui.jwvw.JwWebActionButton
 import edu.jxslu.schedule.ui.reminder.ScoreAlertReminder
 import edu.jxslu.schedule.ui.reminder.SelectionAlertReminder
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
+import edu.jxslu.schedule.ui.theme.apple.rememberAppleTopBarEdgeProgress
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -178,101 +186,127 @@ fun SelectionScreen(onBack: () -> Unit) {
         refresh(force = false)
     }
 
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = "选课",
-                onBack = onBack,
-                titleStyle = MaterialTheme.typography.titleMedium,
-                actions = {
-                    JwWebActionButton("选课", JwUrls.SELECTION_CENTER)
-                    IconButton(onClick = { refresh(force = true) }, enabled = !refreshing) {
-                        Icon(Icons.Filled.Refresh, contentDescription = "更新")
-                    }
-                },
-            )
+    val apple = LocalAppleStyle.current
+    val listState = rememberLazyListState()
+    val glassEdge = rememberAppleTopBarEdgeProgress(listState)
+    AppleEdgePage(
+        title = "选课",
+        onBack = onBack,
+        progress = { glassEdge.value },
+        titleStyle = MaterialTheme.typography.titleMedium,
+        actions = {
+            JwWebActionButton("选课", JwUrls.SELECTION_CENTER)
         },
         snackbarHost = { AppSnackbarHost(snackbar) },
     ) { padding ->
-        LazyColumn(
+        // 下拉刷新（2026-12-28）：与其余列表页同一套 PullToRefreshBox + RefreshHold。
+        // 下拉 = 强制同步（与顶栏「更新」同一入口），空态与轮次卡也能接住手势。
+        val refreshHold = rememberRefreshHold(busy = refreshing)
+        val haptics = rememberAppHaptics()
+        val pullState = rememberPullToRefreshState()
+        PullToRefreshBox(
+            isRefreshing = refreshHold.isRefreshing,
+            onRefresh = {
+                refreshHold.begin()
+                haptics.tap()
+                refresh(force = true)
+            },
+            state = pullState,
+            indicator = {
+                AppleRefreshIndicator(
+                    state = pullState,
+                    isRefreshing = refreshHold.isRefreshing,
+                    topInset = if (apple) padding.calculateTopPadding() else 0.dp,
+                )
+            },
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .appleEdgeOuterPadding(apple, padding),
         ) {
-            item {
-                RoundsCard(
-                    target = target,
-                    others = others,
-                    now = now,
-                    // 本地快照还没读回来也算「同步中」：按钮首帧就画「同步中…」，
-                    // 不先画「打开选课中心」再跳（2026-11-06 审计 2-B）
-                    syncing = refreshing || !snapshotLoaded,
-                    snapshotLoaded = snapshotLoaded,
-                    lastSyncAt = lastSyncAt,
-                    lastError = lastError,
-                    onOpenCenter = { round ->
-                        // 轮次 id 走二级页 focusItemId 通道直达（§3.22）：中心页先认它，
-                        // 认不出（快照已过期）再退回 pickTarget
-                        SubpageActivity.start(
-                            context,
-                            SubpageScreen.SELECTION_CENTER,
-                            focusItemId = round?.id,
-                        )
-                    },
-                )
-            }
-            item {
-                SettingsSection(title = "功能") {
-                    SettingItem(
-                        title = "已选课程",
-                        subtitle = recordsSubtitle(allState),
-                        icon = HugeIcons.CheckList,
-                        onClick = {
-                            SubpageActivity.start(context, SubpageScreen.SELECTION_RECORDS)
-                        },
-                    )
-                    SettingItem(
-                        title = "预选清单",
-                        subtitle = if (wishes.isEmpty()) {
-                            "录入想选的课程与教师 · 命中后优先显示，选课仍由你确认"
-                        } else {
-                            "已有 ${wishes.size} 条 · 命中课程在选课中心优先显示"
-                        },
-                        icon = HugeIcons.AddToList,
-                        onClick = {
-                            SubpageActivity.start(context, SubpageScreen.SELECTION_WISHES)
-                        },
-                    )
-                    SettingItem(
-                        title = "教务网页",
-                        subtitle = "选课/退课尽量在应用内完成 · 此为备用入口",
-                        icon = HugeIcons.Globe,
-                        onClick = {
-                            // 全页唯一的教务 WebView 入口：开「学生选课中心」列表，
-                            // 不带轮次（轮次直达已在轮次行上收进应用内中心）
-                            JwImportActivity.start(context, JwImportMode.Selection)
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 12.dp + if (apple) padding.calculateTopPadding() else 0.dp,
+                    bottom = 12.dp + if (apple) padding.calculateBottomPadding() else 0.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                item {
+                    RoundsCard(
+                        target = target,
+                        others = others,
+                        now = now,
+                        // 本地快照还没读回来也算「同步中」：按钮首帧就画「同步中…」，
+                        // 不先画「打开选课中心」再跳（2026-11-06 审计 2-B）
+                        syncing = refreshing || !snapshotLoaded,
+                        snapshotLoaded = snapshotLoaded,
+                        lastSyncAt = lastSyncAt,
+                        lastError = lastError,
+                        onOpenCenter = { round ->
+                            // 轮次 id 走二级页 focusItemId 通道直达（§3.22）：中心页先认它，
+                            // 认不出（快照已过期）再退回 pickTarget
+                            SubpageActivity.start(
+                                context,
+                                SubpageScreen.SELECTION_CENTER,
+                                focusItemId = round?.id,
+                            )
                         },
                     )
                 }
-            }
-            item {
-                ReminderSection(
-                    enabled = alertEnabled,
-                    intervalHours = intervalHours,
-                    onToggle = { value ->
-                        scope.launch {
-                            prefs.setSelectionAlertEnabled(value)
-                            // 清检查时刻 + 周期任务存废 + 即时核对都收在 onSettingsChanged
-                            ScoreAlertReminder.onSettingsChanged(context)
-                            // 同上：scheduleNext 要读轮次快照（文件），别在 Main 上调
-                            withContext(Dispatchers.IO) { SelectionAlertReminder.scheduleNext(context) }
-                            snackbar.showNotice(if (value) "已开启选课提醒" else "已关闭选课提醒")
-                        }
-                    },
-                    onPickInterval = { showIntervalPicker = true },
-                )
+                item {
+                    SettingsSection(title = "功能") {
+                        SettingItem(
+                            title = "已选课程",
+                            subtitle = recordsSubtitle(allState),
+                            icon = HugeIcons.CheckList,
+                            onClick = {
+                                SubpageActivity.start(context, SubpageScreen.SELECTION_RECORDS)
+                            },
+                        )
+                        SettingItem(
+                            title = "预选清单",
+                            subtitle = if (wishes.isEmpty()) {
+                                "录入想选的课程与教师 · 命中后优先显示，选课仍由你确认"
+                            } else {
+                                "已有 ${wishes.size} 条 · 命中课程在选课中心优先显示"
+                            },
+                            icon = HugeIcons.AddToList,
+                            onClick = {
+                                SubpageActivity.start(context, SubpageScreen.SELECTION_WISHES)
+                            },
+                        )
+                        SettingItem(
+                            title = "教务网页",
+                            subtitle = "选课/退课尽量在应用内完成 · 此为备用入口",
+                            icon = HugeIcons.Globe,
+                            onClick = {
+                                // 全页唯一的教务 WebView 入口：开「学生选课中心」列表，
+                                // 不带轮次（轮次直达已在轮次行上收进应用内中心）
+                                JwImportActivity.start(context, JwImportMode.Selection)
+                            },
+                        )
+                    }
+                }
+                item {
+                    ReminderSection(
+                        enabled = alertEnabled,
+                        intervalHours = intervalHours,
+                        onToggle = { value ->
+                            scope.launch {
+                                prefs.setSelectionAlertEnabled(value)
+                                // 清检查时刻 + 周期任务存废 + 即时核对都收在 onSettingsChanged
+                                ScoreAlertReminder.onSettingsChanged(context)
+                                // 同上：scheduleNext 要读轮次快照（文件），别在 Main 上调
+                                withContext(Dispatchers.IO) { SelectionAlertReminder.scheduleNext(context) }
+                                snackbar.showNotice(if (value) "已开启选课提醒" else "已关闭选课提醒")
+                            }
+                        },
+                        onPickInterval = { showIntervalPicker = true },
+                    )
+                }
             }
         }
     }

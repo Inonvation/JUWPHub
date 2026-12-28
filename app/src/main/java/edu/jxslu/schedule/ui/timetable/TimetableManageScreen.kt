@@ -61,13 +61,17 @@ import edu.jxslu.schedule.domain.TermNaming
 import edu.jxslu.schedule.domain.Timetable
 import edu.jxslu.schedule.ui.common.AppConfirmDialog
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
+import edu.jxslu.schedule.ui.common.AppleEdgePage
 import edu.jxslu.schedule.ui.common.DialogWindowFadeEffect
+import edu.jxslu.schedule.ui.common.appleEdgeInnerPadding
+import edu.jxslu.schedule.ui.common.appleEdgeOuterPadding
 import edu.jxslu.schedule.ui.common.rememberAppHaptics
 import edu.jxslu.schedule.ui.common.showNotice
 import edu.jxslu.schedule.ui.common.OneShotNoticeEffect
 import edu.jxslu.schedule.ui.jwvw.SCHEDULE_IMPORT_CAVEAT
 import edu.jxslu.schedule.ui.theme.apple.AppleStyle
 import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
+import edu.jxslu.schedule.ui.theme.apple.rememberAppleTopBarEdgeProgress
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -253,17 +257,21 @@ fun TimetableManageScreen(
         snackbar.showNotice(it, duration = SnackbarDuration.Long)
     }
 
-    Scaffold(
-        topBar = {
-            AppTopBar(title = "课表管理", onBack = onBack)
-        },
+    val apple = LocalAppleStyle.current
+    val scrollState = rememberScrollState()
+    val glassEdge = rememberAppleTopBarEdgeProgress(scrollState)
+    AppleEdgePage(
+        title = "课表管理",
+        onBack = onBack,
+        progress = { glassEdge.value },
         snackbarHost = { AppSnackbarHost(snackbar) },
     ) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
+                .appleEdgeOuterPadding(apple, padding)
+                .verticalScroll(scrollState)
+                .appleEdgeInnerPadding(apple, padding)
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {

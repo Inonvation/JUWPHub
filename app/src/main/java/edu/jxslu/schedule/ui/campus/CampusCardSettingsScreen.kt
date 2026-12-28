@@ -81,6 +81,11 @@ import edu.jxslu.schedule.ui.common.WheelValueDialog
 import edu.jxslu.schedule.ui.common.pinnedStatusBars
 import edu.jxslu.schedule.ui.common.rememberAppHaptics
 import edu.jxslu.schedule.ui.common.showNotice
+import edu.jxslu.schedule.ui.common.AppleEdgePage
+import edu.jxslu.schedule.ui.common.appleEdgeInnerPadding
+import edu.jxslu.schedule.ui.common.appleEdgeOuterPadding
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
+import edu.jxslu.schedule.ui.theme.apple.rememberAppleTopBarEdgeProgress
 import edu.jxslu.schedule.ui.life.PowerRoomPickerSheet
 import edu.jxslu.schedule.ui.life.PowerRoomPickerViewModel
 import me.rerere.hugeicons.HugeIcons
@@ -236,22 +241,24 @@ fun CampusCardSettingsScreen(
         }
     }
 
-    Scaffold(
-        // 与其余二级页同口径：M3 默认 inset（本页跑在 SubpageActivity 独立窗口里，无外层垫 inset）
+    // 苹果风：内容铺到顶栏下面，顶栏用 Glasmio 渐进模糊采样页面内容（见 AppleEdgePage）。
+    val apple = LocalAppleStyle.current
+    val scrollState = rememberScrollState()
+    val glassEdge = rememberAppleTopBarEdgeProgress(scrollState)
+    // 与其余二级页同口径：M3 默认 inset（本页跑在 SubpageActivity 独立窗口里，无外层垫 inset）
+    AppleEdgePage(
+        title = "水宝宝一卡通",
+        onBack = onBack,
+        progress = { glassEdge.value },
+        windowInsets = pinnedStatusBars(),
         snackbarHost = { AppSnackbarHost(snackbar) },
-        topBar = {
-            AppTopBar(
-                title = "水宝宝一卡通",
-                onBack = onBack,
-                windowInsets = pinnedStatusBars(),
-            )
-        },
     ) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
+                .appleEdgeOuterPadding(apple, padding)
+                .verticalScroll(scrollState)
+                .appleEdgeInnerPadding(apple, padding)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {

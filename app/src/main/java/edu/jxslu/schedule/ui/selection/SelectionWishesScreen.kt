@@ -12,11 +12,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Refresh
 import edu.jxslu.schedule.ui.common.AppAlertDialog as AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import edu.jxslu.schedule.ui.common.AppFilterChip as FilterChip
@@ -29,6 +29,8 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import edu.jxslu.schedule.ui.common.AppTextButton as TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -56,10 +58,17 @@ import edu.jxslu.schedule.domain.SelectionWishes
 import edu.jxslu.schedule.ui.common.AppCard
 import edu.jxslu.schedule.ui.common.AppConfirmDialog
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
+import edu.jxslu.schedule.ui.common.AppleEdgePage
+import edu.jxslu.schedule.ui.common.AppleRefreshIndicator
 import edu.jxslu.schedule.ui.common.DialogWindowFadeEffect
 import edu.jxslu.schedule.ui.common.EmptyHint
 import edu.jxslu.schedule.ui.common.FooterDisclaimer
 import edu.jxslu.schedule.ui.common.LoadingHint
+import edu.jxslu.schedule.ui.common.appleEdgeOuterPadding
+import edu.jxslu.schedule.ui.common.rememberAppHaptics
+import edu.jxslu.schedule.ui.common.rememberRefreshHold
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
+import edu.jxslu.schedule.ui.theme.apple.rememberAppleTopBarEdgeProgress
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -175,87 +184,123 @@ fun SelectionWishesScreen(onBack: () -> Unit) {
         else -> "本轮已开 ${hitCounts.count { it.value > 0 }} 条预选"
     }
 
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = "预选清单",
-                onBack = onBack,
-                titleStyle = MaterialTheme.typography.titleMedium,
-                actions = {
-                    IconButton(
-                        onClick = { loadHits() },
-                        enabled = round != null && !hitsLoading,
-                    ) {
-                        Icon(Icons.Filled.Refresh, contentDescription = "重新匹配")
-                    }
-                    IconButton(onClick = { editing = SelectionWish() }) {
-                        Icon(Icons.Filled.Add, contentDescription = "添加")
-                    }
-                },
-            )
+    val apple = LocalAppleStyle.current
+    val listState = rememberLazyListState()
+    val glassEdge = rememberAppleTopBarEdgeProgress(listState)
+    AppleEdgePage(
+        title = "预选清单",
+        onBack = onBack,
+        progress = { glassEdge.value },
+        titleStyle = MaterialTheme.typography.titleMedium,
+        actions = {
+            IconButton(onClick = { editing = SelectionWish() }) {
+                Icon(Icons.Filled.Add, contentDescription = "添加")
+            }
         },
         snackbarHost = { AppSnackbarHost(snackbar) },
     ) { padding ->
-        when {
-            wishesState == null -> Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding),
-                contentAlignment = Alignment.Center,
-            ) {
-                LoadingHint("正在读取预选清单")
-            }
-            sorted.isEmpty() -> Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding),
-                verticalArrangement = Arrangement.Center,
-            ) {
-                EmptyHint(
-                    title = "还没有预选课程",
-                    body = "把想选的课录在这里：填课程名关键词（必填）与教师名（可选），再标一个优先级。" +
-                        "\n进选课中心时会按它匹配，命中的课程优先显示；选课仍由你逐次确认。",
-                    actionLabel = "添加一条",
-                    onAction = { editing = SelectionWish() },
+        // 下拉刷新（2026-12-28）：与其余列表页同一套 PullToRefreshBox + RefreshHold。
+        // 加载 / 空态也走可滚动 LazyColumn，否则没有子节点接不住下拉手势。
+        val refreshHold = rememberRefreshHold(busy = hitsLoading)
+        val haptics = rememberAppHaptics()
+        val pullState = rememberPullToRefreshState()
+        PullToRefreshBox(
+            isRefreshing = refreshHold.isRefreshing,
+            onRefresh = {
+                refreshHold.begin()
+                haptics.tap()
+                loadHits()
+            },
+            state = pullState,
+            indicator = {
+                AppleRefreshIndicator(
+                    state = pullState,
+                    isRefreshing = refreshHold.isRefreshing,
+                    topInset = if (apple) padding.calculateTopPadding() else 0.dp,
                 )
-            }
-            else -> LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                item {
-                    Text(
-                        buildString {
-                            append("共 ${sorted.size} 条 · 命中课程在选课中心优先显示（按优先级从高到低）")
-                            matchSummary?.let { append(" · ").append(it) }
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                        modifier = Modifier.padding(horizontal = 4.dp),
-                    )
+            },
+            modifier = Modifier
+                .fillMaxSize()
+                .appleEdgeOuterPadding(apple, padding),
+        ) {
+            when {
+                wishesState == null -> LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        top = if (apple) padding.calculateTopPadding() else 0.dp,
+                        bottom = if (apple) padding.calculateBottomPadding() else 0.dp,
+                    ),
+                ) {
+                    item {
+                        Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) {
+                            LoadingHint("正在读取预选清单")
+                        }
+                    }
                 }
-                items(sorted, key = { it.id }) { wish ->
-                    WishCard(
-                        wish = wish,
-                        dup = dupHints[wish.id].orEmpty(),
-                        hitCount = if (hitsError == null && !hitsLoading) hitCounts[wish.id] else null,
-                        onOpenCenter = {
-                            SubpageActivity.start(context, SubpageScreen.SELECTION_CENTER)
-                        },
-                        onClick = { editing = wish },
-                        onDelete = { deleting = wish },
-                        // 增删 / 改优先级都会重排：这一列是真正逐条变化的那种列表
-                        modifier = Modifier.animateItem(),
-                    )
+                sorted.isEmpty() -> LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        top = if (apple) padding.calculateTopPadding() else 0.dp,
+                        bottom = if (apple) padding.calculateBottomPadding() else 0.dp,
+                    ),
+                ) {
+                    item {
+                        Box(
+                            modifier = Modifier.fillParentMaxSize(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            EmptyHint(
+                                title = "还没有预选课程",
+                                body = "把想选的课录在这里：填课程名关键词（必填）与教师名（可选），再标一个优先级。" +
+                                    "\n进选课中心时会按它匹配，命中的课程优先显示；选课仍由你逐次确认。",
+                                actionLabel = "添加一条",
+                                onAction = { editing = SelectionWish() },
+                            )
+                        }
+                    }
                 }
-                item {
-                    FooterDisclaimer(
-                        body = "**清单只存本机**；进选课中心时按它匹配、命中课程优先显示；" +
-                            "**选课 / 退课都由你逐次确认**，App 不会自动提交。",
-                    )
+                else -> LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = 12.dp + if (apple) padding.calculateTopPadding() else 0.dp,
+                        bottom = 12.dp + if (apple) padding.calculateBottomPadding() else 0.dp,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    item {
+                        Text(
+                            buildString {
+                                append("共 ${sorted.size} 条 · 命中课程在选课中心优先显示（按优先级从高到低）")
+                                matchSummary?.let { append(" · ").append(it) }
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                            modifier = Modifier.padding(horizontal = 4.dp),
+                        )
+                    }
+                    items(sorted, key = { it.id }) { wish ->
+                        WishCard(
+                            wish = wish,
+                            dup = dupHints[wish.id].orEmpty(),
+                            hitCount = if (hitsError == null && !hitsLoading) hitCounts[wish.id] else null,
+                            onOpenCenter = {
+                                SubpageActivity.start(context, SubpageScreen.SELECTION_CENTER)
+                            },
+                            onClick = { editing = wish },
+                            onDelete = { deleting = wish },
+                            // 增删 / 改优先级都会重排：这一列是真正逐条变化的那种列表
+                            modifier = Modifier.animateItem(),
+                        )
+                    }
+                    item {
+                        FooterDisclaimer(
+                            body = "**清单只存本机**；进选课中心时按它匹配、命中课程优先显示；" +
+                                "**选课 / 退课都由你逐次确认**，App 不会自动提交。",
+                        )
+                    }
                 }
             }
         }

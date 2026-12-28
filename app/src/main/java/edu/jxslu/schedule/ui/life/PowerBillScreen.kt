@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import edu.jxslu.schedule.ui.common.AppButton as Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -51,6 +52,7 @@ import edu.jxslu.schedule.data.power.PowerTurnover
 import edu.jxslu.schedule.ui.common.AppBarChart
 import edu.jxslu.schedule.ui.common.AppCard
 import edu.jxslu.schedule.ui.common.AppCardDivider
+import edu.jxslu.schedule.ui.common.AppleEdgePage
 import edu.jxslu.schedule.ui.common.LabelValueRow
 import edu.jxslu.schedule.ui.common.AppNoticeVisuals
 import edu.jxslu.schedule.ui.common.AppSegmentedControl
@@ -61,11 +63,14 @@ import edu.jxslu.schedule.ui.common.LoadingHint
 import edu.jxslu.schedule.ui.common.MonthNavRow
 import edu.jxslu.schedule.ui.common.MonthPickerDialog
 import edu.jxslu.schedule.ui.common.NoticeTone
+import edu.jxslu.schedule.ui.common.appleEdgeOuterPadding
 import edu.jxslu.schedule.ui.common.pinnedStatusBars
 import edu.jxslu.schedule.ui.common.postNotice
 import edu.jxslu.schedule.ui.common.rememberAppHaptics
 import edu.jxslu.schedule.ui.common.rememberRefreshHold
 import edu.jxslu.schedule.ui.common.showNotice
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
+import edu.jxslu.schedule.ui.theme.apple.rememberAppleTopBarEdgeProgress
 import java.time.YearMonth
 import kotlinx.coroutines.launch
 import me.rerere.hugeicons.HugeIcons
@@ -127,21 +132,23 @@ fun PowerBillScreen(
 
     val months = remember(state.monthKeys) { state.monthKeys.toYearMonths() }
 
-    Scaffold(
+    val apple = LocalAppleStyle.current
+    val listState = rememberLazyListState()
+    val glassEdge = rememberAppleTopBarEdgeProgress(listState)
+    AppleEdgePage(
+        title = "缴费账单",
+        onBack = onBack,
+        progress = { glassEdge.value },
+        windowInsets = pinnedStatusBars(),
+        backIcon = HugeIcons.ArrowLeft01,
         snackbarHost = { AppSnackbarHost(snackbar) },
-        topBar = {
-            AppTopBar(
-                title = "缴费账单",
-                onBack = onBack,
-                windowInsets = pinnedStatusBars(),
-                backIcon = HugeIcons.ArrowLeft01,
-            )
-        },
     ) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding),
+                .appleEdgeOuterPadding(apple, padding)
+                // 分段控件不随列表滚动：苹果风下它和列表整体让开顶栏，底部净空并进列表
+                .then(if (apple) Modifier.padding(top = padding.calculateTopPadding()) else Modifier),
         ) {
             // 两个分页：用电统计（本机读数差分）与充值账单（平台流水）——数据源完全不同，
             // 所以分页而不是同一条列表里换口径。用电统计在第一页、进页默认显示（2026-09-26）
@@ -175,8 +182,14 @@ fun PowerBillScreen(
                     .weight(1f),
             ) {
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
+                    contentPadding = PaddingValues(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = 8.dp,
+                        bottom = 24.dp + if (apple) padding.calculateBottomPadding() else 0.dp,
+                    ),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     if (showUsage) {

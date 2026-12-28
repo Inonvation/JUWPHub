@@ -35,7 +35,6 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -58,6 +57,7 @@ import edu.jxslu.schedule.ui.common.AppCard
 import edu.jxslu.schedule.ui.common.rememberRevealSpacePx
 import edu.jxslu.schedule.ui.common.scrollToReveal
 import edu.jxslu.schedule.ui.common.AppCardDivider
+import edu.jxslu.schedule.ui.common.AppleEdgePage
 import edu.jxslu.schedule.ui.common.AppNoticeVisuals
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
 import edu.jxslu.schedule.ui.common.EmptyHint
@@ -65,9 +65,12 @@ import edu.jxslu.schedule.ui.common.ImageViewerDialog
 import edu.jxslu.schedule.ui.common.LoadingHint
 import edu.jxslu.schedule.ui.common.NoticeTone
 import edu.jxslu.schedule.ui.common.SectionHeader
+import edu.jxslu.schedule.ui.common.appleEdgeOuterPadding
 import edu.jxslu.schedule.ui.common.courseTint
 import edu.jxslu.schedule.ui.common.rememberAppHaptics
 import edu.jxslu.schedule.ui.theme.Motion
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
+import edu.jxslu.schedule.ui.theme.apple.rememberAppleTopBarEdgeProgress
 import edu.jxslu.schedule.ui.common.showNotice
 import edu.jxslu.schedule.ui.reminder.ClassReminder
 import kotlinx.coroutines.launch
@@ -104,21 +107,18 @@ fun HomeworkLibraryScreen(
     val expanded = remember { mutableStateMapOf<String, Boolean>() }
     val snackbar = remember { SnackbarHostState() }
     val listState = rememberLazyListState()
-    val listScrolled by remember(listState) {
-        derivedStateOf {
-            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0
-        }
-    }
     val revealSpacePx = rememberRevealSpacePx()
     var viewer by remember { mutableStateOf<String?>(null) }
 
 
     /** 展开时只补足下方缺的空间，上限是课程头贴到视口顶部（与培养方案同款）。 */
-    Scaffold(
+    val apple = LocalAppleStyle.current
+    val glassEdge = rememberAppleTopBarEdgeProgress(listState)
+    AppleEdgePage(
+        title = "作业",
+        onBack = onBack,
+        progress = { glassEdge.value },
         snackbarHost = { AppSnackbarHost(snackbar) },
-        topBar = {
-            AppTopBar(title = "作业", onBack = onBack, scrolled = listScrolled)
-        },
     ) { padding ->
         val groups = groupsState
         val all = allItems
@@ -138,8 +138,13 @@ fun HomeworkLibraryScreen(
 
             else -> LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize().padding(padding),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                modifier = Modifier.fillMaxSize().appleEdgeOuterPadding(apple, padding),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 12.dp + if (apple) padding.calculateTopPadding() else 0.dp,
+                    bottom = 12.dp + if (apple) padding.calculateBottomPadding() else 0.dp,
+                ),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 item(key = "header") { SectionHeader("按课程") }

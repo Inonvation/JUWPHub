@@ -58,6 +58,7 @@ import edu.jxslu.schedule.ui.common.AppNoticeVisuals
 import edu.jxslu.schedule.ui.common.AppPermissions
 import edu.jxslu.schedule.ui.common.AppTopBar
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
+import edu.jxslu.schedule.ui.common.AppleEdgePage
 import edu.jxslu.schedule.ui.common.DisclaimerDialog
 import edu.jxslu.schedule.ui.common.LicensesDialog
 import edu.jxslu.schedule.ui.common.NoticeDialog
@@ -66,10 +67,14 @@ import edu.jxslu.schedule.ui.common.PermissionRow
 import edu.jxslu.schedule.ui.common.SettingItem
 import edu.jxslu.schedule.ui.common.SettingSwitchRow
 import edu.jxslu.schedule.ui.common.SettingsSection
+import edu.jxslu.schedule.ui.common.appleEdgeInnerPadding
+import edu.jxslu.schedule.ui.common.appleEdgeOuterPadding
 import edu.jxslu.schedule.ui.common.pinnedStatusBars
 import edu.jxslu.schedule.ui.common.showNotice
 import edu.jxslu.schedule.ui.ebike.EbikeMapCache
 import edu.jxslu.schedule.ui.me.WidgetCapabilities
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
+import edu.jxslu.schedule.ui.theme.apple.rememberAppleTopBarEdgeProgress
 import kotlinx.coroutines.launch
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Agreement01
@@ -145,21 +150,22 @@ fun AboutUpdateScreen(
         }
     }
 
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = "关于与更新",
-                onBack = onBack,
-                windowInsets = WindowInsets.statusBars,
-            )
-        },
+    val apple = LocalAppleStyle.current
+    val scrollState = rememberScrollState()
+    val glassEdge = rememberAppleTopBarEdgeProgress(scrollState)
+    AppleEdgePage(
+        title = "关于与更新",
+        onBack = onBack,
+        progress = { glassEdge.value },
+        windowInsets = WindowInsets.statusBars,
         snackbarHost = { AppSnackbarHost(snackbar) },
     ) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
+                .appleEdgeOuterPadding(apple, padding)
+                .verticalScroll(scrollState)
+                .appleEdgeInnerPadding(apple, padding)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -410,21 +416,22 @@ fun PermissionsStorageScreen(
         }.onFailure { showNotice("无法发起分享") }
     }
 
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = "权限与存储",
-                onBack = onBack,
-                windowInsets = pinnedStatusBars(),
-            )
-        },
+    val apple = LocalAppleStyle.current
+    val scrollState = rememberScrollState()
+    val glassEdge = rememberAppleTopBarEdgeProgress(scrollState)
+    AppleEdgePage(
+        title = "权限与存储",
+        onBack = onBack,
+        progress = { glassEdge.value },
+        windowInsets = pinnedStatusBars(),
         snackbarHost = { AppSnackbarHost(snackbar) },
     ) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
+                .appleEdgeOuterPadding(apple, padding)
+                .verticalScroll(scrollState)
+                .appleEdgeInnerPadding(apple, padding)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -591,20 +598,21 @@ fun TermsDeclarationsScreen(
     var showUserNotice by remember { mutableStateOf(false) }
     var showRechargeNotice by remember { mutableStateOf(false) }
 
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = "条款与声明",
-                onBack = onBack,
-                windowInsets = WindowInsets.statusBars,
-            )
-        },
+    val apple = LocalAppleStyle.current
+    val scrollState = rememberScrollState()
+    val glassEdge = rememberAppleTopBarEdgeProgress(scrollState)
+    AppleEdgePage(
+        title = "条款与声明",
+        onBack = onBack,
+        progress = { glassEdge.value },
+        windowInsets = WindowInsets.statusBars,
     ) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
+                .appleEdgeOuterPadding(apple, padding)
+                .verticalScroll(scrollState)
+                .appleEdgeInnerPadding(apple, padding)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {

@@ -31,6 +31,7 @@ import androidx.compose.material3.Text
 import edu.jxslu.schedule.ui.common.AppTextButton as TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -55,6 +56,9 @@ import edu.jxslu.schedule.ui.common.AppCard
 import edu.jxslu.schedule.ui.common.AppNoticeVisuals
 import edu.jxslu.schedule.ui.common.OneShotNoticeEffect
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
+import edu.jxslu.schedule.ui.common.AppleEdgePage
+import edu.jxslu.schedule.ui.common.AppleRefreshIndicator
+import edu.jxslu.schedule.ui.common.appleEdgeOuterPadding
 import edu.jxslu.schedule.ui.common.DialogWindowFadeEffect
 import edu.jxslu.schedule.ui.common.EmptyHint
 import edu.jxslu.schedule.ui.common.FooterDisclaimer
@@ -65,6 +69,8 @@ import edu.jxslu.schedule.ui.common.showNotice
 import edu.jxslu.schedule.ui.reminder.ReminderChime
 import edu.jxslu.schedule.ui.reminder.ReminderVibration
 import edu.jxslu.schedule.ui.reminder.WenquActivityAlertReminder
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
+import edu.jxslu.schedule.ui.theme.apple.rememberAppleTopBarEdgeProgress
 import kotlinx.coroutines.launch
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Bookmark01
@@ -137,15 +143,14 @@ fun WenquGrabScreen(onBack: () -> Unit) {
         if (listState.firstVisibleItemIndex > 0) listState.scrollToItem(0)
     }
 
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = "蹲点抢活动",
-                onBack = onBack,
-                titleStyle = MaterialTheme.typography.titleMedium,
-                windowInsets = pinnedStatusBars(),
-            )
-        },
+    val apple = LocalAppleStyle.current
+    val glassEdge = rememberAppleTopBarEdgeProgress(listState)
+    AppleEdgePage(
+        title = "蹲点抢活动",
+        onBack = onBack,
+        progress = { glassEdge.value },
+        titleStyle = MaterialTheme.typography.titleMedium,
+        windowInsets = pinnedStatusBars(),
         snackbarHost = { AppSnackbarHost(snackbar) },
     ) { padding ->
         if (!state.loggedIn) {
@@ -162,7 +167,7 @@ fun WenquGrabScreen(onBack: () -> Unit) {
                     )
                 }
             }
-            return@Scaffold
+            return@AppleEdgePage
         }
 
         // 过滤 + 置前后的最终列表（匹配目标的排在前面，见 UiState.visibleActivities）
@@ -170,6 +175,7 @@ fun WenquGrabScreen(onBack: () -> Unit) {
         // 指示器驻留口径见 ui/common/RefreshHold.kt（2026-11-05）：点亮只认 onRefresh，
         // busy 只续命——直接接 state.refreshing 会让「秒失败 / 逐请求抖动」漏成抽搐回弹。
         val refreshHold = rememberRefreshHold(busy = state.refreshing)
+        val pullState = rememberPullToRefreshState()
         PullToRefreshBox(
             isRefreshing = refreshHold.isRefreshing,
             onRefresh = {
@@ -177,12 +183,25 @@ fun WenquGrabScreen(onBack: () -> Unit) {
                 haptics.tap()
                 vm.refresh()
             },
-            modifier = Modifier.fillMaxSize().padding(padding),
+            state = pullState,
+            indicator = {
+                AppleRefreshIndicator(
+                    state = pullState,
+                    isRefreshing = refreshHold.isRefreshing,
+                    topInset = if (apple) padding.calculateTopPadding() else 0.dp,
+                )
+            },
+            modifier = Modifier.fillMaxSize().appleEdgeOuterPadding(apple, padding),
         ) {
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 28.dp),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 12.dp + if (apple) padding.calculateTopPadding() else 0.dp,
+                    bottom = 28.dp + if (apple) padding.calculateBottomPadding() else 0.dp,
+                ),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 item(key = "grab-control") {

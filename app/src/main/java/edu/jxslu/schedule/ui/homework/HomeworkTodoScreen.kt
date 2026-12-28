@@ -37,6 +37,7 @@ import edu.jxslu.schedule.domain.homeworkDisplayTitle
 import edu.jxslu.schedule.domain.pendingHomework
 import edu.jxslu.schedule.ui.common.AppNoticeVisuals
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
+import edu.jxslu.schedule.ui.common.AppleEdgePage
 import edu.jxslu.schedule.ui.common.rememberRevealSpacePx
 import edu.jxslu.schedule.ui.common.scrollToReveal
 import edu.jxslu.schedule.ui.common.EmptyHint
@@ -45,8 +46,11 @@ import edu.jxslu.schedule.ui.common.LoadingHint
 import edu.jxslu.schedule.ui.common.NoticeTone
 import edu.jxslu.schedule.ui.common.SectionHeader
 import edu.jxslu.schedule.ui.common.rememberAppHaptics
+import edu.jxslu.schedule.ui.common.appleEdgeOuterPadding
 import edu.jxslu.schedule.ui.common.showNotice
 import edu.jxslu.schedule.ui.reminder.ClassReminder
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
+import edu.jxslu.schedule.ui.theme.apple.rememberAppleTopBarEdgeProgress
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
@@ -85,11 +89,13 @@ fun HomeworkTodoScreen(
     var viewer by remember { mutableStateOf<String?>(null) }
 
     /** 展开时只补足下方缺的空间（与作业库同款）。 */
-    Scaffold(
+    val apple = LocalAppleStyle.current
+    val glassEdge = rememberAppleTopBarEdgeProgress(listState)
+    AppleEdgePage(
+        title = "作业",
+        onBack = onBack,
+        progress = { glassEdge.value },
         snackbarHost = { AppSnackbarHost(snackbar) },
-        topBar = {
-            AppTopBar(title = "作业", onBack = onBack)
-        },
     ) { padding ->
         val summary = pending
         when {
@@ -112,8 +118,13 @@ fun HomeworkTodoScreen(
                 val byCourse = summary.items.groupBy { it.courseName }
                 LazyColumn(
                     state = listState,
-                    modifier = Modifier.fillMaxSize().padding(padding),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    modifier = Modifier.fillMaxSize().appleEdgeOuterPadding(apple, padding),
+                    contentPadding = PaddingValues(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = 12.dp + if (apple) padding.calculateTopPadding() else 0.dp,
+                        bottom = 12.dp + if (apple) padding.calculateBottomPadding() else 0.dp,
+                    ),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     item(key = "header") { SectionHeader("未完成 · 按课程") }

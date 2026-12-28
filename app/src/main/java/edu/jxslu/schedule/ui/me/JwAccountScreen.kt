@@ -47,12 +47,17 @@ import edu.jxslu.schedule.ui.common.AccountCard
 import edu.jxslu.schedule.ui.common.AppConfirmDialog
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
 import edu.jxslu.schedule.ui.common.AppTopBar
+import edu.jxslu.schedule.ui.common.AppleEdgePage
 import edu.jxslu.schedule.ui.common.SettingItem
 import edu.jxslu.schedule.ui.common.SettingsSection
+import edu.jxslu.schedule.ui.common.appleEdgeInnerPadding
+import edu.jxslu.schedule.ui.common.appleEdgeOuterPadding
 import edu.jxslu.schedule.ui.common.settingsRow
 import edu.jxslu.schedule.ui.common.rememberResumeTick
 import edu.jxslu.schedule.ui.jwvw.JwImportMode
 import edu.jxslu.schedule.ui.jwvw.JwImportOutcomeEffect
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
+import edu.jxslu.schedule.ui.theme.apple.rememberAppleTopBarEdgeProgress
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
 import me.rerere.hugeicons.HugeIcons
@@ -107,23 +112,24 @@ fun JwAccountScreen(onBack: () -> Unit) {
 
     var confirmLogout by remember { mutableStateOf(false) }
 
-    Scaffold(
+    val apple = LocalAppleStyle.current
+    val scrollState = rememberScrollState()
+    val glassEdge = rememberAppleTopBarEdgeProgress(scrollState)
+    AppleEdgePage(
+        title = "学校统一认证",
+        onBack = onBack,
+        progress = { glassEdge.value },
+        windowInsets = WindowInsets.statusBars,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        topBar = {
-            AppTopBar(
-                title = "学校统一认证",
-                onBack = onBack,
-                windowInsets = WindowInsets.statusBars,
-            )
-        },
         // 本页 contentWindowInsets 归零，Scaffold 不替提示条让开手势条，这里自己垫
         snackbarHost = { AppSnackbarHost(snackbar, Modifier.navigationBarsPadding()) },
     ) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
+                .appleEdgeOuterPadding(apple, padding)
+                .verticalScroll(scrollState)
+                .appleEdgeInnerPadding(apple, padding)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {

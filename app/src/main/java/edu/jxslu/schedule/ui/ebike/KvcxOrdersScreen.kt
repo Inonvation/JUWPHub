@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import edu.jxslu.schedule.ui.common.AppFilterChip as FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -40,6 +41,7 @@ import edu.jxslu.schedule.domain.MoneyFormat
 import edu.jxslu.schedule.domain.RideRecord
 import edu.jxslu.schedule.ui.common.AppCard
 import edu.jxslu.schedule.ui.common.AppInfoDialog
+import edu.jxslu.schedule.ui.common.AppleEdgePage
 import edu.jxslu.schedule.ui.common.AppSegmentedControl
 import edu.jxslu.schedule.ui.common.LabelValueRow
 import edu.jxslu.schedule.ui.common.EmptyHint
@@ -51,7 +53,10 @@ import edu.jxslu.schedule.ui.common.MonthPickerDialog
 import edu.jxslu.schedule.ui.common.NoticeTone
 import edu.jxslu.schedule.ui.common.rememberAppHaptics
 import edu.jxslu.schedule.ui.common.rememberRefreshHold
+import edu.jxslu.schedule.ui.common.appleEdgeOuterPadding
 import edu.jxslu.schedule.ui.theme.semanticColors
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
+import edu.jxslu.schedule.ui.theme.apple.rememberAppleTopBarEdgeProgress
 import java.time.YearMonth
 
 /**
@@ -79,15 +84,20 @@ fun KvcxOrdersScreen(onBack: () -> Unit = {}) {
     // 有订单但被「仅显示有费用」滤空了：空态文案要说清是筛掉了，而不是这个月没骑车
     val filteredEmpty = state.onlyPaid && !state.orders.isNullOrEmpty() && visible.isEmpty()
 
-    Scaffold(
-        topBar = {
-            AppTopBar(title = "历史订单", onBack = onBack)
-        },
+    val apple = LocalAppleStyle.current
+    val listState = rememberLazyListState()
+    val glassEdge = rememberAppleTopBarEdgeProgress(listState)
+    AppleEdgePage(
+        title = "历史订单",
+        onBack = onBack,
+        progress = { glassEdge.value },
     ) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding),
+                .appleEdgeOuterPadding(apple, padding)
+                // 车型 / 月份 / 筛选三行不随列表滚动：苹果风下它们仍要让开顶栏，底部净空并进列表
+                .then(if (apple) Modifier.padding(top = padding.calculateTopPadding()) else Modifier),
         ) {
             DeviceTabs(
                 deviceType = state.deviceType,
@@ -168,12 +178,13 @@ fun KvcxOrdersScreen(onBack: () -> Unit = {}) {
                         )
                     }
                     else -> LazyColumn(
+                        state = listState,
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(
                             start = 16.dp,
                             end = 16.dp,
                             top = 8.dp,
-                            bottom = 24.dp,
+                            bottom = 24.dp + if (apple) padding.calculateBottomPadding() else 0.dp,
                         ),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {

@@ -70,6 +70,7 @@ import edu.jxslu.schedule.startActivityOutsideApp
 import edu.jxslu.schedule.ui.common.AppCard
 import edu.jxslu.schedule.ui.common.AppCardDivider
 import edu.jxslu.schedule.ui.common.AppConfirmDialog
+import edu.jxslu.schedule.ui.common.AppleEdgePage
 import edu.jxslu.schedule.ui.common.AppNoticeVisuals
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
 import edu.jxslu.schedule.ui.common.DialogWindowFadeEffect
@@ -84,7 +85,11 @@ import edu.jxslu.schedule.ui.common.pinnedStatusBars
 import edu.jxslu.schedule.ui.common.rememberAppHaptics
 import edu.jxslu.schedule.ui.common.rememberImageInserter
 import edu.jxslu.schedule.ui.common.showNotice
+import edu.jxslu.schedule.ui.common.appleEdgeInnerPadding
+import edu.jxslu.schedule.ui.common.appleEdgeOuterPadding
 import edu.jxslu.schedule.ui.reminder.ClassReminder
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
+import edu.jxslu.schedule.ui.theme.apple.rememberAppleTopBarEdgeProgress
 import kotlinx.coroutines.launch
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Calendar03
@@ -342,18 +347,19 @@ fun HomeworkDetailScreen(
         onNotice = showNotice,
     )
 
-    Scaffold(
-        snackbarHost = { AppSnackbarHost(snackbar) },
-        topBar = {
-            AppTopBar(
-                title = courseName,
-                subtitle = "作业 · 截止 $dueText",
-                onBack = { if (dirty) showDiscard = true else onBack() },
-                windowInsets = pinnedStatusBars(),
-                titleStyle = MaterialTheme.typography.titleMedium,
-                subtitleStyle = MaterialTheme.typography.labelSmall,
-                subtitleColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
-                actions = {
+    val apple = LocalAppleStyle.current
+    val scrollState = rememberScrollState()
+    val glassEdge = rememberAppleTopBarEdgeProgress(scrollState)
+    AppleEdgePage(
+        title = courseName,
+        onBack = { if (dirty) showDiscard = true else onBack() },
+        progress = { glassEdge.value },
+        windowInsets = pinnedStatusBars(),
+        titleStyle = MaterialTheme.typography.titleMedium,
+        subtitle = "作业 · 截止 $dueText",
+        subtitleStyle = MaterialTheme.typography.labelSmall,
+        subtitleColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+        actions = {
                     if (editing) {
                         IconButton(
                             onClick = {
@@ -413,8 +419,7 @@ fun HomeworkDetailScreen(
                         }
                     }
                 },
-            )
-        },
+        snackbarHost = { AppSnackbarHost(snackbar) },
         bottomBar = {
             if (editing) {
                 MarkdownEditorBottomBar(
@@ -431,7 +436,7 @@ fun HomeworkDetailScreen(
     ) { padding ->
         if (!loaded) {
             LoadingHint("正在读取作业", Modifier.fillMaxSize().padding(padding))
-            return@Scaffold
+            return@AppleEdgePage
         }
 
         if (editing) {
@@ -459,8 +464,9 @@ fun HomeworkDetailScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(padding)
-                    .verticalScroll(rememberScrollState())
+                    .appleEdgeOuterPadding(apple, padding)
+                    .verticalScroll(scrollState)
+                    .appleEdgeInnerPadding(apple, padding)
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {

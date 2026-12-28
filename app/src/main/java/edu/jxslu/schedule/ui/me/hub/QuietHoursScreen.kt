@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -43,12 +44,16 @@ import edu.jxslu.schedule.ui.common.AppCard
 import edu.jxslu.schedule.ui.common.AppConfirmDialog
 import edu.jxslu.schedule.ui.common.AppSwitch
 import edu.jxslu.schedule.ui.common.AppTopBar
+import edu.jxslu.schedule.ui.common.AppleEdgePage
 import edu.jxslu.schedule.ui.common.ImeAwareModalBottomSheet
 import edu.jxslu.schedule.ui.common.SettingsSection
 import edu.jxslu.schedule.ui.common.SettingItem
 import edu.jxslu.schedule.ui.common.SettingsNote
 import edu.jxslu.schedule.ui.common.SettingSwitchRow
 import edu.jxslu.schedule.ui.common.TimeWheelDialog
+import edu.jxslu.schedule.ui.common.appleEdgeOuterPadding
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
+import edu.jxslu.schedule.ui.theme.apple.rememberAppleTopBarEdgeProgress
 import kotlinx.coroutines.launch
 
 /**
@@ -78,32 +83,38 @@ fun QuietHoursScreen(onBack: () -> Unit) {
         scope.launch { repo.setQuietHoursWindows(next) }
     }
 
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = "免扰时段",
-                onBack = onBack,
-                titleStyle = MaterialTheme.typography.titleMedium,
-                actions = {
-                    // 列表未载入时禁用：载入前保存会以空表为底，把 DataStore 里
-                    // 全部既有时段静默覆盖成一条新时段
-                    IconButton(
-                        onClick = {
-                            editing = QuietWindow(id = "", label = "", startMinute = 9 * 60, endMinute = 12 * 60)
-                        },
-                        enabled = windowsState != null,
-                    ) {
-                        Icon(Icons.Filled.Add, contentDescription = "添加时段")
-                    }
+    val apple = LocalAppleStyle.current
+    val listState = rememberLazyListState()
+    val glassEdge = rememberAppleTopBarEdgeProgress(listState)
+    AppleEdgePage(
+        title = "免扰时段",
+        onBack = onBack,
+        progress = { glassEdge.value },
+        titleStyle = MaterialTheme.typography.titleMedium,
+        actions = {
+            // 列表未载入时禁用：载入前保存会以空表为底，把 DataStore 里
+            // 全部既有时段静默覆盖成一条新时段
+            IconButton(
+                onClick = {
+                    editing = QuietWindow(id = "", label = "", startMinute = 9 * 60, endMinute = 12 * 60)
                 },
-            )
+                enabled = windowsState != null,
+            ) {
+                Icon(Icons.Filled.Add, contentDescription = "添加时段")
+            }
         },
     ) { padding ->
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                .appleEdgeOuterPadding(apple, padding),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = 12.dp + if (apple) padding.calculateTopPadding() else 0.dp,
+                bottom = 12.dp + if (apple) padding.calculateBottomPadding() else 0.dp,
+            ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {

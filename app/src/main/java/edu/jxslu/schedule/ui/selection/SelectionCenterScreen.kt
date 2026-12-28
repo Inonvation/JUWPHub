@@ -14,20 +14,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Refresh
 import edu.jxslu.schedule.ui.common.AppAssistChip as AssistChip
 import edu.jxslu.schedule.ui.common.AppButton as Button
 import edu.jxslu.schedule.ui.common.AppDropdownMenu as DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import edu.jxslu.schedule.ui.common.AppFilterChip as FilterChip
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import edu.jxslu.schedule.ui.common.AppOutlinedButton as OutlinedButton
 import edu.jxslu.schedule.ui.common.AppOutlinedTextField as OutlinedTextField
@@ -37,6 +35,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import edu.jxslu.schedule.ui.common.AppTextButton as TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -69,10 +69,17 @@ import edu.jxslu.schedule.domain.SelectionWishHits
 import edu.jxslu.schedule.domain.WishHit
 import edu.jxslu.schedule.ui.common.AppCard
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
+import edu.jxslu.schedule.ui.common.AppleEdgePage
+import edu.jxslu.schedule.ui.common.AppleRefreshIndicator
 import edu.jxslu.schedule.ui.common.EmptyHint
 import edu.jxslu.schedule.ui.common.FooterDisclaimer
 import edu.jxslu.schedule.ui.common.LoadingHint
+import edu.jxslu.schedule.ui.common.rememberAppHaptics
+import edu.jxslu.schedule.ui.common.rememberRefreshHold
 import edu.jxslu.schedule.ui.common.showNotice
+import edu.jxslu.schedule.ui.common.appleEdgeOuterPadding
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
+import edu.jxslu.schedule.ui.theme.apple.rememberAppleTopBarEdgeProgress
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -303,261 +310,279 @@ fun SelectionCenterScreen(onBack: () -> Unit, focusRoundId: String? = null) {
         }
     }
 
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = "选课中心",
-                onBack = onBack,
-                titleStyle = MaterialTheme.typography.titleMedium,
-                actions = {
-                    IconButton(
-                        onClick = {
-                            doQuery(active ?: draft)
-                            loadWishHits()
-                        },
-                        enabled = !loading,
-                    ) {
-                        Icon(Icons.Filled.Refresh, contentDescription = "刷新")
-                    }
-                },
-            )
-        },
+    val apple = LocalAppleStyle.current
+    val listState = rememberLazyListState()
+    val glassEdge = rememberAppleTopBarEdgeProgress(listState)
+    AppleEdgePage(
+        title = "选课中心",
+        onBack = onBack,
+        progress = { glassEdge.value },
+        titleStyle = MaterialTheme.typography.titleMedium,
         snackbarHost = { AppSnackbarHost(snackbar) },
     ) { padding ->
-        LazyColumn(
+        // 下拉刷新（2026-12-28）：与其余列表页同一套 PullToRefreshBox + RefreshHold。
+        val refreshHold = rememberRefreshHold(busy = loading || hitsLoading)
+        val pullState = rememberPullToRefreshState()
+        val haptics = rememberAppHaptics()
+        PullToRefreshBox(
+            isRefreshing = refreshHold.isRefreshing,
+            onRefresh = {
+                refreshHold.begin()
+                haptics.tap()
+                doQuery(active ?: draft)
+                loadWishHits()
+            },
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .appleEdgeOuterPadding(apple, padding),
+            state = pullState,
+            indicator = {
+                AppleRefreshIndicator(
+                    state = pullState,
+                    isRefreshing = refreshHold.isRefreshing,
+                    topInset = if (apple) padding.calculateTopPadding() else 0.dp,
+                )
+            },
         ) {
-            item {
-                AppCard {
-                    Text(
-                        round?.name ?: "当前没有进行中的选课轮次",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    if (round != null && round.timeText.isNotBlank()) {
-                        Text(
-                            round.timeText,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-                            modifier = Modifier.padding(top = 2.dp),
-                        )
-                    }
-                    if (courses.isNotEmpty() || total > 0) {
-                        val summary = SelectionCourses.summarize(courses)
-                        val text = buildString {
-                            append("共 ").append(total).append(" 门")
-                            if (courses.size < total) append(" · 已加载 ").append(courses.size)
-                            append(" · 已选 ").append(summary.selected)
-                            append(" · 可选 ").append(summary.selectable)
-                        }
-                        Text(
-                            text,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-                            modifier = Modifier.padding(top = 2.dp),
-                        )
-                    }
-                    loadError?.let {
-                        Text(
-                            it,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error.copy(alpha = 0.85f),
-                            modifier = Modifier.padding(top = 4.dp),
-                        )
-                    }
-                }
-            }
-
-            // 预选命中（v3）：置顶优先显示；主列表里同样打标（不挪走，避免「课不见了」的错觉）
-            if (round != null && (wishes.isNotEmpty() || wishHits.isNotEmpty())) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 12.dp + if (apple) padding.calculateTopPadding() else 0.dp,
+                    bottom = 12.dp + if (apple) padding.calculateBottomPadding() else 0.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 item {
-                    Text(
-                        "预选命中" + if (wishHits.isNotEmpty()) " · ${SelectionWishHits.count(wishHits)} 门" else "",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 4.dp),
-                    )
-                }
-                if (hitsLoading) {
-                    item {
-                        LoadingHint("正在按预选清单匹配", Modifier.fillMaxWidth())
-                    }
-                }
-                hitsError?.let { message ->
-                    item {
-                        AppCard {
+                    AppCard {
+                        Text(
+                            round?.name ?: "当前没有进行中的选课轮次",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        if (round != null && round.timeText.isNotBlank()) {
                             Text(
-                                message,
+                                round.timeText,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                                modifier = Modifier.padding(top = 2.dp),
+                            )
+                        }
+                        if (courses.isNotEmpty() || total > 0) {
+                            val summary = SelectionCourses.summarize(courses)
+                            val text = buildString {
+                                append("共 ").append(total).append(" 门")
+                                if (courses.size < total) append(" · 已加载 ").append(courses.size)
+                                append(" · 已选 ").append(summary.selected)
+                                append(" · 可选 ").append(summary.selectable)
+                            }
+                            Text(
+                                text,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                                modifier = Modifier.padding(top = 2.dp),
+                            )
+                        }
+                        loadError?.let {
+                            Text(
+                                it,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.error.copy(alpha = 0.85f),
+                                modifier = Modifier.padding(top = 4.dp),
                             )
-                            TextButton(
-                                onClick = { loadWishHits() },
-                                modifier = Modifier
-                                    .padding(top = 4.dp)
-                                    .heightIn(min = 44.dp),
-                            ) { Text("重试") }
                         }
                     }
                 }
-                if (!hitsLoading && wishHits.isEmpty() && hitsError == null && wishes.isNotEmpty()) {
+
+                // 预选命中（v3）：置顶优先显示；主列表里同样打标（不挪走，避免「课不见了」的错觉）
+                if (round != null && (wishes.isNotEmpty() || wishHits.isNotEmpty())) {
                     item {
-                        EmptyHint(
-                            title = "本轮暂未匹配到预选课程",
-                            body = "清单里的课程可能本轮没开；下方可直接浏览全部课程。",
+                        Text(
+                            "预选命中" + if (wishHits.isNotEmpty()) " · ${SelectionWishHits.count(wishHits)} 门" else "",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 4.dp),
+                        )
+                    }
+                    if (hitsLoading) {
+                        item {
+                            LoadingHint("正在按预选清单匹配", Modifier.fillMaxWidth())
+                        }
+                    }
+                    hitsError?.let { message ->
+                        item {
+                            AppCard {
+                                Text(
+                                    message,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error.copy(alpha = 0.85f),
+                                )
+                                TextButton(
+                                    onClick = { loadWishHits() },
+                                    modifier = Modifier
+                                        .padding(top = 4.dp)
+                                        .heightIn(min = 44.dp),
+                                ) { Text("重试") }
+                            }
+                        }
+                    }
+                    if (!hitsLoading && wishHits.isEmpty() && hitsError == null && wishes.isNotEmpty()) {
+                        item {
+                            EmptyHint(
+                                title = "本轮暂未匹配到预选课程",
+                                body = "清单里的课程可能本轮没开；下方可直接浏览全部课程。",
+                            )
+                        }
+                    }
+                    wishHits.forEach { hit ->
+                        item(key = "wish-${hit.wish.id}") {
+                            Text(
+                                wishAttribution(hit),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                            )
+                        }
+                        items(hit.courses, key = { "hit-${it.id}" }) { course ->
+                            CourseCard(
+                                course = course,
+                                wishHit = true,
+                                busy = course.id in submitting,
+                                onSelect = { confirmSubmit = course },
+                                onDrop = { confirmDrop = course },
+                                // 重新匹配 / 换轮次后这一组课程会整批换掉，逐条平滑进出
+                                modifier = Modifier.animateItem(),
+                            )
+                        }
+                    }
+                }
+
+                if (round != null) {
+                    item {
+                        SelectionFilterCard(
+                            draft = draft,
+                            enabled = !loading,
+                            onChange = { draft = it },
+                            onQuery = { doQuery(draft) },
+                            onReset = {
+                                draft = SelectionQuery()
+                                doQuery(draft)
+                            },
                         )
                     }
                 }
-                wishHits.forEach { hit ->
-                    item(key = "wish-${hit.wish.id}") {
-                        Text(
-                            wishAttribution(hit),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+
+                if (loading) {
+                    item {
+                        LoadingHint(
+                            "正在拉取课程列表",
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 24.dp),
                         )
                     }
-                    items(hit.courses, key = { "hit-${it.id}" }) { course ->
+                } else if (courses.isEmpty() && round != null && loadError == null) {
+                    item {
+                        EmptyHint(
+                            title = "暂无课程",
+                            body = "当前条件下教务没有返回课程——换个关键词、教师或星期试试，" +
+                                "点上方「重置」回到浏览全部。",
+                        )
+                    }
+                }
+
+                if (courses.isNotEmpty()) {
+                    item {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                                FilterChip(
+                                    selected = filter.onlySelected,
+                                    onClick = { filter = filter.copy(onlySelected = !filter.onlySelected) },
+                                    label = { Text("只看已选") },
+                                )
+                                SelectionCourses.attributes(courses).forEach { attribute ->
+                                    FilterChip(
+                                        selected = filter.attribute == attribute,
+                                        onClick = {
+                                            filter = filter.copy(
+                                                attribute = attribute.takeIf { filter.attribute != attribute },
+                                            )
+                                        },
+                                        label = { Text(attribute) },
+                                    )
+                                }
+                                Box {
+                                    AssistChip(
+                                        onClick = { sortMenuOpen = true },
+                                        label = { Text("排序：${sortLabel(sort)}") },
+                                    )
+                                    DropdownMenu(
+                                        expanded = sortMenuOpen,
+                                        onDismissRequest = { sortMenuOpen = false },
+                                    ) {
+                                        SelectionSort.entries.forEach { option ->
+                                            DropdownMenuItem(
+                                                text = { Text(sortLabel(option)) },
+                                                onClick = {
+                                                    sort = option
+                                                    sortMenuOpen = false
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                        }
+                    }
+
+                    // 注意：筛选/排序结果要在 LazyColumn **外面**算（LazyListScope 不是 @Composable
+                    // 上下文，里面不能调 remember）
+                    val shown = shownCourses
+                    if (shown.isEmpty()) {
+                        item {
+                            EmptyHint(
+                                title = "没有符合条件的课程",
+                                body = "清掉筛选（只看已选 / 属性）再试。",
+                            )
+                        }
+                    }
+                    items(shown, key = { it.id }) { course ->
                         CourseCard(
                             course = course,
-                            wishHit = true,
+                            wishHit = course.id in hitIds,
                             busy = course.id in submitting,
                             onSelect = { confirmSubmit = course },
                             onDrop = { confirmDrop = course },
-                            // 重新匹配 / 换轮次后这一组课程会整批换掉，逐条平滑进出
+                            // 筛选（只看已选 / 属性）会让条目逐条进出，这里最需要它
                             modifier = Modifier.animateItem(),
                         )
                     }
-                }
-            }
 
-            if (round != null) {
-                item {
-                    SelectionFilterCard(
-                        draft = draft,
-                        enabled = !loading,
-                        onChange = { draft = it },
-                        onQuery = { doQuery(draft) },
-                        onReset = {
-                            draft = SelectionQuery()
-                            doQuery(draft)
-                        },
-                    )
-                }
-            }
-
-            if (loading) {
-                item {
-                    LoadingHint(
-                        "正在拉取课程列表",
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 24.dp),
-                    )
-                }
-            } else if (courses.isEmpty() && round != null && loadError == null) {
-                item {
-                    EmptyHint(
-                        title = "暂无课程",
-                        body = "当前条件下教务没有返回课程——换个关键词、教师或星期试试，" +
-                            "点上方「重置」回到浏览全部。",
-                    )
-                }
-            }
-
-            if (courses.isNotEmpty()) {
-                item {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                            FilterChip(
-                                selected = filter.onlySelected,
-                                onClick = { filter = filter.copy(onlySelected = !filter.onlySelected) },
-                                label = { Text("只看已选") },
-                            )
-                            SelectionCourses.attributes(courses).forEach { attribute ->
-                                FilterChip(
-                                    selected = filter.attribute == attribute,
-                                    onClick = {
-                                        filter = filter.copy(
-                                            attribute = attribute.takeIf { filter.attribute != attribute },
-                                        )
-                                    },
-                                    label = { Text(attribute) },
-                                )
+                    if (canLoadMore) {
+                        item {
+                            OutlinedButton(
+                                onClick = { loadMore() },
+                                enabled = !loadingMore,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 44.dp),
+                            ) {
+                                Text(if (loadingMore) "加载中…" else "加载更多（还有 ${total - courses.size} 门）")
                             }
-                            Box {
-                                AssistChip(
-                                    onClick = { sortMenuOpen = true },
-                                    label = { Text("排序：${sortLabel(sort)}") },
-                                )
-                                DropdownMenu(
-                                    expanded = sortMenuOpen,
-                                    onDismissRequest = { sortMenuOpen = false },
-                                ) {
-                                    SelectionSort.entries.forEach { option ->
-                                        DropdownMenuItem(
-                                            text = { Text(sortLabel(option)) },
-                                            onClick = {
-                                                sort = option
-                                                sortMenuOpen = false
-                                            },
-                                        )
-                                    }
-                                }
-                            }
-                    }
-                }
-
-                // 注意：筛选/排序结果要在 LazyColumn **外面**算（LazyListScope 不是 @Composable
-                // 上下文，里面不能调 remember）
-                val shown = shownCourses
-                if (shown.isEmpty()) {
-                    item {
-                        EmptyHint(
-                            title = "没有符合条件的课程",
-                            body = "清掉筛选（只看已选 / 属性）再试。",
-                        )
-                    }
-                }
-                items(shown, key = { it.id }) { course ->
-                    CourseCard(
-                        course = course,
-                        wishHit = course.id in hitIds,
-                        busy = course.id in submitting,
-                        onSelect = { confirmSubmit = course },
-                        onDrop = { confirmDrop = course },
-                        // 筛选（只看已选 / 属性）会让条目逐条进出，这里最需要它
-                        modifier = Modifier.animateItem(),
-                    )
-                }
-
-                if (canLoadMore) {
-                    item {
-                        OutlinedButton(
-                            onClick = { loadMore() },
-                            enabled = !loadingMore,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 44.dp),
-                        ) {
-                            Text(if (loadingMore) "加载中…" else "加载更多（还有 ${total - courses.size} 门）")
                         }
                     }
                 }
-            }
 
-            item {
-                FooterDisclaimer(
-                    body = "数据以教务为准；**选课 / 退课都由你逐次确认**，App 不会自动提交。",
-                )
+                item {
+                    FooterDisclaimer(
+                        body = "数据以教务为准；**选课 / 退课都由你逐次确认**，App 不会自动提交。",
+                    )
+                }
             }
         }
     }

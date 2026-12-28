@@ -43,6 +43,7 @@ import edu.jxslu.schedule.ui.common.AppTextButton as TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -80,6 +81,8 @@ import edu.jxslu.schedule.ui.common.AppNoticeVisuals
 import edu.jxslu.schedule.ui.common.AppPermissions
 import edu.jxslu.schedule.ui.common.AppConfirmDialog
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
+import edu.jxslu.schedule.ui.common.AppleEdgePage
+import edu.jxslu.schedule.ui.common.AppleRefreshIndicator
 import edu.jxslu.schedule.ui.common.FooterDisclaimer
 import edu.jxslu.schedule.ui.common.HeroActionButton
 import edu.jxslu.schedule.ui.common.MetricCell
@@ -101,7 +104,11 @@ import edu.jxslu.schedule.ui.common.rememberSheetDismisser
 import edu.jxslu.schedule.ui.common.rememberSmsCodeCooldownSeconds
 import androidx.compose.runtime.rememberCoroutineScope
 import edu.jxslu.schedule.ui.common.showNotice
+import edu.jxslu.schedule.ui.common.appleEdgeInnerPadding
+import edu.jxslu.schedule.ui.common.appleEdgeOuterPadding
 import edu.jxslu.schedule.ui.theme.Motion
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
+import edu.jxslu.schedule.ui.theme.apple.rememberAppleTopBarEdgeProgress
 import kotlinx.coroutines.launch
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Droplet
@@ -257,10 +264,13 @@ fun QzxyScreen(
         }
     }
 
-    Scaffold(
-        topBar = {
-            AppTopBar(title = "趣智校园", onBack = requestBack)
-        },
+    val apple = LocalAppleStyle.current
+    val scrollState = rememberScrollState()
+    val glassEdge = rememberAppleTopBarEdgeProgress(scrollState)
+    AppleEdgePage(
+        title = "趣智校园",
+        onBack = requestBack,
+        progress = { glassEdge.value },
         snackbarHost = { AppSnackbarHost(snackbar) },
     ) { padding ->
         // 下拉刷新：与消费流水页 / 缴费账单页同一套 PullToRefreshBox（DESIGN §3.18）。
@@ -269,6 +279,7 @@ fun QzxyScreen(
         // 指示器驻留口径见 ui/common/RefreshHold.kt（2026-11-05）：点亮只认 onRefresh，
         // busy 只续命——直接接 state.refreshingBalance 会让「秒失败 / 逐请求抖动」漏成抽搐回弹。
         val refreshHold = rememberRefreshHold(busy = state.refreshingBalance)
+        val pullState = rememberPullToRefreshState()
         PullToRefreshBox(
             isRefreshing = refreshHold.isRefreshing,
             onRefresh = {
@@ -278,12 +289,21 @@ fun QzxyScreen(
             },
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding),
+                .appleEdgeOuterPadding(apple, padding),
+            state = pullState,
+            indicator = {
+                AppleRefreshIndicator(
+                    state = pullState,
+                    isRefreshing = refreshHold.isRefreshing,
+                    topInset = if (apple) padding.calculateTopPadding() else 0.dp,
+                )
+            },
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(scrollState)
+                    .appleEdgeInnerPadding(apple, padding)
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {

@@ -43,12 +43,17 @@ import edu.jxslu.schedule.domain.ToolboxImage
 import edu.jxslu.schedule.ui.common.AppCard
 import edu.jxslu.schedule.ui.common.AppNoticeVisuals
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
+import edu.jxslu.schedule.ui.common.AppleEdgePage
 import edu.jxslu.schedule.ui.common.GallerySaveResult
 import edu.jxslu.schedule.ui.common.NoticeTone
 import edu.jxslu.schedule.ui.common.SettingChoiceRow
+import edu.jxslu.schedule.ui.common.appleEdgeInnerPadding
+import edu.jxslu.schedule.ui.common.appleEdgeOuterPadding
 import edu.jxslu.schedule.ui.common.decodeUriSampled
 import edu.jxslu.schedule.ui.common.pinnedStatusBars
 import edu.jxslu.schedule.ui.common.showNotice
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
+import edu.jxslu.schedule.ui.theme.apple.rememberAppleTopBarEdgeProgress
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -214,14 +219,14 @@ fun WatermarkScreen(onBack: () -> Unit) {
     }
     BackHandler(enabled = busy) { requestBack() }
 
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = "图片水印",
-                onBack = requestBack,
-                windowInsets = pinnedStatusBars(),
-            )
-        },
+    val apple = LocalAppleStyle.current
+    val scrollState = rememberScrollState()
+    val glassEdge = rememberAppleTopBarEdgeProgress(scrollState)
+    AppleEdgePage(
+        title = "图片水印",
+        onBack = requestBack,
+        progress = { glassEdge.value },
+        windowInsets = pinnedStatusBars(),
         // 出口按钮冻结在底部（DESIGN §4.47）：还没选图时是「选图」，选好后是「分享 / 保存到相册」
         bottomBar = {
             ToolboxActionBar(progress = busy) {
@@ -250,8 +255,9 @@ fun WatermarkScreen(onBack: () -> Unit) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
+                .appleEdgeOuterPadding(apple, padding)
+                .verticalScroll(scrollState)
+                .appleEdgeInnerPadding(apple, padding)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {

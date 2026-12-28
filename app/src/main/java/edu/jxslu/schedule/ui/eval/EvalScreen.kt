@@ -15,7 +15,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -38,6 +40,7 @@ import androidx.compose.material3.Text
 import edu.jxslu.schedule.ui.common.AppTextButton as TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -62,6 +65,12 @@ import edu.jxslu.schedule.data.jw.EvalResult
 import edu.jxslu.schedule.data.jw.EvalSubmission
 import edu.jxslu.schedule.data.repo.EvalRepository
 import edu.jxslu.schedule.ui.common.AppCard
+import edu.jxslu.schedule.ui.common.AppleEdgePage
+import edu.jxslu.schedule.ui.common.AppleRefreshIndicator
+import edu.jxslu.schedule.ui.common.appleEdgeInnerPadding
+import edu.jxslu.schedule.ui.common.appleEdgeOuterPadding
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
+import edu.jxslu.schedule.ui.theme.apple.rememberAppleTopBarEdgeProgress
 import edu.jxslu.schedule.ui.jwvw.JwImportMode
 import kotlinx.coroutines.launch
 import me.rerere.hugeicons.HugeIcons
@@ -126,22 +135,22 @@ fun EvalScreen(onBack: () -> Unit) {
     val ready = state as? EvalState.Ready
     val pending = ready?.courses?.filter { !it.submitted }.orEmpty()
 
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = "学生评教",
-                onBack = onBack,
-                titleStyle = MaterialTheme.typography.titleMedium,
-                actions = {
-                    // 网页核对：与其它教务页同一枚图标（JwWebActionButton 用的 ExternalLink）。
-                    // 不能直接复用那个组件——它要求静态 URL，评教平台要先取 token 才能进。
-                    IconButton(onClick = {
-                        JwImportActivity.start(context, JwImportMode.TeachingEval)
-                    }) {
-                        Icon(HugeIcons.ExternalLink, contentDescription = "在教务网页核对")
-                    }
-                },
-            )
+    val apple = LocalAppleStyle.current
+    val listState = rememberLazyListState()
+    val glassEdge = rememberAppleTopBarEdgeProgress(listState)
+    AppleEdgePage(
+        title = "学生评教",
+        onBack = onBack,
+        progress = { glassEdge.value },
+        titleStyle = MaterialTheme.typography.titleMedium,
+        actions = {
+            // 网页核对：与其它教务页同一枚图标（JwWebActionButton 用的 ExternalLink）。
+            // 不能直接复用那个组件——它要求静态 URL，评教平台要先取 token 才能进。
+            IconButton(onClick = {
+                JwImportActivity.start(context, JwImportMode.TeachingEval)
+            }) {
+                Icon(HugeIcons.ExternalLink, contentDescription = "在教务网页核对")
+            }
         },
         bottomBar = {
             val running = bulkProgress
@@ -152,12 +161,21 @@ fun EvalScreen(onBack: () -> Unit) {
             }
         },
     ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding)) {
+        Box(Modifier.fillMaxSize().appleEdgeOuterPadding(apple, padding)) {
             when (val s = state) {
-                is EvalState.Loading -> CenterHint("正在获取评教任务…")
-                is EvalState.Empty -> CenterHint("本学期还没有评教任务。评教发布后会出现在这里。")
+                is EvalState.Loading -> CenterHint(
+                    "正在获取评教任务…",
+                    Modifier.appleEdgeInnerPadding(apple, padding),
+                )
+                is EvalState.Empty -> CenterHint(
+                    "本学期还没有评教任务。评教发布后会出现在这里。",
+                    Modifier.appleEdgeInnerPadding(apple, padding),
+                )
                 is EvalState.Error -> Column(
-                    modifier = Modifier.fillMaxSize().padding(24.dp),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .appleEdgeInnerPadding(apple, padding)
+                        .padding(24.dp),
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
@@ -174,6 +192,8 @@ fun EvalScreen(onBack: () -> Unit) {
                     onPick = { if (bulkProgress == null) formCourse = it },
                     refreshing = refreshing,
                     onRefresh = { generation++ },
+                    listState = listState,
+                    padding = padding,
                 )
             }
         }
@@ -263,7 +283,10 @@ private fun EvalBody(
     onPick: (EvalCourse) -> Unit,
     refreshing: Boolean,
     onRefresh: () -> Unit,
+    listState: LazyListState,
+    padding: PaddingValues,
 ) {
+    val apple = LocalAppleStyle.current
     val done = courses.count { it.submitted }
     val pending = courses.size - done
     val shown = when (filter) {
@@ -273,13 +296,28 @@ private fun EvalBody(
     }
     // 下拉刷新只包列表（2026-12-14）：包住整页时连 Loading/Error 都在手势区里，
     // 首屏还没数据就会转圈；只包 LazyColumn 时点击与下拉互不干扰（真机已验）。
+    val pullState = rememberPullToRefreshState()
     PullToRefreshBox(
         isRefreshing = refreshing,
         onRefresh = onRefresh,
         modifier = Modifier.fillMaxSize(),
+        state = pullState,
+        indicator = {
+            AppleRefreshIndicator(
+                state = pullState,
+                isRefreshing = refreshing,
+                topInset = if (apple) padding.calculateTopPadding() else 0.dp,
+            )
+        },
     ) {
         LazyColumn(
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            state = listState,
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = 12.dp + if (apple) padding.calculateTopPadding() else 0.dp,
+                bottom = 12.dp + if (apple) padding.calculateBottomPadding() else 0.dp,
+            ),
             verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
@@ -439,8 +477,8 @@ private fun BulkProgressBar(done: Int, total: Int) {
 }
 
 @Composable
-private fun CenterHint(text: String) {
-    Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+private fun CenterHint(text: String, modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
         Text(
             text,
             style = MaterialTheme.typography.bodyMedium,

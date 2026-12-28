@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import edu.jxslu.schedule.ui.common.AppButton as Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import edu.jxslu.schedule.ui.common.AppFilterChip as FilterChip
@@ -28,6 +29,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -64,6 +66,11 @@ import edu.jxslu.schedule.ui.common.NoticeTone
 import edu.jxslu.schedule.ui.common.postNotice
 import edu.jxslu.schedule.ui.common.rememberAppHaptics
 import edu.jxslu.schedule.ui.common.rememberRefreshHold
+import edu.jxslu.schedule.ui.common.AppleEdgePage
+import edu.jxslu.schedule.ui.common.AppleRefreshIndicator
+import edu.jxslu.schedule.ui.common.appleEdgeOuterPadding
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
+import edu.jxslu.schedule.ui.theme.apple.rememberAppleTopBarEdgeProgress
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
@@ -120,19 +127,21 @@ fun StatementScreen(
     val groups = remember(state.records, filter) { state.records.toDayGroups(filter) }
     val windowMonths = viewModel.windowMonths()
 
-    Scaffold(
+    // 苹果风：内容铺到顶栏下面，顶栏用 Glasmio 渐进模糊采样页面内容（见 AppleEdgePage）。
+    val apple = LocalAppleStyle.current
+    val listState = rememberLazyListState()
+    val glassEdge = rememberAppleTopBarEdgeProgress(listState)
+    AppleEdgePage(
+        title = "消费流水",
+        onBack = onBack,
+        progress = { glassEdge.value },
+        backIcon = HugeIcons.ArrowLeft01,
         snackbarHost = { AppSnackbarHost(snackbar) },
-        topBar = {
-            AppTopBar(
-                title = "消费流水",
-                onBack = onBack,
-                backIcon = HugeIcons.ArrowLeft01,
-            )
-        },
     ) { padding ->
         // 指示器驻留口径见 ui/common/RefreshHold.kt（2026-11-05）：点亮只认 onRefresh，
         // busy 只续命。本页「无凭证」路径从不置 syncing，直接接它会让指示器停在阈值位不收。
         val refreshHold = rememberRefreshHold(busy = state.syncing)
+        val pullState = rememberPullToRefreshState()
         PullToRefreshBox(
             isRefreshing = refreshHold.isRefreshing,
             onRefresh = {
@@ -142,11 +151,25 @@ fun StatementScreen(
             },
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding),
+                .appleEdgeOuterPadding(apple, padding),
+            state = pullState,
+            indicator = {
+                AppleRefreshIndicator(
+                    state = pullState,
+                    isRefreshing = refreshHold.isRefreshing,
+                    topInset = if (apple) padding.calculateTopPadding() else 0.dp,
+                )
+            },
         ) {
             LazyColumn(
+                state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = if (apple) padding.calculateTopPadding() else 0.dp,
+                    bottom = 24.dp + if (apple) padding.calculateBottomPadding() else 0.dp,
+                ),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 item(key = "summary") {

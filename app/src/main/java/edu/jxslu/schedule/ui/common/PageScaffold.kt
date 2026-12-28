@@ -30,6 +30,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -195,11 +196,12 @@ fun PageScaffold(
             }
         }
     }
-    val refreshableContent: @Composable (Modifier, PaddingValues) -> Unit = { containerModifier, pad ->
+    val refreshableContent: @Composable (Modifier, PaddingValues, Dp) -> Unit = { containerModifier, pad, indicatorTop ->
         if (onRefresh == null) {
             Box(Modifier.fillMaxSize().then(containerModifier)) { pageContent(false, pad) }
         } else {
             val refreshHold = rememberRefreshHold(busy = refreshing)
+            val pullState = rememberPullToRefreshState()
             PullToRefreshBox(
                 isRefreshing = refreshHold.isRefreshing,
                 onRefresh = {
@@ -207,6 +209,14 @@ fun PageScaffold(
                     onRefresh()
                 },
                 modifier = Modifier.fillMaxSize().then(containerModifier),
+                state = pullState,
+                indicator = {
+                    AppleRefreshIndicator(
+                        state = pullState,
+                        isRefreshing = refreshHold.isRefreshing,
+                        topInset = indicatorTop,
+                    )
+                },
             ) {
                 pageContent(true, pad)
             }
@@ -231,6 +241,7 @@ fun PageScaffold(
                     end = contentPadding.calculateEndPadding(LocalLayoutDirection.current),
                     bottom = contentPadding.calculateBottomPadding(),
                 ),
+                inner.calculateTopPadding(),
             )
         }
         return
@@ -249,7 +260,7 @@ fun PageScaffold(
         snackbarHost = { AppSnackbarHost(snackbar) },
         floatingActionButton = floatingActionButton,
     ) { padding ->
-        refreshableContent(Modifier.padding(padding), contentPadding)
+        refreshableContent(Modifier.padding(padding), contentPadding, 0.dp)
     }
 }
 
@@ -329,17 +340,26 @@ fun PageScaffoldColumn(
             if (onRefresh == null) {
                 column(Modifier)
             } else {
-                val refreshHold = rememberRefreshHold(busy = refreshing)
-                PullToRefreshBox(
-                    isRefreshing = refreshHold.isRefreshing,
-                    onRefresh = {
-                        refreshHold.begin()
-                        onRefresh()
-                    },
-                    modifier = Modifier.fillMaxSize(),
-                ) {
-                    column(Modifier)
-                }
+            val refreshHold = rememberRefreshHold(busy = refreshing)
+            val pullState = rememberPullToRefreshState()
+            PullToRefreshBox(
+                isRefreshing = refreshHold.isRefreshing,
+                onRefresh = {
+                    refreshHold.begin()
+                    onRefresh()
+                },
+                modifier = Modifier.fillMaxSize(),
+                state = pullState,
+                indicator = {
+                    AppleRefreshIndicator(
+                        state = pullState,
+                        isRefreshing = refreshHold.isRefreshing,
+                        topInset = inner.calculateTopPadding(),
+                    )
+                },
+            ) {
+                column(Modifier)
+            }
             }
         }
         return

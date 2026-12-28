@@ -4,6 +4,7 @@ import edu.jxslu.schedule.ui.common.AppTopBar
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalOverscrollConfiguration
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -48,6 +49,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import edu.jxslu.schedule.Graph
@@ -59,6 +61,10 @@ import edu.jxslu.schedule.domain.WeatherHour
 import edu.jxslu.schedule.domain.WeatherSnapshot
 import edu.jxslu.schedule.domain.dayLabel
 import edu.jxslu.schedule.ui.common.AppCard
+import edu.jxslu.schedule.ui.common.AppleEdgePage
+import edu.jxslu.schedule.ui.common.appleEdgeOuterPadding
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
+import edu.jxslu.schedule.ui.theme.apple.rememberAppleTopBarEdgeProgress
 import edu.jxslu.schedule.ui.common.EmptyHint
 import edu.jxslu.schedule.ui.common.SkeletonBox
 import edu.jxslu.schedule.ui.common.SkeletonLine
@@ -88,7 +94,8 @@ import kotlin.math.roundToInt
  * 三条已定的口径（改之前先读）：
  * 1. **首屏是骨架不是空态**（`.agents/rules/ui-common.md`）：先铺同几何的骨架、数据回来直接替换；
  * 2. **下拉刷新**：阈值与 `PullToRefreshDefaults.Indicator` **必须同值**，
- *    容器吃 Scaffold 的 padding（否则指示器整条轨迹藏在顶栏后面）；
+ *    默认主题下容器吃 Scaffold 的 padding（否则指示器整条轨迹藏在顶栏后面）；
+ *    苹果风下内容要铺到顶栏下面才有滚动边缘模糊，容器不再吃 padding，改为给指示器单独加顶栏高度的上边距；
  * 3. 数据来自 Open-Meteo（CC BY 4.0），**署名不能删**。
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
@@ -102,18 +109,22 @@ fun WeatherScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val haptics = rememberAppHaptics()
     val pullState = rememberPullToRefreshState()
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = "天气",
-                subtitle = WeatherApi.CAMPUS_LABEL,
-                onBack = onBack,
-                subtitleStyle = MaterialTheme.typography.bodySmall,
-                subtitleColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-            )
-        },
+    // 苹果风：内容铺到顶栏下面，顶栏用 Glasmio 渐进模糊采样页面内容（见 AppleEdgePage）。
+    val apple = LocalAppleStyle.current
+    val contentScroll = rememberScrollState()
+    val glassEdge = rememberAppleTopBarEdgeProgress(contentScroll)
+    AppleEdgePage(
+        title = "天气",
+        subtitle = WeatherApi.CAMPUS_LABEL,
+        onBack = onBack,
+        progress = { glassEdge.value },
+        subtitleStyle = MaterialTheme.typography.bodySmall,
+        subtitleColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
     ) { padding ->
         val snapshot = state.snapshot
+        // 苹果风下内容铺到顶栏下面，顶栏高度 / 底部净空改由各滚动容器自己让位。
+        val topInset = if (apple) padding.calculateTopPadding() else 0.dp
+        val bottomInset = if (apple) padding.calculateBottomPadding() else 0.dp
         // 指示器驻留口径见 ui/common/RefreshHold.kt（2026-11-05）：原来这份 650ms 驻留写在
         // WeatherViewModel.fetch 里（MIN_REFRESH_MILLIS），现在收进公共件，全项目一份。
         val refreshHold = rememberRefreshHold(busy = state.refreshing)
@@ -128,7 +139,7 @@ fun WeatherScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(padding)
+                    .appleEdgeOuterPadding(apple, padding)
                     .pullToRefresh(
                         isRefreshing = refreshHold.isRefreshing,
                         state = pullState,
@@ -142,7 +153,10 @@ fun WeatherScreen(
             ) {
                 when {
                     // 首屏骨架：几何与成品同一套（同卡片、同行高），数据回来直接替换
-                    snapshot == null && state.loading -> WeatherSkeleton()
+                    snapshot == null && state.loading -> WeatherSkeleton(
+                        topInset = topInset,
+                        bottomInset = bottomInset,
+                    )
 
                     // 空态也套一层可滚动容器：指示器靠嵌套滚动接手势，纯静态子节点接不住下拉。
                     // 可滚动容器里 `Arrangement.Center` 不生效（内容高度不受约束），
@@ -152,6 +166,7 @@ fun WeatherScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .verticalScroll(rememberScrollState())
+                                .padding(top = topInset, bottom = bottomInset)
                                 .heightIn(min = maxHeight),
                             verticalArrangement = Arrangement.Center,
                         ) {
@@ -169,12 +184,18 @@ fun WeatherScreen(
                         snapshot = snapshot,
                         loadedAtMs = state.loadedAtMs,
                         stale = state.stale,
+                        scrollState = contentScroll,
+                        topInset = topInset,
+                        bottomInset = bottomInset,
                     )
                 }
                 PullToRefreshDefaults.Indicator(
                     state = pullState,
                     isRefreshing = refreshHold.isRefreshing,
-                    modifier = Modifier.align(Alignment.TopCenter),
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        // 苹果风下容器铺满整屏，指示器单独让开顶栏，别落在标题后面。
+                        .padding(top = topInset),
                     maxDistance = WeatherPullRefreshThreshold,
                 )
             }
@@ -198,12 +219,16 @@ private fun WeatherContent(
     snapshot: WeatherSnapshot,
     loadedAtMs: Long,
     stale: Boolean,
+    scrollState: ScrollState,
+    topInset: Dp = 0.dp,
+    bottomInset: Dp = 0.dp,
 ) {
     val now = LocalDateTime.now()
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scrollState)
+            .padding(top = topInset, bottom = bottomInset)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -571,11 +596,15 @@ private fun updatedAtText(millis: Long): String? {
 // ---------------------------------------------------------------------------
 
 @Composable
-private fun WeatherSkeleton() {
+private fun WeatherSkeleton(
+    topInset: Dp = 0.dp,
+    bottomInset: Dp = 0.dp,
+) {
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
+            .padding(top = topInset, bottom = bottomInset)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {

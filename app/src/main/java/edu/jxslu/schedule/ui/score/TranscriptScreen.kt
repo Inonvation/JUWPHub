@@ -32,7 +32,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
@@ -62,6 +64,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.viewinterop.AndroidView
 import edu.jxslu.schedule.BuildConfig
 import edu.jxslu.schedule.Graph
@@ -77,9 +80,12 @@ import edu.jxslu.schedule.data.jw.unwrapJsString
 import edu.jxslu.schedule.data.session.SessionStatus
 import edu.jxslu.schedule.domain.TranscriptHistory
 import edu.jxslu.schedule.ui.common.AppCard
+import edu.jxslu.schedule.ui.common.AppleEdgePage
 import edu.jxslu.schedule.ui.common.AppCardRow
 import edu.jxslu.schedule.ui.common.AppNoticeVisuals
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
+import edu.jxslu.schedule.ui.theme.apple.rememberAppleTopBarEdgeProgress
 import edu.jxslu.schedule.ui.common.EmptyHint
 import edu.jxslu.schedule.ui.common.InlineNoticeRow
 import edu.jxslu.schedule.ui.common.LoadingHint
@@ -240,27 +246,32 @@ fun TranscriptScreen(onBack: () -> Unit) {
         }
     }
 
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = "导出成绩单",
-                onBack = onBack,
-                titleStyle = MaterialTheme.typography.titleMedium,
-                actions = {
-                    IconButton(
-                        onClick = { SubpageActivity.start(context, SubpageScreen.TRANSCRIPTS) },
-                    ) {
-                        Icon(HugeIcons.History, contentDescription = "最近导出")
-                    }
-                },
-            )
+    // 苹果风：可选学期列表铺到顶栏下面，顶栏用 Glasmio 渐进模糊采样页面内容（见 AppleEdgePage）。
+    val apple = LocalAppleStyle.current
+    val readyListState = rememberLazyListState()
+    val glassEdge = rememberAppleTopBarEdgeProgress(readyListState)
+    AppleEdgePage(
+        title = "导出成绩单",
+        onBack = onBack,
+        progress = { glassEdge.value },
+        titleStyle = MaterialTheme.typography.titleMedium,
+        actions = {
+            IconButton(
+                onClick = { SubpageActivity.start(context, SubpageScreen.TRANSCRIPTS) },
+            ) {
+                Icon(HugeIcons.History, contentDescription = "最近导出")
+            }
         },
         snackbarHost = { AppSnackbarHost(snackbar) },
     ) { padding ->
         Box(
             Modifier
                 .fillMaxSize()
-                .padding(padding),
+                // 苹果风下只有「可选学期」这一态要让列表从顶栏下滚过；其余阶段（加载/空/登录/完成/失败）
+                // 仍整体让开顶栏，WebView 授权覆盖层保持整屏。
+                .then(
+                    if (apple && stage is TxStage.Ready) Modifier else Modifier.padding(padding),
+                ),
         ) {
             when (val current = stage) {
                 TxStage.Checking -> LoadingHint("正在读取可选学期", Modifier.fillMaxSize())
@@ -293,6 +304,9 @@ fun TranscriptScreen(onBack: () -> Unit) {
                     onSelectAll = { selected = terms.map { it.term }.toSet() },
                     onClear = { selected = emptySet() },
                     onExport = { export() },
+                    listState = readyListState,
+                    topInset = if (apple) padding.calculateTopPadding() else 0.dp,
+                    bottomInset = if (apple) padding.calculateBottomPadding() else 0.dp,
                 )
 
                 TxStage.Exporting -> LoadingHint(
@@ -382,11 +396,20 @@ private fun ReadyContent(
     onSelectAll: () -> Unit,
     onClear: () -> Unit,
     onExport: () -> Unit,
+    listState: LazyListState = rememberLazyListState(),
+    topInset: Dp = 0.dp,
+    bottomInset: Dp = 0.dp,
 ) {
     Column(Modifier.fillMaxSize()) {
         LazyColumn(
+            state = listState,
             modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = 12.dp + topInset,
+                bottom = 12.dp,
+            ),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item {
@@ -437,7 +460,7 @@ private fun ReadyContent(
                 )
             }
         }
-        Surface(tonalElevation = 3.dp) {
+        Surface(tonalElevation = 3.dp, modifier = Modifier.padding(bottom = bottomInset)) {
             Button(
                 onClick = onExport,
                 // 一个学期都没选就置灰：按钮文案已经写着「先选学期」，能点却只弹一句提示是自相矛盾

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
@@ -47,11 +48,15 @@ import edu.jxslu.schedule.ui.common.AppCardRow
 import edu.jxslu.schedule.ui.common.AppConfirmDialog
 import edu.jxslu.schedule.ui.common.AppNoticeVisuals
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
+import edu.jxslu.schedule.ui.common.AppleEdgePage
 import edu.jxslu.schedule.ui.common.EmptyHint
 import edu.jxslu.schedule.ui.common.LoadingHint
 import edu.jxslu.schedule.ui.common.NoticeTone
 import edu.jxslu.schedule.ui.common.showNotice
+import edu.jxslu.schedule.ui.common.appleEdgeOuterPadding
 import edu.jxslu.schedule.ui.jwvw.JwWebActionButton
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
+import edu.jxslu.schedule.ui.theme.apple.rememberAppleTopBarEdgeProgress
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -100,20 +105,20 @@ fun TranscriptHistoryScreen(onBack: () -> Unit) {
         action(store.uriOf(file))
     }
 
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = "最近导出",
-                onBack = onBack,
-                titleStyle = MaterialTheme.typography.titleMedium,
-                actions = {
-                    JwWebActionButton("成绩单", PtworkTranscript.CAS_ENTRY)
-                    val list = entries
-                    if (list != null && list.isNotEmpty()) {
-                        TextButton(onClick = { confirmClear = true }) { Text("清空") }
-                    }
-                },
-            )
+    val apple = LocalAppleStyle.current
+    val listState = rememberLazyListState()
+    val glassEdge = rememberAppleTopBarEdgeProgress(listState)
+    AppleEdgePage(
+        title = "最近导出",
+        onBack = onBack,
+        progress = { glassEdge.value },
+        titleStyle = MaterialTheme.typography.titleMedium,
+        actions = {
+            JwWebActionButton("成绩单", PtworkTranscript.CAS_ENTRY)
+            val list = entries
+            if (list != null && list.isNotEmpty()) {
+                TextButton(onClick = { confirmClear = true }) { Text("清空") }
+            }
         },
         snackbarHost = { AppSnackbarHost(snackbar) },
     ) { padding ->
@@ -123,13 +128,13 @@ fun TranscriptHistoryScreen(onBack: () -> Unit) {
                 title = "正在读取导出记录",
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(padding),
+                    .appleEdgeOuterPadding(apple, padding),
             )
 
             list.isEmpty() -> Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(padding),
+                    .appleEdgeOuterPadding(apple, padding),
                 verticalArrangement = Arrangement.Center,
             ) {
                 EmptyHint(
@@ -142,10 +147,16 @@ fun TranscriptHistoryScreen(onBack: () -> Unit) {
             }
 
             else -> LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(padding),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    .appleEdgeOuterPadding(apple, padding),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 12.dp + if (apple) padding.calculateTopPadding() else 0.dp,
+                    bottom = 12.dp + if (apple) padding.calculateBottomPadding() else 0.dp,
+                ),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 items(list, key = { it.name }) { entry ->

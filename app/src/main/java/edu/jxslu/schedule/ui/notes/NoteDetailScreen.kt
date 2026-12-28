@@ -1,5 +1,6 @@
 package edu.jxslu.schedule.ui.notes
 import edu.jxslu.schedule.ui.common.AppTopBar
+import edu.jxslu.schedule.ui.common.AppleEdgePage
 
 import android.content.Intent
 import android.net.Uri
@@ -50,6 +51,10 @@ import edu.jxslu.schedule.domain.removeImageRef
 import edu.jxslu.schedule.ui.common.AppConfirmDialog
 import edu.jxslu.schedule.ui.common.AppNoticeVisuals
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
+import edu.jxslu.schedule.ui.common.appleEdgeInnerPadding
+import edu.jxslu.schedule.ui.common.appleEdgeOuterPadding
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
+import edu.jxslu.schedule.ui.theme.apple.rememberAppleTopBarEdgeProgress
 import edu.jxslu.schedule.ui.common.DialogWindowFadeEffect
 import edu.jxslu.schedule.ui.common.EmptyHint
 import edu.jxslu.schedule.ui.common.epochMonthDay
@@ -247,17 +252,20 @@ fun NoteDetailScreen(
         else -> "笔记 · 更新于 ${epochMonthDay(updated)}"
     }
 
-    Scaffold(
+    // 苹果风：预览态内容铺到顶栏下面，顶栏用 Glasmio 渐进模糊采样页面内容（见 AppleEdgePage）。
+    val apple = LocalAppleStyle.current
+    val previewScrollState = rememberScrollState()
+    val glassEdge = rememberAppleTopBarEdgeProgress(previewScrollState)
+    AppleEdgePage(
+        title = courseName,
+        subtitle = topSubtitle,
+        onBack = { if (dirty) showDiscard = true else onBack() },
+        progress = { glassEdge.value },
+        titleStyle = MaterialTheme.typography.titleMedium,
+        subtitleStyle = MaterialTheme.typography.labelSmall,
+        subtitleColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
         snackbarHost = { AppSnackbarHost(snackbar) },
-        topBar = {
-            AppTopBar(
-                title = courseName,
-                subtitle = topSubtitle,
-                onBack = { if (dirty) showDiscard = true else onBack() },
-                titleStyle = MaterialTheme.typography.titleMedium,
-                subtitleStyle = MaterialTheme.typography.labelSmall,
-                subtitleColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
-                actions = {
+        actions = {
                     if (editing) {
                         // 「预览」在顶栏：此前是内容里的分段按钮，正文一长就得滚回顶部才够得着
                         IconButton(
@@ -304,8 +312,6 @@ fun NoteDetailScreen(
                         }
                     }
                 },
-            )
-        },
         bottomBar = {
             if (editing) {
                 MarkdownEditorBottomBar(
@@ -322,7 +328,7 @@ fun NoteDetailScreen(
     ) { padding ->
         if (!loaded) {
             LoadingHint("正在读取笔记", Modifier.fillMaxSize().padding(padding))
-            return@Scaffold
+            return@AppleEdgePage
         }
 
         if (editing) {
@@ -360,8 +366,9 @@ fun NoteDetailScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(padding)
-                    .verticalScroll(rememberScrollState())
+                    .appleEdgeOuterPadding(apple, padding)
+                    .verticalScroll(previewScrollState)
+                    .appleEdgeInnerPadding(apple, padding)
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {

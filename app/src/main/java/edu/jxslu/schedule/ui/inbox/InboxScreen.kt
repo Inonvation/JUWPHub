@@ -32,7 +32,6 @@ import androidx.compose.material3.Text
 import edu.jxslu.schedule.ui.common.AppTextButton as TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,7 +50,12 @@ import edu.jxslu.schedule.SubpageScreen
 import edu.jxslu.schedule.data.local.InboxMessageEntity
 import edu.jxslu.schedule.ui.common.AppCard
 import edu.jxslu.schedule.ui.common.AppConfirmDialog
+import edu.jxslu.schedule.ui.common.AppleEdgePage
 import edu.jxslu.schedule.ui.common.SkeletonBox
+import edu.jxslu.schedule.ui.common.appleEdgeInnerPadding
+import edu.jxslu.schedule.ui.common.appleEdgeOuterPadding
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
+import edu.jxslu.schedule.ui.theme.apple.rememberAppleTopBarEdgeProgress
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -84,11 +88,6 @@ fun InboxScreen(onBack: () -> Unit) {
     var selection by remember { mutableStateOf<Set<Long>?>(null) }
     var confirmingDelete by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
-    val listScrolled by remember(listState) {
-        derivedStateOf {
-            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0
-        }
-    }
 
     // 多选模式接管返回：先退多选再退页
     BackHandler(enabled = selection != null) { selection = null }
@@ -125,36 +124,38 @@ fun InboxScreen(onBack: () -> Unit) {
         }
     }
 
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = selection?.let { "已选择 ${it.size} 项" } ?: "收件箱",
-                onBack = onBack,
-                scrolled = listScrolled,
-                actions = {
-                    if (selection != null) {
-                        IconButton(onClick = { selection = null }) {
-                            Icon(Icons.Filled.Close, contentDescription = "退出多选")
-                        }
-                    } else {
-                        TextButton(
-                            onClick = { scope.launch { repo.markAllRead() } },
-                            enabled = unreadCount > 0,
-                        ) { Text("全部已读") }
-                    }
-                },
-            )
+    val apple = LocalAppleStyle.current
+    val glassEdge = rememberAppleTopBarEdgeProgress(listState)
+    AppleEdgePage(
+        title = selection?.let { "已选择 ${it.size} 项" } ?: "收件箱",
+        onBack = onBack,
+        progress = { glassEdge.value },
+        actions = {
+            if (selection != null) {
+                IconButton(onClick = { selection = null }) {
+                    Icon(Icons.Filled.Close, contentDescription = "退出多选")
+                }
+            } else {
+                TextButton(
+                    onClick = { scope.launch { repo.markAllRead() } },
+                    enabled = unreadCount > 0,
+                ) { Text("全部已读") }
+            }
         },
     ) { padding ->
         val list = messages
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding),
+                .appleEdgeOuterPadding(apple, padding),
         ) {
             when {
-                list == null -> SkeletonList()
-                list.isEmpty() -> EmptyState()
+                list == null -> Box(
+                    modifier = Modifier.fillMaxSize().appleEdgeInnerPadding(apple, padding),
+                ) { SkeletonList() }
+                list.isEmpty() -> Box(
+                    modifier = Modifier.fillMaxSize().appleEdgeInnerPadding(apple, padding),
+                ) { EmptyState() }
                 else -> {
                     // 时间分段（「今天 / 昨天 / 本周 / 更早」，InboxRules.timeGroupOf）：
                     // 列表本身按 createdAt 倒序。**分组头先算成独立 item**（[inboxListItems]），
@@ -168,7 +169,13 @@ fun InboxScreen(onBack: () -> Unit) {
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth(),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                        contentPadding = PaddingValues(
+                            start = 16.dp,
+                            end = 16.dp,
+                            top = 12.dp + if (apple) padding.calculateTopPadding() else 0.dp,
+                            bottom = 12.dp +
+                                if (apple && selection == null) padding.calculateBottomPadding() else 0.dp,
+                        ),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         items(rows, key = { it.key }) { item ->
@@ -199,6 +206,13 @@ fun InboxScreen(onBack: () -> Unit) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .then(
+                                    if (apple) {
+                                        Modifier.padding(bottom = padding.calculateBottomPadding())
+                                    } else {
+                                        Modifier
+                                    },
+                                )
                                 .padding(horizontal = 16.dp, vertical = 12.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalAlignment = Alignment.CenterVertically,

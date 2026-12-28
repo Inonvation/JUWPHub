@@ -63,6 +63,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import edu.jxslu.schedule.Graph
 import edu.jxslu.schedule.data.repo.AiImageStore
 import edu.jxslu.schedule.ui.common.AppCardRow
+import edu.jxslu.schedule.ui.common.AppleEdgePage
 import edu.jxslu.schedule.ui.common.AppConfirmDialog
 import edu.jxslu.schedule.ui.common.AppNoticeVisuals
 import edu.jxslu.schedule.ui.common.AppSegmentedControl
@@ -76,6 +77,8 @@ import edu.jxslu.schedule.ui.common.rememberAppHaptics
 import edu.jxslu.schedule.ui.common.rememberResumeTick
 import edu.jxslu.schedule.ui.common.showNotice
 import edu.jxslu.schedule.ui.theme.Motion
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
+import edu.jxslu.schedule.ui.theme.apple.rememberAppleTopBarEdgeProgress
 import kotlinx.coroutines.launch
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.ChevronRight
@@ -185,21 +188,22 @@ fun AiChatScreen(
     var barHeightPx by remember { mutableStateOf(0) }
     val density = LocalDensity.current
 
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = "智能调课",
-                onBack = onBack,
-                titleStyle = MaterialTheme.typography.titleMedium,
-                actions = {
-                    IconButton(onClick = onOpenHistory) {
-                        Icon(HugeIcons.History, contentDescription = "调课记录")
-                    }
-                    IconButton(onClick = onOpenSettings) {
-                        Icon(HugeIcons.Settings02, contentDescription = "配置")
-                    }
-                },
-            )
+    // 苹果风：消息区铺到顶栏下面，顶栏用 Glasmio 渐进模糊采样页面内容（见 AppleEdgePage）。
+    val apple = LocalAppleStyle.current
+    val chatScroll = rememberScrollState()
+    val glassEdge = rememberAppleTopBarEdgeProgress(chatScroll)
+    AppleEdgePage(
+        title = "智能调课",
+        onBack = onBack,
+        progress = { glassEdge.value },
+        titleStyle = MaterialTheme.typography.titleMedium,
+        actions = {
+            IconButton(onClick = onOpenHistory) {
+                Icon(HugeIcons.History, contentDescription = "调课记录")
+            }
+            IconButton(onClick = onOpenSettings) {
+                Icon(HugeIcons.Settings02, contentDescription = "配置")
+            }
         },
         snackbarHost = {
             AppSnackbarHost(
@@ -211,13 +215,21 @@ fun AiChatScreen(
         Column(
             Modifier
                 .fillMaxSize()
-                .padding(padding)
+                // 苹果风：顶栏高度让给消息区（内容从顶栏下滚过），底部净空留给输入栏。
+                .then(
+                    if (apple) {
+                        Modifier.padding(bottom = padding.calculateBottomPadding())
+                    } else {
+                        Modifier.padding(padding)
+                    },
+                )
                 .imePadding(),
         ) {
             Column(
                 Modifier
                     .weight(1f)
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(chatScroll)
+                    .then(if (apple) Modifier.padding(top = padding.calculateTopPadding()) else Modifier)
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {

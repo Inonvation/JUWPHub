@@ -36,6 +36,7 @@ import androidx.compose.material3.Text
 import edu.jxslu.schedule.ui.common.AppTextButton as TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -80,6 +81,10 @@ import edu.jxslu.schedule.ui.common.AppConfirmDialog
 import edu.jxslu.schedule.ui.common.AppInfoDialog
 import edu.jxslu.schedule.ui.common.AppNoticeVisuals
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
+import edu.jxslu.schedule.ui.common.AppleEdgePage
+import edu.jxslu.schedule.ui.common.AppleRefreshIndicator
+import edu.jxslu.schedule.ui.common.appleEdgeInnerPadding
+import edu.jxslu.schedule.ui.common.appleEdgeOuterPadding
 import edu.jxslu.schedule.ui.common.FooterDisclaimer
 import edu.jxslu.schedule.ui.common.HeroActionButton
 import edu.jxslu.schedule.ui.common.MetricCell
@@ -100,6 +105,8 @@ import edu.jxslu.schedule.ui.common.rememberSheetDismisser
 import edu.jxslu.schedule.ui.common.rememberSmsCodeCooldownSeconds
 import edu.jxslu.schedule.ui.common.showNotice
 import edu.jxslu.schedule.ui.me.MeViewModel
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
+import edu.jxslu.schedule.ui.theme.apple.rememberAppleTopBarEdgeProgress
 import java.math.BigDecimal
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -153,6 +160,12 @@ fun WaterScreen(
     var confirmRecharge by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val apple = LocalAppleStyle.current
+    val loginScroll = rememberScrollState()
+    val contentScroll = rememberScrollState()
+    val loginEdge = rememberAppleTopBarEdgeProgress(loginScroll)
+    val contentEdge = rememberAppleTopBarEdgeProgress(contentScroll)
+    val glassEdge = if (state.loggedIn) contentEdge else loginEdge
 
     // 上次在别处判定登录过期：进页说一句为什么退回登录表单（只提示一次）
     SessionExpiredNotice(SessionService.Qiekj, state.loggedIn, snackbar)
@@ -253,21 +266,18 @@ fun WaterScreen(
     // 根因：迁到 SubpageActivity 独立窗口后没有外层 Scaffold 垫状态栏，
     // windowInsets 归零（嵌 NavHost 时期防双倍空白的老规避）会让顶栏顶进状态栏；
     // 现走 M3 默认——TopAppBar 自行消费状态栏，contentWindowInsets 管住手势条。
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = "胖乖生活",
-                onBack = requestBack,
-                actions = {
-                    if (state.loggedIn) {
-                        // 退出登录已挪到页尾（2026-11-05 改版）：顶栏只留复制 Token 这个
-                        // 排障入口，避免同一个危险动作在页面上出现两次
-                        IconButton(onClick = copyToken) {
-                            Icon(HugeIcons.Copy01, contentDescription = "复制 Token")
-                        }
-                    }
-                },
-            )
+    AppleEdgePage(
+        title = "胖乖生活",
+        onBack = requestBack,
+        progress = { glassEdge.value },
+        actions = {
+            if (state.loggedIn) {
+                // 退出登录已挪到页尾（2026-11-05 改版）：顶栏只留复制 Token 这个
+                // 排障入口，避免同一个危险动作在页面上出现两次
+                IconButton(onClick = copyToken) {
+                    Icon(HugeIcons.Copy01, contentDescription = "复制 Token")
+                }
+            }
         },
         snackbarHost = { AppSnackbarHost(snackbar) },
     ) { padding ->
@@ -275,8 +285,9 @@ fun WaterScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(padding)
-                    .verticalScroll(rememberScrollState())
+                    .appleEdgeOuterPadding(apple, padding)
+                    .verticalScroll(loginScroll)
+                    .appleEdgeInnerPadding(apple, padding)
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -291,6 +302,7 @@ fun WaterScreen(
             // 指示器驻留口径见 ui/common/RefreshHold.kt（2026-11-05）：点亮只认 onRefresh，
             // busy 只续命——直接接 state.refreshing 会让「秒失败 / 逐请求抖动」漏成抽搐回弹。
             val refreshHold = rememberRefreshHold(busy = state.refreshing)
+            val pullState = rememberPullToRefreshState()
             PullToRefreshBox(
                 isRefreshing = refreshHold.isRefreshing,
                 onRefresh = {
@@ -298,14 +310,23 @@ fun WaterScreen(
                     haptics.tap()
                     viewModel.refresh()
                 },
+                state = pullState,
+                indicator = {
+                    AppleRefreshIndicator(
+                        state = pullState,
+                        isRefreshing = refreshHold.isRefreshing,
+                        topInset = if (apple) padding.calculateTopPadding() else 0.dp,
+                    )
+                },
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(padding),
+                    .appleEdgeOuterPadding(apple, padding),
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
+                        .verticalScroll(contentScroll)
+                        .appleEdgeInnerPadding(apple, padding)
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {

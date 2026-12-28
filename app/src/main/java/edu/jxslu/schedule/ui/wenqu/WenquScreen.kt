@@ -36,6 +36,7 @@ import edu.jxslu.schedule.ui.common.AppOutlinedTextField as OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -74,7 +75,11 @@ import edu.jxslu.schedule.ui.common.AppNoticeVisuals
 import edu.jxslu.schedule.ui.common.AppSegmentedControl
 import edu.jxslu.schedule.ui.common.OneShotNoticeEffect
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
+import edu.jxslu.schedule.ui.common.AppleEdgePage
+import edu.jxslu.schedule.ui.common.AppleRefreshIndicator
 import edu.jxslu.schedule.ui.common.AppSwitch
+import edu.jxslu.schedule.ui.common.appleEdgeInnerPadding
+import edu.jxslu.schedule.ui.common.appleEdgeOuterPadding
 import edu.jxslu.schedule.ui.common.EmptyHint
 import edu.jxslu.schedule.ui.common.FooterDisclaimer
 import edu.jxslu.schedule.ui.common.LocalBottomBarClearance
@@ -83,6 +88,8 @@ import edu.jxslu.schedule.ui.common.rememberAppHaptics
 import edu.jxslu.schedule.ui.common.rememberRefreshHold
 import edu.jxslu.schedule.ui.common.showNotice
 import edu.jxslu.schedule.ui.reminder.WenquActivityAlertReminder
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
+import edu.jxslu.schedule.ui.theme.apple.rememberAppleTopBarEdgeProgress
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import me.rerere.hugeicons.HugeIcons
@@ -156,6 +163,11 @@ fun WenquScreen(
     var blockedExpanded by rememberSaveable { mutableStateOf(false) }
     // 「回到顶部」：滚过一屏才出现（derivedStateOf 只在布尔翻转时触发重组，不跟每帧滚动）
     val showBackToTop by remember { derivedStateOf { listState.firstVisibleItemIndex > 4 } }
+    val apple = LocalAppleStyle.current
+    val loginScroll = rememberScrollState()
+    val loginEdge = rememberAppleTopBarEdgeProgress(loginScroll)
+    val listEdge = rememberAppleTopBarEdgeProgress(listState)
+    val glassEdge = if (state.loggedIn) listEdge else loginEdge
 
     OneShotNoticeEffect(
         notice = state.message,
@@ -197,29 +209,26 @@ fun WenquScreen(
     CompositionLocalProvider(
         LocalBottomBarClearance provides if (showBackToTop) BACK_TO_TOP_CLEARANCE else 0.dp,
     ) {
-        Scaffold(
-            topBar = {
-                AppTopBar(
-                    title = "志愿服务",
-                    onBack = onBack,
-                    titleStyle = MaterialTheme.typography.titleMedium,
-                    actions = {
-                        // 刷新走**下拉**（2026-10-11，同流水 / 账单 / 生活 / 趣智 / 开水那几页的
-                        // `PullToRefreshBox` 口径）：顶栏不放刷新图标——下拉指示器本身就是
-                        // 「有没有反应」的反馈。已登录时顶栏两枚：蹲点 + 设置。
-                        if (state.loggedIn) {
-                            // 蹲点抢活动（2026-10-11，DESIGN §3.28）：独立二级页 WenquGrabScreen，
-                            // 到点自动检测目标活动、命中弹确认框（不自动提交）
-                            IconButton(onClick = onOpenGrab) {
-                                Icon(HugeIcons.Target01, contentDescription = "蹲点抢活动")
-                            }
-                            // 设置（DESIGN §3.28）：活动提醒 / 退出登录都在那一页
-                            IconButton(onClick = onOpenSettings) {
-                                Icon(HugeIcons.Settings01, contentDescription = "问渠设置")
-                            }
-                        }
-                    },
-                )
+        AppleEdgePage(
+            title = "志愿服务",
+            onBack = onBack,
+            progress = { glassEdge.value },
+            titleStyle = MaterialTheme.typography.titleMedium,
+            actions = {
+                // 刷新走**下拉**（2026-10-11，同流水 / 账单 / 生活 / 趣智 / 开水那几页的
+                // `PullToRefreshBox` 口径）：顶栏不放刷新图标——下拉指示器本身就是
+                // 「有没有反应」的反馈。已登录时顶栏两枚：蹲点 + 设置。
+                if (state.loggedIn) {
+                    // 蹲点抢活动（2026-10-11，DESIGN §3.28）：独立二级页 WenquGrabScreen，
+                    // 到点自动检测目标活动、命中弹确认框（不自动提交）
+                    IconButton(onClick = onOpenGrab) {
+                        Icon(HugeIcons.Target01, contentDescription = "蹲点抢活动")
+                    }
+                    // 设置（DESIGN §3.28）：活动提醒 / 退出登录都在那一页
+                    IconButton(onClick = onOpenSettings) {
+                        Icon(HugeIcons.Settings01, contentDescription = "问渠设置")
+                    }
+                }
             },
             snackbarHost = { AppSnackbarHost(snackbar) },
         ) { padding ->
@@ -227,21 +236,23 @@ fun WenquScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(padding)
-                        .verticalScroll(rememberScrollState())
+                        .appleEdgeOuterPadding(apple, padding)
+                        .verticalScroll(loginScroll)
+                        .appleEdgeInnerPadding(apple, padding)
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     LoginContent(state = state, vm = vm)
                     FooterDisclaimer(WENQU_FOOTER)
                 }
-                return@Scaffold
+                return@AppleEdgePage
             }
 
             val visible = state.visibleActivities
             // 指示器驻留口径见 ui/common/RefreshHold.kt（2026-11-05）：点亮只认 onRefresh，
             // busy 只续命——直接接 state.refreshing 会让「秒失败 / 逐请求抖动」漏成抽搐回弹。
             val refreshHold = rememberRefreshHold(busy = state.refreshing)
+            val pullState = rememberPullToRefreshState()
             PullToRefreshBox(
                 // 首屏取数不走下拉指示器（列表区自己给「正在读取活动」），只有刷新时才转
                 isRefreshing = refreshHold.isRefreshing,
@@ -250,12 +261,25 @@ fun WenquScreen(
                     haptics.tap()
                     vm.refresh()
                 },
-                modifier = Modifier.fillMaxSize().padding(padding),
+                state = pullState,
+                indicator = {
+                    AppleRefreshIndicator(
+                        state = pullState,
+                        isRefreshing = refreshHold.isRefreshing,
+                        topInset = if (apple) padding.calculateTopPadding() else 0.dp,
+                    )
+                },
+                modifier = Modifier.fillMaxSize().appleEdgeOuterPadding(apple, padding),
             ) {
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 76.dp),
+                        contentPadding = PaddingValues(
+                            start = 16.dp,
+                            end = 16.dp,
+                            top = 12.dp + if (apple) padding.calculateTopPadding() else 0.dp,
+                            bottom = 76.dp + if (apple) padding.calculateBottomPadding() else 0.dp,
+                        ),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                     // 工时行 + 搜索行 + 状态分段 + 条数/排序 +（被限制报名时的）说明，合成**一个** item。
@@ -439,7 +463,10 @@ fun WenquScreen(
                             haptics.tap()
                             scope.launch { listState.animateScrollToItem(0) }
                         },
-                        modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(16.dp)
+                            .padding(bottom = if (apple) padding.calculateBottomPadding() else 0.dp),
                     ) {
                         Icon(HugeIcons.ArrowUp01, contentDescription = "回到顶部")
                     }

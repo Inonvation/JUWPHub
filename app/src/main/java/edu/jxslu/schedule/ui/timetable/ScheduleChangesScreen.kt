@@ -70,6 +70,7 @@ import edu.jxslu.schedule.ui.common.AppConfirmDialog
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
 import edu.jxslu.schedule.ui.common.AppTextButton as TextButton
 import edu.jxslu.schedule.ui.common.AppTopBar
+import edu.jxslu.schedule.ui.common.AppleEdgePage
 import edu.jxslu.schedule.ui.common.PageDefaults
 import edu.jxslu.schedule.ui.common.ScheduleChangeGroupCard
 import edu.jxslu.schedule.ui.common.SettingIconTone
@@ -77,6 +78,8 @@ import edu.jxslu.schedule.ui.common.SettingItem
 import edu.jxslu.schedule.ui.common.SettingSwitchRow
 import edu.jxslu.schedule.ui.common.SettingsSection
 import edu.jxslu.schedule.ui.common.WheelValueDialog
+import edu.jxslu.schedule.ui.common.appleEdgeInnerPadding
+import edu.jxslu.schedule.ui.common.appleEdgeOuterPadding
 import edu.jxslu.schedule.ui.common.rememberAppHaptics
 import edu.jxslu.schedule.ui.common.rememberRefreshHold
 import edu.jxslu.schedule.ui.common.rememberResumeTick
@@ -85,6 +88,7 @@ import edu.jxslu.schedule.ui.reminder.ScoreAlertReminder
 import edu.jxslu.schedule.ui.theme.Motion
 import edu.jxslu.schedule.ui.theme.apple.LocalAppleColors
 import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
+import edu.jxslu.schedule.ui.theme.apple.rememberAppleTopBarEdgeProgress
 import edu.jxslu.schedule.ui.theme.semanticColors
 import kotlinx.coroutines.launch
 import me.rerere.hugeicons.HugeIcons
@@ -138,6 +142,8 @@ fun ScheduleChangesScreen(
     val snackbar = remember { SnackbarHostState() }
     val haptics = rememberAppHaptics()
     val apple = LocalAppleStyle.current
+    val scrollState = rememberScrollState()
+    val glassEdge = rememberAppleTopBarEdgeProgress(scrollState)
 
     // null = 缓存首帧未到；非 null = 待处置差异（可能为空的 changes 无意义，缓存只在
     // 有差异时写入，读到空 changes 视同没有待处置）
@@ -305,27 +311,24 @@ fun ScheduleChangesScreen(
         }
     }
 
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = "变动检测",
-                onBack = onBack,
-                titleStyle = MaterialTheme.typography.titleMedium,
-                actions = {
-                    // 苹果风导航栏右侧是文字按钮（tint 蓝），与空态文案里的「调课记录」对得上；
-                    // 默认主题保持时钟图标不动
-                    if (apple) {
-                        TextButton(
-                            onClick = onOpenHistory,
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                        ) { Text("调课记录") }
-                    } else {
-                        IconButton(onClick = onOpenHistory) {
-                            Icon(HugeIcons.History, contentDescription = "调课记录")
-                        }
-                    }
-                },
-            )
+    AppleEdgePage(
+        title = "变动检测",
+        onBack = onBack,
+        progress = { glassEdge.value },
+        titleStyle = MaterialTheme.typography.titleMedium,
+        actions = {
+            // 苹果风导航栏右侧是文字按钮（tint 蓝），与空态文案里的「调课记录」对得上；
+            // 默认主题保持时钟图标不动
+            if (apple) {
+                TextButton(
+                    onClick = onOpenHistory,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                ) { Text("调课记录") }
+            } else {
+                IconButton(onClick = onOpenHistory) {
+                    Icon(HugeIcons.History, contentDescription = "调课记录")
+                }
+            }
         },
         snackbarHost = { AppSnackbarHost(snackbar) },
     ) { padding ->
@@ -333,7 +336,7 @@ fun ScheduleChangesScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding),
+                .appleEdgeOuterPadding(apple, padding),
         ) {
             // 整页内容统一走一个可滚动容器，下拉刷新在空态、配置卡与差异列表上
             // 起点一致；底部合并 / 忽略动作区仍在滚动区外固定不动
@@ -356,7 +359,9 @@ fun ScheduleChangesScreen(
                         PullToRefreshDefaults.Indicator(
                             state = pullState,
                             isRefreshing = refreshHold.isRefreshing,
-                            modifier = Modifier.align(Alignment.TopCenter),
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .padding(top = if (apple) padding.calculateTopPadding() else 0.dp),
                             containerColor = colors.raisedSurface,
                             color = colors.tint,
                         )
@@ -364,7 +369,9 @@ fun ScheduleChangesScreen(
                         PullToRefreshDefaults.Indicator(
                             state = pullState,
                             isRefreshing = refreshHold.isRefreshing,
-                            modifier = Modifier.align(Alignment.TopCenter),
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .padding(top = if (apple) padding.calculateTopPadding() else 0.dp),
                         )
                     }
                 },
@@ -379,7 +386,8 @@ fun ScheduleChangesScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .verticalScroll(rememberScrollState()),
+                            .verticalScroll(scrollState)
+                            .appleEdgeInnerPadding(apple, padding),
                     ) {
                         Column(
                             modifier = Modifier
@@ -508,7 +516,8 @@ fun ScheduleChangesScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = PageDefaults.Horizontal, vertical = 12.dp),
+                        .padding(horizontal = PageDefaults.Horizontal, vertical = 12.dp)
+                        .padding(bottom = if (apple) padding.calculateBottomPadding() else 0.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

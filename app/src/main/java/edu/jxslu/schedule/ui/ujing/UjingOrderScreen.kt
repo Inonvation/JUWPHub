@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -57,6 +58,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import edu.jxslu.schedule.Graph
 import edu.jxslu.schedule.data.ujing.UjingDraftStore
@@ -65,10 +67,13 @@ import edu.jxslu.schedule.data.ujing.UjingScanResult
 import edu.jxslu.schedule.data.ujing.UjingWashModel
 import edu.jxslu.schedule.domain.UjingState
 import edu.jxslu.schedule.ui.common.AppCard
+import edu.jxslu.schedule.ui.common.AppleEdgePage
 import edu.jxslu.schedule.ui.common.AppConfirmDialog
 import edu.jxslu.schedule.ui.common.SettingsNote
 import edu.jxslu.schedule.ui.common.SettingsSection
 import edu.jxslu.schedule.ui.theme.Motion
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
+import edu.jxslu.schedule.ui.theme.apple.rememberAppleTopBarEdgeProgress
 
 /**
  * U净 下单页（DESIGN §3.23，2026-10-02 起）：扫码成功后的独立窗口。
@@ -88,10 +93,14 @@ fun UjingOrderScreen(onBack: () -> Unit = {}) {
     val context = LocalContext.current
     val draftStore = remember { Graph.ujingDraft(context) }
     val draft by draftStore.draft.collectAsStateWithLifecycle()
-    Scaffold(
-        topBar = {
-            AppTopBar(title = "确认下单", onBack = onBack)
-        },
+    // 苹果风：内容铺到顶栏下面，顶栏用 Glasmio 渐进模糊采样页面内容（见 AppleEdgePage）。
+    val apple = LocalAppleStyle.current
+    val orderScroll = rememberScrollState()
+    val glassEdge = rememberAppleTopBarEdgeProgress(orderScroll)
+    AppleEdgePage(
+        title = "确认下单",
+        onBack = onBack,
+        progress = { glassEdge.value },
     ) { padding ->
         val current = draft
         if (current == null) {
@@ -111,13 +120,20 @@ fun UjingOrderScreen(onBack: () -> Unit = {}) {
                 Spacer(Modifier.height(12.dp))
                 TextButton(onClick = onBack) { Text("返回") }
             }
-            return@Scaffold
+            return@AppleEdgePage
         }
         OrderReadyContent(
             draft = current,
             draftStore = draftStore,
             onBack = onBack,
-            modifier = Modifier.padding(padding),
+            // 苹果风：顶栏高度让给滚动内容（内容要从顶栏下滚过），底部净空仍留给贴底动作条。
+            modifier = if (apple) {
+                Modifier.padding(bottom = padding.calculateBottomPadding())
+            } else {
+                Modifier.padding(padding)
+            },
+            scrollState = orderScroll,
+            topInset = if (apple) padding.calculateTopPadding() else 0.dp,
         )
     }
 }
@@ -129,6 +145,8 @@ private fun OrderReadyContent(
     draftStore: UjingDraftStore,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    scrollState: ScrollState = rememberScrollState(),
+    topInset: Dp = 0.dp,
 ) {
     val scan = draft.scan
     val program = draft.program
@@ -181,7 +199,8 @@ private fun OrderReadyContent(
         Column(
             modifier = Modifier
                 .weight(1f)
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scrollState)
+                .padding(top = topInset)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {

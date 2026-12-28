@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -38,12 +39,16 @@ import edu.jxslu.schedule.domain.homeworkDisplayTitle
 import edu.jxslu.schedule.ui.common.AppCard
 import edu.jxslu.schedule.ui.common.AppNoticeVisuals
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
+import edu.jxslu.schedule.ui.common.AppleEdgePage
 import edu.jxslu.schedule.ui.common.EmptyHint
 import edu.jxslu.schedule.ui.common.ImageViewerDialog
 import edu.jxslu.schedule.ui.common.LoadingHint
 import edu.jxslu.schedule.ui.common.NoticeTone
+import edu.jxslu.schedule.ui.common.appleEdgeOuterPadding
 import edu.jxslu.schedule.ui.common.showNotice
 import edu.jxslu.schedule.ui.reminder.ClassReminder
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
+import edu.jxslu.schedule.ui.theme.apple.rememberAppleTopBarEdgeProgress
 import kotlinx.coroutines.launch
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Add01
@@ -71,20 +76,20 @@ fun HomeworkCourseScreen(
     val snackbar = remember { SnackbarHostState() }
     var viewer by remember { mutableStateOf<String?>(null) }
 
-    Scaffold(
-        snackbarHost = { AppSnackbarHost(snackbar) },
-        topBar = {
-            AppTopBar(
-                title = courseName,
-                onBack = onBack,
-                actions = {
-                    // 新建：进入详情页的「新建」形态（itemId = 0）
-                    IconButton(onClick = { onOpenHomework(0L, false) }) {
-                        Icon(HugeIcons.Add01, contentDescription = "新建作业")
-                    }
-                },
-            )
+    val apple = LocalAppleStyle.current
+    val listState = rememberLazyListState()
+    val glassEdge = rememberAppleTopBarEdgeProgress(listState)
+    AppleEdgePage(
+        title = courseName,
+        onBack = onBack,
+        progress = { glassEdge.value },
+        actions = {
+            // 新建：进入详情页的「新建」形态（itemId = 0）
+            IconButton(onClick = { onOpenHomework(0L, false) }) {
+                Icon(HugeIcons.Add01, contentDescription = "新建作业")
+            }
         },
+        snackbarHost = { AppSnackbarHost(snackbar) },
     ) { padding ->
         val items = list
         when {
@@ -105,8 +110,14 @@ fun HomeworkCourseScreen(
                 val pending = ordered.filter { !it.done }
                 val done = ordered.filter { it.done }
                 LazyColumn(
-                    modifier = Modifier.fillMaxSize().padding(padding),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    state = listState,
+                    modifier = Modifier.fillMaxSize().appleEdgeOuterPadding(apple, padding),
+                    contentPadding = PaddingValues(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = 12.dp + if (apple) padding.calculateTopPadding() else 0.dp,
+                        bottom = 12.dp + if (apple) padding.calculateBottomPadding() else 0.dp,
+                    ),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     items(pending, key = { it.id }) { homework ->

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -46,7 +47,11 @@ import edu.jxslu.schedule.data.ujing.UjingHistoryEntry
 import edu.jxslu.schedule.domain.UjingState
 import edu.jxslu.schedule.ui.common.AppCard
 import edu.jxslu.schedule.ui.common.AppConfirmDialog
+import edu.jxslu.schedule.ui.common.AppleEdgePage
+import edu.jxslu.schedule.ui.common.appleEdgeOuterPadding
 import edu.jxslu.schedule.ui.theme.Motion
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
+import edu.jxslu.schedule.ui.theme.apple.rememberAppleTopBarEdgeProgress
 import edu.jxslu.schedule.ui.theme.semanticColors
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -69,17 +74,17 @@ fun UjingHistoryScreen(onBack: () -> Unit = {}) {
     val store = remember { Graph.ujingHistory(context) }
     val entries by store.state.collectAsStateWithLifecycle()
     var confirmClear by remember { mutableStateOf(false) }
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = "历史账单",
-                onBack = onBack,
-                actions = {
-                    if (entries.isNotEmpty()) {
-                        TextButton(onClick = { confirmClear = true }) { Text("清空") }
-                    }
-                },
-            )
+    val apple = LocalAppleStyle.current
+    val listState = rememberLazyListState()
+    val glassEdge = rememberAppleTopBarEdgeProgress(listState)
+    AppleEdgePage(
+        title = "历史账单",
+        onBack = onBack,
+        progress = { glassEdge.value },
+        actions = {
+            if (entries.isNotEmpty()) {
+                TextButton(onClick = { confirmClear = true }) { Text("清空") }
+            }
         },
     ) { padding ->
         // 空态 ↔ 列表走淡入淡出：清空之后不是「列表瞬间消失」
@@ -94,12 +99,15 @@ fun UjingHistoryScreen(onBack: () -> Unit = {}) {
                 EmptyHistory(modifier = Modifier.padding(padding))
             } else {
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(padding),
+                        .appleEdgeOuterPadding(apple, padding),
                     contentPadding = PaddingValues(
-                        horizontal = 16.dp,
-                        vertical = 12.dp,
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = 12.dp + if (apple) padding.calculateTopPadding() else 0.dp,
+                        bottom = 12.dp + if (apple) padding.calculateBottomPadding() else 0.dp,
                     ),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {

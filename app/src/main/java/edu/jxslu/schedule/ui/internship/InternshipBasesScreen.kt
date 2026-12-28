@@ -14,19 +14,20 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import edu.jxslu.schedule.ui.common.AppTextButton as TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -47,9 +48,15 @@ import edu.jxslu.schedule.data.repo.InternshipBasesLoader
 import edu.jxslu.schedule.domain.InternshipBase
 import edu.jxslu.schedule.domain.InternshipBaseRules
 import edu.jxslu.schedule.ui.common.AppCard
+import edu.jxslu.schedule.ui.common.AppleEdgePage
+import edu.jxslu.schedule.ui.common.AppleRefreshIndicator
 import edu.jxslu.schedule.ui.common.LabelValueRow
 import edu.jxslu.schedule.ui.common.ImeAwareModalBottomSheet
+import edu.jxslu.schedule.ui.common.appleEdgeOuterPadding
 import edu.jxslu.schedule.ui.common.rememberAppHaptics
+import edu.jxslu.schedule.ui.common.rememberRefreshHold
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
+import edu.jxslu.schedule.ui.theme.apple.rememberAppleTopBarEdgeProgress
 import edu.jxslu.schedule.ui.jwvw.JwWebActionButton
 
 /**
@@ -87,57 +94,95 @@ fun InternshipBasesScreen(onBack: () -> Unit) {
         }
     }
 
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = "实习基地",
-                onBack = onBack,
-                titleStyle = MaterialTheme.typography.titleMedium,
-                actions = {
-                    JwWebActionButton("实习基地", JwUrls.INTERNSHIP_BASES_SHELL)
-                    if (state is LoadState.Loading) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.padding(end = 14.dp).width(20.dp),
-                            strokeWidth = 2.dp,
-                        )
-                    } else {
-                        IconButton(onClick = {
-                            forceRefresh = true
-                            generation++
-                        }) {
-                            Icon(Icons.Filled.Refresh, contentDescription = "刷新")
-                        }
-                    }
-                },
-            )
+    val apple = LocalAppleStyle.current
+    val listState = rememberLazyListState()
+    val glassEdge = rememberAppleTopBarEdgeProgress(listState)
+    AppleEdgePage(
+        title = "实习基地",
+        onBack = onBack,
+        progress = { glassEdge.value },
+        titleStyle = MaterialTheme.typography.titleMedium,
+        actions = {
+            JwWebActionButton("实习基地", JwUrls.INTERNSHIP_BASES_SHELL)
         },
     ) { padding ->
-        when (val s = state) {
-            is LoadState.Loading -> Box(
-                modifier = Modifier.fillMaxSize().padding(padding),
-                contentAlignment = Alignment.Center,
-            ) {
-                CircularProgressIndicator()
-            }
-
-            is LoadState.Error -> ErrorState(
-                reason = s.reason,
-                modifier = Modifier.fillMaxSize().padding(padding),
-                onRetry = {
-                    forceRefresh = true
-                    generation++
-                },
-            )
-
-            is LoadState.Ready -> if (s.bases.isEmpty()) {
-                EmptyState(Modifier.fillMaxSize().padding(padding))
-            } else {
-                BaseList(
-                    bases = s.bases,
-                    updateFailed = s.updateFailed,
-                    modifier = Modifier.fillMaxSize().padding(padding),
-                    onClick = { detail = it },
+        // 下拉刷新（2026-12-28）：加载 / 错误 / 空态都套一层可滚动 LazyColumn，否则接不住手势。
+        val refreshHold = rememberRefreshHold(busy = state is LoadState.Loading)
+        val pullState = rememberPullToRefreshState()
+        val haptics = rememberAppHaptics()
+        // 苹果风下内容铺到顶栏下面：顶栏高度与底部净空并进列表 contentPadding
+        val edgePadding = PaddingValues(
+            top = if (apple) padding.calculateTopPadding() else 0.dp,
+            bottom = if (apple) padding.calculateBottomPadding() else 0.dp,
+        )
+        PullToRefreshBox(
+            isRefreshing = refreshHold.isRefreshing,
+            onRefresh = {
+                refreshHold.begin()
+                haptics.tap()
+                forceRefresh = true
+                generation++
+            },
+            modifier = Modifier
+                .fillMaxSize()
+                .appleEdgeOuterPadding(apple, padding),
+            state = pullState,
+            indicator = {
+                AppleRefreshIndicator(
+                    state = pullState,
+                    isRefreshing = refreshHold.isRefreshing,
+                    topInset = if (apple) padding.calculateTopPadding() else 0.dp,
                 )
+            },
+        ) {
+            when (val s = state) {
+                is LoadState.Loading -> LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = edgePadding,
+                ) {
+                    item {
+                        Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator()
+                        }
+                    }
+                }
+
+                is LoadState.Error -> LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = edgePadding,
+                ) {
+                    item {
+                        ErrorState(
+                            reason = s.reason,
+                            modifier = Modifier.fillParentMaxSize(),
+                            onRetry = {
+                                forceRefresh = true
+                                generation++
+                            },
+                        )
+                    }
+                }
+
+                is LoadState.Ready -> if (s.bases.isEmpty()) {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = edgePadding,
+                    ) {
+                        item { EmptyState(Modifier.fillParentMaxSize()) }
+                    }
+                } else {
+                    BaseList(
+                        bases = s.bases,
+                        updateFailed = s.updateFailed,
+                        modifier = Modifier.fillMaxSize(),
+                        state = listState,
+                        shellPadding = padding,
+                        onClick = { detail = it },
+                    )
+                }
             }
         }
     }
@@ -161,12 +206,21 @@ private fun BaseList(
     bases: List<InternshipBase>,
     updateFailed: Boolean,
     modifier: Modifier = Modifier,
+    state: LazyListState,
+    shellPadding: PaddingValues,
     onClick: (InternshipBase) -> Unit,
 ) {
+    val apple = LocalAppleStyle.current
     val groups = remember(bases) { InternshipBaseRules.byCategory(bases) }
     LazyColumn(
+        state = state,
         modifier = modifier,
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            end = 16.dp,
+            top = 8.dp + if (apple) shellPadding.calculateTopPadding() else 0.dp,
+            bottom = 24.dp + if (apple) shellPadding.calculateBottomPadding() else 0.dp,
+        ),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {

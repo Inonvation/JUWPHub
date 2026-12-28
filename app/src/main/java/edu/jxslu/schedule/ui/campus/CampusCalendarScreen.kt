@@ -9,18 +9,16 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,13 +45,20 @@ import edu.jxslu.schedule.ui.common.decodeFileSampled
 import edu.jxslu.schedule.ui.common.ImageViewerDialog
 import edu.jxslu.schedule.ui.common.InlineNoticeRow
 import edu.jxslu.schedule.ui.common.NoticeTone
+import edu.jxslu.schedule.ui.common.rememberAppHaptics
+import edu.jxslu.schedule.ui.common.rememberRefreshHold
 import edu.jxslu.schedule.ui.common.showNotice
+import edu.jxslu.schedule.ui.common.AppleEdgePage
+import edu.jxslu.schedule.ui.common.AppleRefreshIndicator
+import edu.jxslu.schedule.ui.common.appleEdgeInnerPadding
+import edu.jxslu.schedule.ui.common.appleEdgeOuterPadding
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
+import edu.jxslu.schedule.ui.theme.apple.rememberAppleTopBarEdgeProgress
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.ArrowLeft01
-import me.rerere.hugeicons.stroke.Refresh
 
 /**
  * 我的 → 校园服务 → 校历（DESIGN §4.34）。
@@ -79,109 +84,122 @@ fun CampusCalendarScreen(onBack: () -> Unit) {
     var refreshing by remember { mutableStateOf(false) }
     var viewerOpen by remember { mutableStateOf(false) }
 
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = "校历",
-                onBack = onBack,
-                backIcon = HugeIcons.ArrowLeft01,
-                actions = {
-                    IconButton(
-                        onClick = {
-                            if (!refreshing) {
-                                scope.launch {
-                                    refreshing = true
-                                    val result = store.refresh(force = true)
-                                    refreshing = false
-                                    // 手动刷新给结果反馈（2026-10-06）：成功不再全静默——
-                                    // 「点刷新没反应」就是被静默坑的；冷启动仍静默（见 KDoc）
-                                    val year = store.state.value.year
-                                    when (result) {
-                                        CampusCalendarStore.RefreshResult.Updated ->
-                                            snackbar.showNotice(
-                                                AppNoticeVisuals(
-                                                    if (year.isBlank()) "校历已更新" else "校历已更新到 $year 学年",
-                                                    tone = NoticeTone.Success,
-                                                ),
-                                            )
-                                        CampusCalendarStore.RefreshResult.Unchanged ->
-                                            snackbar.showNotice(
-                                                AppNoticeVisuals(
-                                                    if (year.isBlank()) "已是最新" else "已是最新（$year 学年）",
-                                                    tone = NoticeTone.Info,
-                                                ),
-                                            )
-                                        CampusCalendarStore.RefreshResult.Failed ->
-                                            snackbar.showNotice(
-                                                AppNoticeVisuals("刷新失败，请检查网络后重试", tone = NoticeTone.Warning),
-                                            )
-                                        CampusCalendarStore.RefreshResult.Skipped -> Unit
-                                    }
-                                }
-                            }
-                        },
-                        enabled = !refreshing,
-                    ) {
-                        if (refreshing) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
-                                strokeWidth = 2.dp,
-                            )
-                        } else {
-                            Icon(HugeIcons.Refresh, contentDescription = "刷新")
-                        }
-                    }
-                },
-            )
-        },
-        snackbarHost = { AppSnackbarHost(state = snackbar) },
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            // 图源：已下载镜像图优先，没有走内置兜底；两者都是本地解码，进页不卡网络。
-            // 镜像图是外部来源、尺寸不可控，降采样到页内展示够用的长边（点图看大图时
-            // ImageViewerDialog 会按 viewer 的目标宽重新解码一份）
-            val localBitmap by produceState<ImageBitmap?>(
-                initialValue = null,
-                key1 = state.localFile,
-            ) {
-                value = withContext(Dispatchers.IO) {
-                    store.fileFor(state.localFile)
-                        ?.let { decodeFileSampled(it, targetLongSidePx = 1600) }
-                        ?.asImageBitmap()
+    // 顶栏刷新与下拉刷新共用一个入口（2026-12-28）：force 绕 7 天闸门，结果都给 snackbar。
+    val refresh: () -> Unit = {
+        if (!refreshing) {
+            scope.launch {
+                refreshing = true
+                val result = store.refresh(force = true)
+                refreshing = false
+                // 手动刷新给结果反馈（2026-10-06）：成功不再全静默——
+                // 「点刷新没反应」就是被静默坑的；冷启动仍静默（见 KDoc）
+                val year = store.state.value.year
+                when (result) {
+                    CampusCalendarStore.RefreshResult.Updated ->
+                        snackbar.showNotice(
+                            AppNoticeVisuals(
+                                if (year.isBlank()) "校历已更新" else "校历已更新到 $year 学年",
+                                tone = NoticeTone.Success,
+                            ),
+                        )
+                    CampusCalendarStore.RefreshResult.Unchanged ->
+                        snackbar.showNotice(
+                            AppNoticeVisuals(
+                                if (year.isBlank()) "已是最新" else "已是最新（$year 学年）",
+                                tone = NoticeTone.Info,
+                            ),
+                        )
+                    CampusCalendarStore.RefreshResult.Failed ->
+                        snackbar.showNotice(
+                            AppNoticeVisuals("刷新失败，请检查网络后重试", tone = NoticeTone.Warning),
+                        )
+                    CampusCalendarStore.RefreshResult.Skipped -> Unit
                 }
             }
-            val mirror = localBitmap
-            when {
-                mirror != null -> CalendarImage(
-                    bitmap = mirror,
-                    year = state.year,
-                    onClick = { viewerOpen = true },
-                )
+        }
+    }
 
-                else -> BuiltinFallbackImage(
-                    onClick = { viewerOpen = true },
+    // 苹果风：内容铺到顶栏下面，顶栏用 Glasmio 渐进模糊采样页面内容（见 AppleEdgePage）。
+    val apple = LocalAppleStyle.current
+    val scrollState = rememberScrollState()
+    val glassEdge = rememberAppleTopBarEdgeProgress(scrollState)
+    AppleEdgePage(
+        title = "校历",
+        onBack = onBack,
+        progress = { glassEdge.value },
+        backIcon = HugeIcons.ArrowLeft01,
+        snackbarHost = { AppSnackbarHost(state = snackbar) },
+    ) { padding ->
+        // 下拉刷新（2026-12-28）：整页只有一张图 + 两行说明，包在可滚动 Column 上。
+        val refreshHold = rememberRefreshHold(busy = refreshing)
+        val pullState = rememberPullToRefreshState()
+        val haptics = rememberAppHaptics()
+        PullToRefreshBox(
+            isRefreshing = refreshHold.isRefreshing,
+            onRefresh = {
+                refreshHold.begin()
+                haptics.tap()
+                refresh()
+            },
+            modifier = Modifier
+                .fillMaxSize()
+                .appleEdgeOuterPadding(apple, padding),
+            state = pullState,
+            indicator = {
+                AppleRefreshIndicator(
+                    state = pullState,
+                    isRefreshing = refreshHold.isRefreshing,
+                    topInset = if (apple) padding.calculateTopPadding() else 0.dp,
+                )
+            },
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(scrollState)
+                    .appleEdgeInnerPadding(apple, padding)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                // 图源：已下载镜像图优先，没有走内置兜底；两者都是本地解码，进页不卡网络。
+                // 镜像图是外部来源、尺寸不可控，降采样到页内展示够用的长边（点图看大图时
+                // ImageViewerDialog 会按 viewer 的目标宽重新解码一份）
+                val localBitmap by produceState<ImageBitmap?>(
+                    initialValue = null,
+                    key1 = state.localFile,
+                ) {
+                    value = withContext(Dispatchers.IO) {
+                        store.fileFor(state.localFile)
+                            ?.let { decodeFileSampled(it, targetLongSidePx = 1600) }
+                            ?.asImageBitmap()
+                    }
+                }
+                val mirror = localBitmap
+                when {
+                    mirror != null -> CalendarImage(
+                        bitmap = mirror,
+                        year = state.year,
+                        onClick = { viewerOpen = true },
+                    )
+
+                    else -> BuiltinFallbackImage(
+                        onClick = { viewerOpen = true },
+                    )
+                }
+
+                // 年次与来源说明：镜像没下到时只说内置图的归属学年，不编造
+                Text(
+                    text = if (state.year.isNotBlank()) "$state.year 学年 · 图片来自学校公开发布，每学年自动更新"
+                    else "图片为内置版本，联网后自动更新到最新学年",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+                )
+                // 边界说明只留一行（与快趣账号页同款口径）
+                InlineNoticeRow(
+                    message = "校历内容以学校官方发布为准（非官方整理，可能滞后）。",
+                    tone = NoticeTone.Info,
                 )
             }
-
-            // 年次与来源说明：镜像没下到时只说内置图的归属学年，不编造
-            Text(
-                text = if (state.year.isNotBlank()) "$state.year 学年 · 图片来自学校公开发布，每学年自动更新"
-                else "图片为内置版本，联网后自动更新到最新学年",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
-            )
-            // 边界说明只留一行（与快趣账号页同款口径）
-            InlineNoticeRow(
-                message = "校历内容以学校官方发布为准（非官方整理，可能滞后）。",
-                tone = NoticeTone.Info,
-            )
         }
     }
 

@@ -376,3 +376,15 @@ JUWPHub 现在有苹果风的**配色和少数组件外壳**，还没有形成�
 - **底栏**：`AppleTabBar` 仍用 vendored Kyant backdrop（与顶栏共用同一份捕获），本轮不动。
 - **体积**：Glasmio 顶栏 / 玻璃圆钮 / 渐进模糊让 dex 增约 48KB，release 一度 17,857,937 字节超护栏。改为在 `packaging.resources.excludes` 排除 11 份重复的 `META-INF/**/LICENSE.txt`（同一份 Apache-2.0，压缩后 33.5KB）与运行期不读的 `DebugProbesKt.bin`、`META-INF/version-control-info.textproto`、`kotlin/**`（包内无 kotlin-reflect）；完整许可文本保留在 `assets/licenses/Apache-2.0.txt` 与 `THIRD_PARTY_NOTICES.md`。release 回到 17,807,642 字节（余量 18,150）。
 - **验证**：`:app:testDebugUnitTest` 2602 全过；`assembleDebug` / `assembleRelease` 通过；`check-motion-literals.ps1` 0 处；`find_duplicate_kt.ps1` 无新增。release 装真机（Android 17）启动无崩溃，截图确认今日页玻璃顶栏、设置页 Glasmio 顶栏（54dp、居中标题、玻璃圆钮返回键）正常渲染。未验：滚动时顶栏渐进模糊的手感与帧率、C 档（省电）回退观感、深色。
+
+## 15. 2026-12-28 二级页统一壳 AppleEdgePage 与滚动边缘模糊
+
+- **问题**：二级页把内容整体放在 `Scaffold` 顶栏下方，内容永远滚不到顶栏下面，顶栏没有可模糊的东西；此前只有今日、教务、设置、外观与交互四页有边缘模糊。
+- **统一壳**（`ui/common/AppleScrollEdge.kt`）：`AppleEdgePage(title, onBack, progress, actions, subtitle…, bottomBar, snackbarHost, floatingActionButton, content)` 一份内容两套外壳。默认主题 = 原 `Scaffold` + `AppTopBar`（逐像素不变）；苹果风 = `AppleScrollEdgeHost`：内容铺满整屏 + `layerBackdrop` 捕获 + 顶栏透明并叠 Glasmio `progressiveBlurBackdrop`（顶端 10dp、向下渐隐、模糊带向下延伸 34dp 但不占布局）+ 内容 `scrollEdgeContentFade`。
+- **padding 口径**：苹果风下 `content` 收到的 `PaddingValues` 只有上下两条（top = 顶栏高度含状态栏，bottom = 底部净空，左右 0），要放进**滚动容器内部**：`Modifier.appleEdgeOuterPadding(apple, padding)` 放在 `verticalScroll` 之前（默认主题才生效），`Modifier.appleEdgeInnerPadding(apple, padding)` 放在之后（苹果风才生效）；列表则把 top/bottom 并进 `contentPadding`。`rememberAppleTopBarEdgeProgress` 接受 `ScrollState` 或 `LazyListState`，绘制期读取不重组。
+- **下拉刷新指示器**：苹果风下刷新容器铺满整屏，`PullToRefreshDefaults.Indicator` 要单独让开顶栏，统一走 `BoxScope.AppleRefreshIndicator(state, isRefreshing, topInset)`（`topInset = 0.dp` 时与 M3 默认一致）；`PageScaffold` / `PageScaffoldColumn` 与 15 个自带 `PullToRefreshBox` 的页面已接。`KvcxOrdersScreen` / `PowerBillScreen` 的刷新容器顶边本就在顶栏下方，未改。
+- **覆盖范围**：`PageScaffold` / `PageScaffoldColumn`（17 页）+ 设置、外观与交互 + 50 余个自带 `Scaffold` 的二级页（AI 调课/记录/设置、校园卡/校历/流水/支付码、快趣订单、评教、作业四页、收件箱、实习基地、教务课表列表、电费账单、我的各设置子页与关于页、笔记三页、趣智两页、成绩查询/成绩设置/成绩单两页、选课四页、调课/课表管理、百宝箱四页、调课微调、U净两页、开水、天气两页、问渠四页）。
+- **未迁移（有意保留原样）**：`XgFormScreen`（WebView，非 Compose 滚动）、`JwImportScreen`（WebView）、`RideScreen` / `PowerBankPayScreen` / `ScheduleShareScreen`（一屏内无滚动）、`WeekScreen`（课表 tab，用户 2026-12-19 要求保留自绘 `WeekTopBar`）。
+- **有固定表头、看不到模糊的页面**：`ScoreScreen`（筛选卡常驻）、`JwScheduleListScreen`（周导航常驻）、`PowerBillScreen`（分段控件常驻）、`KvcxOrdersScreen`（筛选三行常驻）。这些页面的表头按设计不随内容滚走，列表永远到不了顶栏下面；布局已正确让开顶栏，但顶栏模糊带只采到页面底色。
+- **体积**：新增 50 余处调用点让 dex 增约 13.5KB，release 一度 17,826,242 字节超护栏 450 字节；改为在 `packaging.resources.excludes` 排除 `/META-INF/*.version`（约 80 个 9 字节版本戳，条目头与中央目录占比约 14KB，运行期不读），release 回到 17,811,972 字节（余量 13,820）。
+- **验证**：`:app:testDebugUnitTest` 2602 全过；`assembleDebug` / `assembleRelease` 通过；`check-motion-literals.ps1` 0 处；`find_duplicate_kt.ps1` 无新增。真机（Android 17）截图确认：外观与交互、课表管理（`AppleEdgePage` 迁移页）上滑后内容在顶栏下方渐进模糊并淡出；成绩查询布局与迁移前一致。未验：其余 50 余页未逐页上机点验；深色模式、C 档回退、默认主题逐页回归未真机看。

@@ -152,6 +152,9 @@ android {
             // 运行期不读的构建元数据：coroutines 调试探针、版本控制信息、kotlin 编译器 builtins（包内无 kotlin-reflect）。
             excludes += "/DebugProbesKt.bin"
             excludes += "/META-INF/version-control-info.textproto"
+            // androidx / kotlinx 各 AAR 自带的 META-INF/*.version 版本戳（约 80 个 9 字节小文件），
+            // 运行期不读，条目头与中央目录占比远超内容本身（约 12KB）。
+            excludes += "/META-INF/*.version"
             excludes += "/kotlin/**"
         }
         dex {

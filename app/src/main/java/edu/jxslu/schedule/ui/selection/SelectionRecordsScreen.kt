@@ -14,20 +14,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Refresh
 import edu.jxslu.schedule.ui.common.AppAssistChip as AssistChip
 import androidx.compose.material3.ExperimentalMaterial3Api
 import edu.jxslu.schedule.ui.common.AppFilterChip as FilterChip
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,9 +48,16 @@ import edu.jxslu.schedule.domain.CourseSelection
 import edu.jxslu.schedule.ui.common.AppCard
 import edu.jxslu.schedule.ui.common.AppInfoDialog
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
+import edu.jxslu.schedule.ui.common.AppleEdgePage
+import edu.jxslu.schedule.ui.common.AppleRefreshIndicator
 import edu.jxslu.schedule.ui.common.EmptyHint
 import edu.jxslu.schedule.ui.common.LoadingHint
+import edu.jxslu.schedule.ui.common.rememberAppHaptics
+import edu.jxslu.schedule.ui.common.rememberRefreshHold
 import edu.jxslu.schedule.ui.common.showNotice
+import edu.jxslu.schedule.ui.common.appleEdgeOuterPadding
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
+import edu.jxslu.schedule.ui.theme.apple.rememberAppleTopBarEdgeProgress
 import kotlinx.coroutines.launch
 
 /**
@@ -145,73 +152,95 @@ fun SelectionRecordsScreen(onBack: () -> Unit) {
         refresh(force = false)
     }
 
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = "已选课程",
-                onBack = onBack,
-                titleStyle = MaterialTheme.typography.titleMedium,
-                actions = {
-                    IconButton(onClick = { refresh(force = true) }, enabled = !refreshing) {
-                        Icon(Icons.Filled.Refresh, contentDescription = "更新")
-                    }
-                },
-            )
-        },
+    val apple = LocalAppleStyle.current
+    val listState = rememberLazyListState()
+    val glassEdge = rememberAppleTopBarEdgeProgress(listState)
+    AppleEdgePage(
+        title = "已选课程",
+        onBack = onBack,
+        progress = { glassEdge.value },
+        titleStyle = MaterialTheme.typography.titleMedium,
         snackbarHost = { AppSnackbarHost(snackbar) },
     ) { padding ->
-        if (!ready) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding),
-                contentAlignment = Alignment.Center,
-            ) {
-                LoadingHint("正在读取选课记录")
-            }
-            return@Scaffold
-        }
-        LazyColumn(
+        // 下拉刷新（2026-12-28）：首帧加载也放在可滚动容器里，否则没有子节点接不住下拉。
+        val refreshHold = rememberRefreshHold(busy = refreshing)
+        val haptics = rememberAppHaptics()
+        val pullState = rememberPullToRefreshState()
+        PullToRefreshBox(
+            isRefreshing = refreshHold.isRefreshing,
+            onRefresh = {
+                refreshHold.begin()
+                haptics.tap()
+                refresh(force = true)
+            },
+            state = pullState,
+            indicator = {
+                AppleRefreshIndicator(
+                    state = pullState,
+                    isRefreshing = refreshHold.isRefreshing,
+                    topInset = if (apple) padding.calculateTopPadding() else 0.dp,
+                )
+            },
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .appleEdgeOuterPadding(apple, padding),
         ) {
-            if (chipTerms.isEmpty()) {
-                item {
-                    EmptyHint(
-                        title = "还没有选课记录",
-                        body = lastError
-                            ?: "从教务同步「选课日志」后，这里会按学期展示选课记录。\n" +
-                            "只读教务数据，不会写入课表。",
-                        actionLabel = "立即同步",
-                        onAction = { refresh(force = true) },
-                    )
+            if (!ready) {
+                LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+                    item {
+                        Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) {
+                            LoadingHint("正在读取选课记录")
+                        }
+                    }
                 }
             } else {
-                item {
-                    TermChips(
-                        terms = chipTerms,
-                        selected = selectedTerm,
-                        onSelect = { selectedTerm = it },
-                        hasMore = moreTerms.isNotEmpty(),
-                        onMore = { showTermPicker = true },
-                    )
-                }
-                val rows = byTerm[selectedTerm].orEmpty()
-                if (rows.isEmpty()) {
-                    item {
-                        EmptyHint(
-                            title = "$selectedTerm 暂无选课记录",
-                            body = "教务该学期的选课日志是空的。",
-                        )
-                    }
-                } else {
-                    item { TermHeader(term = selectedTerm.orEmpty(), rows = rows) }
-                    items(rows, key = { it.id }) { row ->
-                        // 同步后整学期记录会被替换：key 是选课记录 id，逐条平滑进出
-                        SelectionCard(row, Modifier.animateItem())
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = 12.dp + if (apple) padding.calculateTopPadding() else 0.dp,
+                        bottom = 12.dp + if (apple) padding.calculateBottomPadding() else 0.dp,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    if (chipTerms.isEmpty()) {
+                        item {
+                            EmptyHint(
+                                title = "还没有选课记录",
+                                body = lastError
+                                    ?: "从教务同步「选课日志」后，这里会按学期展示选课记录。\n" +
+                                    "只读教务数据，不会写入课表。",
+                                actionLabel = "立即同步",
+                                onAction = { refresh(force = true) },
+                            )
+                        }
+                    } else {
+                        item {
+                            TermChips(
+                                terms = chipTerms,
+                                selected = selectedTerm,
+                                onSelect = { selectedTerm = it },
+                                hasMore = moreTerms.isNotEmpty(),
+                                onMore = { showTermPicker = true },
+                            )
+                        }
+                        val rows = byTerm[selectedTerm].orEmpty()
+                        if (rows.isEmpty()) {
+                            item {
+                                EmptyHint(
+                                    title = "$selectedTerm 暂无选课记录",
+                                    body = "教务该学期的选课日志是空的。",
+                                )
+                            }
+                        } else {
+                            item { TermHeader(term = selectedTerm.orEmpty(), rows = rows) }
+                            items(rows, key = { it.id }) { row ->
+                                // 同步后整学期记录会被替换：key 是选课记录 id，逐条平滑进出
+                                SelectionCard(row, Modifier.animateItem())
+                            }
+                        }
                     }
                 }
             }

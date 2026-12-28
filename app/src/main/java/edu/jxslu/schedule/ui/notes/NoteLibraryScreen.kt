@@ -51,6 +51,7 @@ import edu.jxslu.schedule.domain.Course
 import edu.jxslu.schedule.domain.Note
 import edu.jxslu.schedule.domain.NoteCourseGroup
 import edu.jxslu.schedule.ui.common.AppCard
+import edu.jxslu.schedule.ui.common.AppleEdgePage
 import edu.jxslu.schedule.ui.common.rememberRevealSpacePx
 import edu.jxslu.schedule.ui.common.scrollToReveal
 import edu.jxslu.schedule.ui.common.AppCardDivider
@@ -58,10 +59,13 @@ import edu.jxslu.schedule.ui.common.EmptyHint
 import edu.jxslu.schedule.ui.common.ImageViewerDialog
 import edu.jxslu.schedule.ui.common.LoadingHint
 import edu.jxslu.schedule.ui.common.SectionHeader
+import edu.jxslu.schedule.ui.common.appleEdgeOuterPadding
 import edu.jxslu.schedule.ui.common.courseTint
 import edu.jxslu.schedule.ui.common.epochMonthDay
 import edu.jxslu.schedule.ui.common.rememberAppHaptics
 import edu.jxslu.schedule.ui.theme.Motion
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
+import edu.jxslu.schedule.ui.theme.apple.rememberAppleTopBarEdgeProgress
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Add01
 import me.rerere.hugeicons.stroke.ArrowDown01
@@ -99,20 +103,22 @@ fun NoteLibraryScreen(
     val revealSpacePx = rememberRevealSpacePx()
     var viewer by remember { mutableStateOf<String?>(null) }
 
+    val apple = LocalAppleStyle.current
+    val glassEdge = rememberAppleTopBarEdgeProgress(listState)
     /** 展开时只补足下方缺的空间（与作业库同款）。 */
-    Scaffold(
-        topBar = {
-            AppTopBar(title = "笔记·课件", onBack = onBack, scrolled = listScrolled)
-        },
+    AppleEdgePage(
+        title = "笔记·课件",
+        onBack = onBack,
+        progress = { glassEdge.value },
     ) { padding ->
         val groups = groupsState
         val notes = allNotes
         when {
             groups == null || notes == null ->
-                LoadingHint("正在读取笔记", Modifier.fillMaxSize().padding(padding))
+                LoadingHint("正在读取笔记", Modifier.fillMaxSize().appleEdgeOuterPadding(apple, padding))
 
             groups.isEmpty() -> Box(
-                modifier = Modifier.fillMaxSize().padding(padding),
+                modifier = Modifier.fillMaxSize().appleEdgeOuterPadding(apple, padding),
                 contentAlignment = Alignment.Center,
             ) {
                 EmptyHint(
@@ -123,8 +129,13 @@ fun NoteLibraryScreen(
 
             else -> LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize().padding(padding),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                modifier = Modifier.fillMaxSize().appleEdgeOuterPadding(apple, padding),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 12.dp + if (apple) padding.calculateTopPadding() else 0.dp,
+                    bottom = 12.dp + if (apple) padding.calculateBottomPadding() else 0.dp,
+                ),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 item(key = "header") { SectionHeader("按课程（点课程名展开/收起）") }

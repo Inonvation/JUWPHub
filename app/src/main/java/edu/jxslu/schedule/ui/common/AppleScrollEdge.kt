@@ -2,6 +2,7 @@ package edu.jxslu.schedule.ui.common
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
@@ -9,21 +10,34 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
 import io.github.neoruaa.glasmio.glass.progressiveBlurBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.layerBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
@@ -77,19 +91,29 @@ fun AppleScrollEdgeHost(
     progress: () -> Float,
     modifier: Modifier = Modifier,
     actions: @Composable RowScope.() -> Unit = {},
+    subtitle: String? = null,
     snackbar: SnackbarHostState? = null,
+    snackbarHost: (@Composable () -> Unit)? = null,
+    bottomBar: @Composable () -> Unit = {},
     floatingActionButton: @Composable () -> Unit = {},
+    containerColor: Color = MaterialTheme.colorScheme.background,
     content: @Composable (PaddingValues) -> Unit,
 ) {
     val backdrop = rememberLayerBackdrop()
     var barHeightPx by remember { mutableIntStateOf(0) }
     val barHeight = with(LocalDensity.current) { barHeightPx.toDp() }
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val pageBackground = MaterialTheme.colorScheme.background
+    val pageBackground = containerColor
     Scaffold(
         modifier = modifier,
-        snackbarHost = { if (snackbar != null) AppSnackbarHost(snackbar) },
+        snackbarHost = {
+            when {
+                snackbarHost != null -> snackbarHost()
+                snackbar != null -> AppSnackbarHost(snackbar)
+            }
+        },
         floatingActionButton = floatingActionButton,
+        bottomBar = bottomBar,
         containerColor = pageBackground,
     ) { inner ->
         Box(Modifier.fillMaxSize().background(pageBackground)) {
@@ -114,9 +138,111 @@ fun AppleScrollEdgeHost(
                     title = title,
                     onBack = onBack,
                     actions = actions,
+                    subtitle = subtitle,
                     transparent = true,
                 )
             }
         }
     }
+}
+
+/**
+ * 二级页统一壳（2026-12-28）：页面只写一份内容，苹果风 / 默认主题两种外壳由这里切。
+ *
+ * - 默认主题：原来的 `Scaffold` + [AppTopBar]，[content] 拿到的是 Scaffold 的 `padding`（顶栏整体下移），
+ *   与迁移前逐像素一致。
+ * - 苹果风：走 [AppleScrollEdgeHost] —— 内容铺满整屏，[content] 拿到的 `padding` 只有上下两条
+ *   （top = 顶栏高度、bottom = 导航栏净空，左右为 0），页面要把它放进**滚动容器内部**：
+ *   `verticalScroll` 之后 `.padding(padding)`，或列表 `contentPadding = 原值 + padding`。
+ *   于是内容会从顶栏下面滚过，顶栏的渐进模糊与内容淡出才看得见。
+ *
+ * 调用方用 `val apple = LocalAppleStyle.current` 判断该把 padding 放在滚动容器外（默认主题）
+ * 还是内（苹果风），见 [appleEdgeOuterPadding] / [appleEdgeInnerPadding]。
+ */
+@Composable
+fun AppleEdgePage(
+    title: String,
+    onBack: (() -> Unit)?,
+    progress: () -> Float,
+    modifier: Modifier = Modifier,
+    actions: @Composable RowScope.() -> Unit = {},
+    windowInsets: WindowInsets = TopAppBarDefaults.windowInsets,
+    titleStyle: TextStyle? = null,
+    subtitle: String? = null,
+    subtitleStyle: TextStyle? = null,
+    subtitleColor: Color = Color.Unspecified,
+    backIcon: ImageVector = Icons.AutoMirrored.Filled.ArrowBack,
+    containerColor: Color = MaterialTheme.colorScheme.background,
+    contentWindowInsets: WindowInsets = ScaffoldDefaults.contentWindowInsets,
+    snackbarHost: @Composable () -> Unit = {},
+    bottomBar: @Composable () -> Unit = {},
+    floatingActionButton: @Composable () -> Unit = {},
+    content: @Composable (PaddingValues) -> Unit,
+) {
+    if (!LocalAppleStyle.current) {
+        Scaffold(
+            modifier = modifier,
+            containerColor = containerColor,
+            contentWindowInsets = contentWindowInsets,
+            topBar = {
+                AppTopBar(
+                    title = title,
+                    onBack = onBack,
+                    actions = actions,
+                    windowInsets = windowInsets,
+                    titleStyle = titleStyle,
+                    subtitle = subtitle,
+                    subtitleStyle = subtitleStyle,
+                    subtitleColor = subtitleColor,
+                    backIcon = backIcon,
+                )
+            },
+            snackbarHost = snackbarHost,
+            bottomBar = bottomBar,
+            floatingActionButton = floatingActionButton,
+            content = content,
+        )
+        return
+    }
+    AppleScrollEdgeHost(
+        title = title,
+        onBack = onBack,
+        progress = progress,
+        modifier = modifier,
+        actions = actions,
+        subtitle = subtitle,
+        snackbarHost = snackbarHost,
+        bottomBar = bottomBar,
+        floatingActionButton = floatingActionButton,
+        containerColor = containerColor,
+        content = content,
+    )
+}
+
+/** 默认主题：Scaffold 的 padding 作用在滚动容器**外**（整块内容下移）。苹果风：不作用（内容铺到顶栏下）。 */
+fun Modifier.appleEdgeOuterPadding(apple: Boolean, padding: PaddingValues): Modifier =
+    then(if (apple) Modifier else Modifier.padding(padding))
+
+/** 苹果风：把顶栏高度与底部净空放进滚动容器**内**。默认主题：不作用（已在外面让过位）。 */
+fun Modifier.appleEdgeInnerPadding(apple: Boolean, padding: PaddingValues): Modifier =
+    then(if (apple) Modifier.padding(padding) else Modifier)
+
+/**
+ * 下拉刷新指示器：苹果风下内容铺满整屏，指示器要单独让开顶栏（[topInset] = 顶栏高度），
+ * 否则会落在透明顶栏与状态栏后面。默认主题传 0.dp，与 M3 默认指示器逐像素一致。
+ */
+@Composable
+fun BoxScope.AppleRefreshIndicator(
+    state: PullToRefreshState,
+    isRefreshing: Boolean,
+    topInset: Dp,
+    modifier: Modifier = Modifier,
+) {
+    PullToRefreshDefaults.Indicator(
+        state = state,
+        isRefreshing = isRefreshing,
+        modifier = modifier
+            .align(Alignment.TopCenter)
+            .padding(top = topInset),
+    )
 }

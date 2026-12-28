@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -29,9 +30,13 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import edu.jxslu.schedule.Graph
 import edu.jxslu.schedule.ui.common.AppCard
+import edu.jxslu.schedule.ui.common.AppleEdgePage
 import edu.jxslu.schedule.ui.common.EmptyHint
 import edu.jxslu.schedule.ui.common.ImageViewerDialog
 import edu.jxslu.schedule.ui.common.LoadingHint
+import edu.jxslu.schedule.ui.common.appleEdgeOuterPadding
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
+import edu.jxslu.schedule.ui.theme.apple.rememberAppleTopBarEdgeProgress
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Add01
 
@@ -54,25 +59,25 @@ fun NoteCourseScreen(
     val notes by repo.observeForCourse(courseName).collectAsStateWithLifecycle(initialValue = null)
     var viewer by remember { mutableStateOf<String?>(null) }
 
-    Scaffold(
-        topBar = {
-            AppTopBar(
-                title = courseName,
-                onBack = onBack,
-                actions = {
-                    IconButton(onClick = { onOpenNote(0L, false) }) {
-                        Icon(HugeIcons.Add01, contentDescription = "新建笔记")
-                    }
-                },
-            )
+    val apple = LocalAppleStyle.current
+    val listState = rememberLazyListState()
+    val glassEdge = rememberAppleTopBarEdgeProgress(listState)
+    AppleEdgePage(
+        title = courseName,
+        onBack = onBack,
+        progress = { glassEdge.value },
+        actions = {
+            IconButton(onClick = { onOpenNote(0L, false) }) {
+                Icon(HugeIcons.Add01, contentDescription = "新建笔记")
+            }
         },
     ) { padding ->
         val list = notes
         when {
-            list == null -> LoadingHint("正在读取笔记", Modifier.fillMaxSize().padding(padding))
+            list == null -> LoadingHint("正在读取笔记", Modifier.fillMaxSize().appleEdgeOuterPadding(apple, padding))
 
             list.isEmpty() -> Box(
-                modifier = Modifier.fillMaxSize().padding(padding),
+                modifier = Modifier.fillMaxSize().appleEdgeOuterPadding(apple, padding),
                 contentAlignment = Alignment.Center,
             ) {
                 EmptyHint(
@@ -82,8 +87,14 @@ fun NoteCourseScreen(
             }
 
             else -> LazyColumn(
-                modifier = Modifier.fillMaxSize().padding(padding),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                state = listState,
+                modifier = Modifier.fillMaxSize().appleEdgeOuterPadding(apple, padding),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 12.dp + if (apple) padding.calculateTopPadding() else 0.dp,
+                    bottom = 12.dp + if (apple) padding.calculateBottomPadding() else 0.dp,
+                ),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 items(list, key = { it.id }) { note ->

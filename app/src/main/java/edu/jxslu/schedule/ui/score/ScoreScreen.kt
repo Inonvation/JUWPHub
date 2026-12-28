@@ -44,6 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -73,6 +74,8 @@ import edu.jxslu.schedule.domain.ScoreGroups
 import edu.jxslu.schedule.ui.common.AppNoticeVisuals
 import edu.jxslu.schedule.ui.common.AppSegmentedControl
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
+import edu.jxslu.schedule.ui.common.AppleEdgePage
+import edu.jxslu.schedule.ui.common.AppleRefreshIndicator
 import edu.jxslu.schedule.domain.ScoreRecord
 import edu.jxslu.schedule.domain.ScoreSortMode
 import edu.jxslu.schedule.domain.TermSummary
@@ -85,8 +88,12 @@ import edu.jxslu.schedule.ui.common.SectionHeader
 import edu.jxslu.schedule.ui.common.rememberAppHaptics
 import edu.jxslu.schedule.ui.common.rememberRefreshHold
 import edu.jxslu.schedule.ui.common.showNotice
+import edu.jxslu.schedule.ui.common.appleEdgeInnerPadding
+import edu.jxslu.schedule.ui.common.appleEdgeOuterPadding
 import edu.jxslu.schedule.ui.jwvw.JwWebActionButton
 import edu.jxslu.schedule.ui.theme.Motion
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
+import edu.jxslu.schedule.ui.theme.apple.rememberAppleTopBarEdgeProgress
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import me.rerere.hugeicons.HugeIcons
@@ -230,33 +237,40 @@ fun ScoreScreen(onBack: () -> Unit) {
         }
     }
 
-    Scaffold(
-        topBar = {
-            AppTopBar(
+    val apple = LocalAppleStyle.current
+    val glassEdge = rememberAppleTopBarEdgeProgress(listState)
+    AppleEdgePage(
+        title = "成绩查询",
+        onBack = onBack,
+        progress = { glassEdge.value },
+        titleStyle = MaterialTheme.typography.titleMedium,
+        actions = {
+            JwWebActionButton(
                 title = "成绩查询",
-                onBack = onBack,
-                scrolled = listScrolled,
-                titleStyle = MaterialTheme.typography.titleMedium,
-                actions = {
-                    JwWebActionButton(
-                        title = "成绩查询",
-                        url = JwUrls.SCORE_FRM,
-                        description = "在教务网页核对成绩",
-                    )
-                    IconButton(onClick = { SubpageActivity.start(context, SubpageScreen.SCORE_SETTINGS) }) {
-                        Icon(Icons.Filled.Settings, contentDescription = "成绩设置")
-                    }
-                },
+                url = JwUrls.SCORE_FRM,
+                description = "在教务网页核对成绩",
             )
+            IconButton(onClick = { SubpageActivity.start(context, SubpageScreen.SCORE_SETTINGS) }) {
+                Icon(Icons.Filled.Settings, contentDescription = "成绩设置")
+            }
         },
         snackbarHost = { AppSnackbarHost(snackbar) },
     ) { padding ->
+        val pullState = rememberPullToRefreshState()
         PullToRefreshBox(
             isRefreshing = refreshHold.isRefreshing,
             onRefresh = { refresh() },
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding),
+                .appleEdgeOuterPadding(apple, padding),
+            state = pullState,
+            indicator = {
+                AppleRefreshIndicator(
+                    state = pullState,
+                    isRefreshing = refreshHold.isRefreshing,
+                    topInset = if (apple) padding.calculateTopPadding() else 0.dp,
+                )
+            },
         ) {
             when {
                 // 未就绪：水滴呼吸加载态，避免「还没有成绩」空态闪现
@@ -264,7 +278,8 @@ fun ScoreScreen(onBack: () -> Unit) {
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .verticalScroll(rememberScrollState()),
+                            .verticalScroll(rememberScrollState())
+                            .appleEdgeInnerPadding(apple, padding),
                         verticalArrangement = Arrangement.Center,
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
@@ -275,7 +290,8 @@ fun ScoreScreen(onBack: () -> Unit) {
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .verticalScroll(rememberScrollState()),
+                            .verticalScroll(rememberScrollState())
+                            .appleEdgeInnerPadding(apple, padding),
                         verticalArrangement = Arrangement.Center,
                     ) {
                         EmptyHint(
@@ -360,7 +376,9 @@ fun ScoreScreen(onBack: () -> Unit) {
                     }
 
                     Column(
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .appleEdgeInnerPadding(apple, padding),
                     ) {
                         // 筛选卡常驻在列表之外（不随列表滚走）：滚到中段也能换学期；
                         // 它自己展开/收起的高度动画也就不会把下面每一行都拖进
