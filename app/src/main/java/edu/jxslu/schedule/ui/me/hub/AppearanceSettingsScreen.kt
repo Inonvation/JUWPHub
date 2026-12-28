@@ -52,6 +52,18 @@ import edu.jxslu.schedule.effectiveThemeStyleBlocking
 import edu.jxslu.schedule.ui.common.AppNoticeVisuals
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
 import edu.jxslu.schedule.ui.common.AppTopBar
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import edu.jxslu.schedule.ui.common.AppleScrollEdgeBlur
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
+import edu.jxslu.schedule.ui.theme.apple.rememberAppleTopBarEdgeProgress
+import io.github.neoruaa.glasmio.glass.render.backdrops.layerBackdrop
+import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
+import io.github.neoruaa.glasmio.glass.scrollEdgeContentFade
 import edu.jxslu.schedule.ui.common.ImeAwareModalBottomSheet
 import edu.jxslu.schedule.ui.common.NoticeTone
 import edu.jxslu.schedule.ui.common.SettingChoiceRow
@@ -106,17 +118,50 @@ fun AppearanceSettingsScreen(
         }
     }
 
+    val apple = LocalAppleStyle.current
+    val scrollState = rememberScrollState()
+    val glassEdge = rememberAppleTopBarEdgeProgress(scrollState)
+    val pageBackdrop = rememberLayerBackdrop()
+    var barHeightPx by remember { mutableIntStateOf(0) }
+    val barHeight = with(LocalDensity.current) { barHeightPx.toDp() }
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+
     Scaffold(
         topBar = {
-            AppTopBar(title = "外观与交互", onBack = onBack)
+            if (apple) {
+                Box(Modifier.fillMaxWidth().onSizeChanged { barHeightPx = it.height }) {
+                    AppleScrollEdgeBlur(
+                        backdrop = pageBackdrop,
+                        progress = { glassEdge.value },
+                        barHeight = barHeight,
+                    )
+                    AppTopBar(title = "外观与交互", onBack = onBack, transparent = true)
+                }
+            } else {
+                AppTopBar(title = "外观与交互", onBack = onBack)
+            }
         },
         snackbarHost = { AppSnackbarHost(snackbar) },
     ) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
+                .then(
+                    if (apple) {
+                        Modifier
+                            .layerBackdrop(pageBackdrop)
+                            .scrollEdgeContentFade(
+                                progress = { glassEdge.value },
+                                headerHeight = barHeight,
+                                headerTop = statusTop,
+                                solidBackgroundColor = MaterialTheme.colorScheme.background,
+                            )
+                    } else {
+                        Modifier.padding(padding)
+                    },
+                )
+                .verticalScroll(scrollState)
+                .then(if (apple) Modifier.padding(top = barHeight) else Modifier)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
