@@ -139,6 +139,111 @@ class EvalParserTest {
         assertNull(EvalParser.parseTaskIdFromSummary("""{"items":[]}"""))
     }
 
+    // ---- 已评课程的分数字段（2026-12-28） ----
+
+    @Test
+    fun `已评课程解析得分与详情字段`() {
+        val json = """
+        {"items":[{
+          "xspjid":"sp2","taskid":"tk1","pjsjid":"ps2","kcmc":"课程乙","jgxm":"教师乙",
+          "xnxqid":"2026-2027-1","jkrq":"2026-11-13","issubmit":"0","kkdwid":"00121",
+          "zpf":98.0,"score":100.0,"pjtime":1797249314000,"pjsc":191,"libid":"lib1",
+          "jxapid":"jx1","jg0101id":"jg1","kcsxcode":"01","dtzblx":"2",
+          "kcsxname":"理论课（含实践）","taskname":"2026-2027-1期末学生评教","dfyy":""
+        }]}
+        """.trimIndent()
+        val list = EvalParser.parseCourses(json)
+        assertNotNull(list)
+        val c = list!![0]
+        assertTrue(c.submitted)
+        assertEquals(98.0, c.score!!, 0.0)
+        assertEquals(100.0, c.fullScore!!, 0.0)
+        assertEquals(1797249314000L, c.evalTime)
+        assertEquals(191, c.durationSeconds)
+        assertEquals("lib1", c.libid)
+        assertEquals("jx1", c.jxapid)
+        assertEquals("jg1", c.jg0101id)
+        assertEquals("01", c.kcsxcode)
+        assertEquals("2", c.dtzblx)
+        assertEquals("理论课（含实践）", c.categoryName)
+        assertEquals("2026-2027-1期末学生评教", c.taskName)
+    }
+
+    @Test
+    fun `待评课程没有得分与时间`() {
+        val json = """{"items":[{"xspjid":"sp1","kcmc":"课","issubmit":"1"}]}"""
+        val c = EvalParser.parseCourses(json)!![0]
+        assertFalse(c.submitted)
+        assertNull(c.score)
+        assertNull(c.fullScore)
+        assertNull(c.evalTime)
+        assertNull(c.durationSeconds)
+    }
+
+    // ---- 已评详情（同一个表单接口） ----
+
+    @Test
+    fun `已评表单解析已选等级与备注`() {
+        val json = """
+        {"zbkzf":100.0,"remark":"注：说明","list":[{
+          "zbid":"zb1","zbmc":"题","libid":"lib1","ts1id":"ml1","systemname1":"期末总体评价",
+          "dfdj":"A+ (98分)","fz":100.0,"result":"老师讲得好",
+          "leveljson":"[{\"level\":\"A+ (98分)\",\"weight\":98}]"
+        }]}
+        """.trimIndent()
+        val f = EvalParser.parseForm(json)
+        assertNotNull(f)
+        assertEquals("A+ (98分)", f!!.selectedLevel)
+        assertEquals(100.0, f.fullScore!!, 0.0)
+        assertEquals("老师讲得好", f.remark)
+        assertEquals("注：说明", f.note)
+    }
+
+    @Test
+    fun `待评表单没有已选等级与备注`() {
+        val json = """
+        {"list":[{"zbid":"zb1","zbmc":"题","libid":"lib1","ts1id":"ml1","systemname1":"期末总体评价",
+          "leveljson":"[{\"level\":\"A+ (98分)\",\"weight\":98}]"}]}
+        """.trimIndent()
+        val f = EvalParser.parseForm(json)!!
+        assertNull(f.selectedLevel)
+        assertNull(f.remark)
+        assertNull(f.note)
+    }
+
+    @Test
+    fun `表单 URL 按 dtzblx 带扩展参数`() {
+        val base = EvalCourse(
+            xspjid = "sp1", taskid = "tk1", pjsjid = "ps1",
+            courseName = "课程甲", teacherName = "教师甲", term = "2026-2027-1",
+            endDate = "2026-12-09", submitted = false, kkdwid = "kk1",
+            jxapid = "jx1", jg0101id = "jg1", kcsxcode = "01",
+        )
+        val url2 = EvalParser.formUrl(base.copy(dtzblx = "2"), "lib1")
+        assertTrue(url2.contains("jxapid=jx1"))
+        assertTrue(url2.contains("jg0101id=jg1"))
+        assertTrue(url2.contains("kkdwid=&kclbcode="))
+        val url1 = EvalParser.formUrl(base.copy(dtzblx = "1"), "lib1")
+        assertTrue(url1.contains("jxapid=&jg0101id="))
+        assertTrue(url1.contains("kkdwid=kk1&kclbcode=01"))
+    }
+
+    @Test
+    fun `得分与用时的展示口径`() {
+        assertEquals("98", EvalDisplay.score(98.0))
+        assertEquals("98.5", EvalDisplay.score(98.5))
+        assertNull(EvalDisplay.score(null))
+        assertEquals("12 秒", EvalDisplay.duration(12))
+        assertEquals("3 分 11 秒", EvalDisplay.duration(191))
+        assertEquals("0 秒", EvalDisplay.duration(0))
+        assertNull(EvalDisplay.duration(null))
+        assertNull(EvalDisplay.time(null))
+        assertTrue(
+            EvalDisplay.time(1797249314000L)!!
+                .matches(Regex("""\d{4}-\d{2}-\d{2} \d{2}:\d{2}""")),
+        )
+    }
+
     // ---- 提交体 ----
 
     @Test

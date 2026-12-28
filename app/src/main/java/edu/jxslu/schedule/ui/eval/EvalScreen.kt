@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import edu.jxslu.schedule.Graph
 import edu.jxslu.schedule.JwImportActivity
 import edu.jxslu.schedule.data.jw.EvalCourse
+import edu.jxslu.schedule.data.jw.EvalDisplay
 import edu.jxslu.schedule.data.jw.EvalForm
 import edu.jxslu.schedule.data.jw.EvalLevel
 import edu.jxslu.schedule.data.jw.EvalResult
@@ -67,6 +68,7 @@ import edu.jxslu.schedule.data.repo.EvalRepository
 import edu.jxslu.schedule.ui.common.AppCard
 import edu.jxslu.schedule.ui.common.AppleEdgePage
 import edu.jxslu.schedule.ui.common.AppleRefreshIndicator
+import edu.jxslu.schedule.ui.common.LabelValueRow
 import edu.jxslu.schedule.ui.common.appleEdgeInnerPadding
 import edu.jxslu.schedule.ui.common.appleEdgeOuterPadding
 import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
@@ -104,6 +106,8 @@ fun EvalScreen(onBack: () -> Unit) {
     /** 下拉刷新中（与首次加载分开：刷新时列表要留着，只有指示器转）。 */
     var refreshing by remember { mutableStateOf(false) }
     var formCourse by remember { mutableStateOf<EvalCourse?>(null) }
+    /** 已评课程的只读详情弹层（2026-12-28：已评卡片可点开看评教结果）。 */
+    var detailCourse by remember { mutableStateOf<EvalCourse?>(null) }
     var filter by remember { mutableStateOf(EvalFilter.Pending) }
     var bulkConfirm by remember { mutableStateOf(false) }
     /** 批量提交进行中：(已完成, 总数)；null = 没在跑。 */
@@ -189,7 +193,12 @@ fun EvalScreen(onBack: () -> Unit) {
                     onFilterChange = { filter = it },
                     // 批量提交在跑时不开单门弹层：两路写请求并发下去，用户看到的是
                     // 哪一门先回来就哪一门成功，分数对不上也没提示。
-                    onPick = { if (bulkProgress == null) formCourse = it },
+                    // 已评卡片不再灰死：点开是只读详情（不再走提交表单，服务端会拒重复提交）。
+                    onPick = {
+                        if (bulkProgress == null) {
+                            if (it.submitted) detailCourse = it else formCourse = it
+                        }
+                    },
                     refreshing = refreshing,
                     onRefresh = { generation++ },
                     listState = listState,
@@ -209,6 +218,10 @@ fun EvalScreen(onBack: () -> Unit) {
                 generation++
             },
         )
+    }
+
+    detailCourse?.let { course ->
+        EvalDetailSheet(course = course, repo = repo, onDismiss = { detailCourse = null })
     }
 
     if (bulkConfirm) {
@@ -386,15 +399,20 @@ private fun ProgressCard(done: Int, total: Int) {
     }
 }
 
-/** 一门课一行：课程名 + 教师 · 结课 / 右侧状态。已完成的行灰化且不可点。 */
+/**
+ * 一门课一行：课程名 + 教师 · 结课 / 右侧状态。
+ *
+ * 已评行（2026-12-28 起）显示评教得分（列表接口 `zpf`），且可点击打开只读详情；
+ * 之前已完成行是灰化不可点的（怕误触重复提交），现在点开的是 [EvalDetailSheet]。
+ */
 @Composable
 private fun EvalRow(course: EvalCourse, onPick: (EvalCourse) -> Unit) {
+    val scoreText = if (course.submitted) EvalDisplay.score(course.score) else null
     AppCard(
         modifier = Modifier.fillMaxWidth(),
-        // 已完成的**不可再点**（2026-12-14 实测：服务端对重复提交直接回 HTTP 400，
-        // 不是前端拦的）。留一个能点开的入口只会让人以为能改——评错了只能走教务渠道。
-        onClick = if (course.submitted) null else ({ onPick(course) }),
-        enabled = !course.submitted,
+        // 已评卡片点开只读详情，不再进提交表单（2026-12-14 实测：服务端对重复提交
+        // 直接回 HTTP 400，评错了只能走教务渠道）。
+        onClick = { onPick(course) },
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -421,15 +439,131 @@ private fun EvalRow(course: EvalCourse, onPick: (EvalCourse) -> Unit) {
                 )
             }
             Spacer(Modifier.width(10.dp))
+            if (course.submitted) {
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        if (scoreText != null) "$scoreText 分" else "已完成",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (scoreText != null) FontWeight.SemiBold else null,
+                        color = MaterialTheme.colorScheme.onSurface.copy(
+                            alpha = if (scoreText != null) 0.7f else 0.4f,
+                        ),
+                    )
+                    if (scoreText != null) {
+                        Text(
+                            "已完成",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
+                        )
+                    }
+                }
+            } else {
+                Text(
+                    "去评教",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 已评课程详情（只读，2026-12-28）。
+ *
+ * 卡片上只放得分；点开补齐其余信息：评价等级（`dfdj`）、指标题干（`zbmc`）、
+ * 评教时间 / 用时（列表行自带）与学生备注（`result`）。详情走与评价表单同一个
+ * 只读接口 `queryEvalTargetTreeForEval`（平台「查看」也是它），不触发任何写操作。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun EvalDetailSheet(
+    course: EvalCourse,
+    repo: EvalRepository,
+    onDismiss: () -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var form by remember { mutableStateOf<EvalForm?>(null) }
+    var loadError by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(course.xspjid) {
+        when (val r = repo.form(course)) {
+            is EvalResult.Ok -> form = r.value
+            is EvalResult.NeedLogin -> loadError = r.message
+            is EvalResult.Failed -> loadError = r.message
+        }
+    }
+
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+        ) {
             Text(
-                if (course.submitted) "已完成" else "去评教",
-                style = MaterialTheme.typography.labelLarge,
-                color = if (course.submitted) {
-                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f)
-                } else {
-                    MaterialTheme.colorScheme.primary
-                },
+                course.courseName,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                "${course.teacherName} · 结课 ${course.endDate}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+            )
+
+            Spacer(Modifier.height(14.dp))
+            val scoreText = EvalDisplay.score(course.score)
+            val fullText = EvalDisplay.score(course.fullScore)
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(
+                    scoreText ?: "—",
+                    style = MaterialTheme.typography.displaySmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    if (fullText != null) "/ $fullText 分" else "分",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(bottom = 6.dp),
+                )
+            }
+            Text(
+                "评教得分",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+            )
+
+            Spacer(Modifier.height(10.dp))
+            val f = form
+            when {
+                f != null -> {
+                    f.selectedLevel?.let { LabelValueRow("评价等级", it) }
+                    f.question.takeIf { it.isNotBlank() }?.let { LabelValueRow("评价指标", it) }
+                    f.remark?.takeIf { it.isNotBlank() }?.let { LabelValueRow("我的备注", it) }
+                }
+                loadError != null -> LabelValueRow("评价等级", "读取失败")
+                else -> LabelValueRow("评价等级", "读取中…")
+            }
+            EvalDisplay.time(course.evalTime)?.let { LabelValueRow("评教时间", it) }
+            EvalDisplay.duration(course.durationSeconds)?.let { LabelValueRow("用时", it) }
+            course.categoryName.takeIf { it.isNotBlank() }?.let { LabelValueRow("课程性质", it) }
+            course.taskName.takeIf { it.isNotBlank() }?.let { LabelValueRow("评教任务", it) }
+            course.lowScoreReason.takeIf { it.isNotBlank() }?.let { LabelValueRow("低分原因", it) }
+            f?.note?.takeIf { it.isNotBlank() }?.let { LabelValueRow("说明", it) }
+            loadError?.let {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
         }
     }
 }

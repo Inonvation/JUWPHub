@@ -943,6 +943,16 @@ ERR 前缀、空列表、null 字段、`data:null`、count 缺失按 -1、listUr
 提交是用户点的**——不是自动评教。表单默认选中最高档（A+ 98 分），用户可改。
 写接口只有 `EvalClient.submit` 一处，且**不自动重登重发**（与选课提交同一纪律）。
 
+**已评课程的得分与详情（2026-12-28）**：列表接口 `findJdpXqByTaskid` 的每一行自带
+`zpf`（评教得分，实测 98.0）、`score`（指标库满分，100.0）、`pjtime`（提交时间毫秒）、
+`pjsc`（用时秒）、`libid` / `jxapid` / `jg0101id` / `kcsxcode` / `dtzblx` / `kcsxname` /
+`taskname` / `dfyy`。卡片显示 `zpf`；点开已评卡片走只读详情，取数仍是
+`queryEvalTargetTreeForEval`（与评价表单同一个接口，平台「查看」也是它），已评时响应
+多出 `list[].dfdj`（已选等级，如 `A+ (98分)`）、`list[].fz`（指标满分）、
+`list[].result`（学生备注）与顶层 `remark`（指标库说明）。**详情只读，没有任何写接口**；
+`formUrl` 的扩展参数按平台口径随 `dtzblx` 带（`2` 带 `jxapid`/`jg0101id`，`1` 带
+`kkdwid`/`kclbcode`，其余为空）。
+
 **WebView 路径保留为回退**：`JwImportMode.TeachingEval` 与 `JwWebFit.EVAL_JS` 都还在。
 理由是原生只覆盖「总体评价（单选）」这一种题型；将来若出现多题型（多选 / 填空 / 分项指标），
 WebView 是唯一能完整呈现的出口。**新增题型时不要硬塞进原生弹层，先看 WebView 回退。**

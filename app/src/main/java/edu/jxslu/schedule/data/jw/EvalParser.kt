@@ -12,6 +12,7 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 
 /**
@@ -122,6 +123,20 @@ object EvalParser {
                 // 反了会把 21 门待评全标成「已完成」，用户以为没得评。
                 submitted = o.str("issubmit") == "0" || o.str("pjtime") != null,
                 kkdwid = o.str("kkdwid").orEmpty(),
+                // 已评课程的分数字段（2026-12-28 只读抓包）：`zpf` = 评教得分（98.0），
+                // `score` = 指标库满分（100.0），`pjtime` = 提交时间，`pjsc` = 用时秒。
+                score = o.num("zpf"),
+                fullScore = o.num("score"),
+                evalTime = o.long("pjtime"),
+                durationSeconds = o.num("pjsc")?.toInt(),
+                libid = o.str("libid").orEmpty(),
+                jxapid = o.str("jxapid").orEmpty(),
+                jg0101id = o.str("jg0101id").orEmpty(),
+                kcsxcode = o.str("kcsxcode").orEmpty(),
+                dtzblx = o.str("dtzblx").orEmpty(),
+                categoryName = o.str("kcsxname").orEmpty(),
+                taskName = o.str("taskname").orEmpty(),
+                lowScoreReason = o.str("dfyy").orEmpty(),
             )
         }
     }
@@ -160,6 +175,12 @@ object EvalParser {
             mlid = first.str("ts1id").orEmpty(),
             mlmc = first.str("systemname1").orEmpty(),
             levels = levels,
+            // 已评课程：服务端回已选等级 `dfdj`、指标满分 `fz`、学生备注 `result`；
+            // 待评时前三者为空（`selectedLevel` / `remark` 为 null）。
+            selectedLevel = first.str("dfdj"),
+            fullScore = first.num("fz"),
+            remark = first.str("result"),
+            note = root.str("remark"),
         )
     }
 
@@ -178,10 +199,22 @@ object EvalParser {
         }
     }
 
-    /** 表单接口的完整 URL（参数全在查询串上，body 空）。 */
-    fun formUrl(course: EvalCourse, libId: String): String =
-        "$FORM_API?libid=$libId&tkid=&taskid=${course.xspjid}&xnxqid=${course.term}" +
-            "&type=student_jdp&jxapid=&jg0101id=&libtaskid=${course.taskid}&kkdwid=&kclbcode="
+    /**
+     * 表单接口的完整 URL（参数全在查询串上，body 空）。
+     *
+     * 扩展参数口径与平台「查看 / 评价」弹层一致：`dtzblx=2` 带 `jxapid` / `jg0101id`，
+     * `dtzblx=1` 带 `kkdwid` / `kclbcode`，其余为空。已评课程的只读详情走同一个接口，
+     * 响应里多出 `dfdj` / `fz` / `result`（见 [parseForm]）。
+     */
+    fun formUrl(course: EvalCourse, libId: String): String {
+        val jxapid = if (course.dtzblx == "2") course.jxapid else ""
+        val jg0101id = if (course.dtzblx == "2") course.jg0101id else ""
+        val kkdwid = if (course.dtzblx == "1") course.kkdwid else ""
+        val kclbcode = if (course.dtzblx == "1") course.kcsxcode else ""
+        return "$FORM_API?libid=$libId&tkid=&taskid=${course.xspjid}&xnxqid=${course.term}" +
+            "&type=student_jdp&jxapid=$jxapid&jg0101id=$jg0101id" +
+            "&libtaskid=${course.taskid}&kkdwid=$kkdwid&kclbcode=$kclbcode"
+    }
 
     /** 课程列表请求体（`pjfs=4` 是学生阶段评，`pageSize` 一次取够）。 */
     fun courseListBody(taskId: String, term: String): String = buildJsonObject {
@@ -275,4 +308,10 @@ object EvalParser {
 
     private fun JsonObject.str(key: String): String? =
         this[key]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+
+    private fun JsonObject.num(key: String): Double? =
+        this[key]?.jsonPrimitive?.let { it.doubleOrNull ?: it.contentOrNull?.toDoubleOrNull() }
+
+    private fun JsonObject.long(key: String): Long? =
+        this[key]?.jsonPrimitive?.let { it.longOrNull ?: it.contentOrNull?.toLongOrNull() }
 }

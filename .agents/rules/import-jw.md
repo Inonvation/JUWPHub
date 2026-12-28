@@ -463,6 +463,11 @@
 - **提交应答是纯文本 `success`**，判成功只看 HTTP 200，别再解 body。
 - **写接口只有 `EvalClient.submit` 一处**，且不自动重登重发（与选课提交同一纪律）。
   **答案是用户逐项选的、提交是用户点的**——不是自动评教（用户 2026-12-14 拍板）。
+- **已评卡片显示得分、可点开只读详情**（2026-12-28）：列表行自带 `zpf`（得分）、
+  `score`（满分）、`pjtime`（提交时间）、`pjsc`（用时秒）；详情走与表单同一个
+  `queryEvalTargetTreeForEval`，已评时多出 `dfdj` / `fz` / `result` / 顶层 `remark`。
+  详情是只读的，**不要**给它接 `submit`；`issubmit == "0"` 的卡片仍不可进评价表单。
+  真机 / 只读复验口径：`findJdpXqByTaskid` 的 `zpf` / `score` 与详情接口的 `dfdj`。
 - **WebView 路径保留为回退**（`JwImportMode.TeachingEval` + `JwWebFit.EVAL_JS`）：
   原生只覆盖「总体评价（单选）」；出现多题型时先看 WebView，别硬塞进原生弹层。
 - 数据层纯逻辑都有单测（`EvalParserTest` 11 例）：字段落位、等级降序、提交体键名与类型。

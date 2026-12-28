@@ -25,6 +25,27 @@ data class EvalCourse(
     val submitted: Boolean,
     /** 开课单位 id：提交体里的 `kkdwid` / `dwid`。 */
     val kkdwid: String,
+    /** 评教得分：列表接口的 `zpf`（已评 98.0；待评为空）。 */
+    val score: Double? = null,
+    /** 指标库满分：列表接口的 `score`（实测 100.0）。 */
+    val fullScore: Double? = null,
+    /** 评教提交时间（毫秒时间戳）：列表接口的 `pjtime`。 */
+    val evalTime: Long? = null,
+    /** 评教用时（秒）：列表接口的 `pjsc`。 */
+    val durationSeconds: Int? = null,
+    /** 指标库 id（列表行自带，详情表单的 `libid` 参数）。 */
+    val libid: String = "",
+    val jxapid: String = "",
+    val jg0101id: String = "",
+    val kcsxcode: String = "",
+    /** 动态指标类型：`1` / `2` 决定详情表单带哪组扩展参数（与平台页面一致）。 */
+    val dtzblx: String = "",
+    /** 课程性质名（如「理论课（含实践）」），详情里展示。 */
+    val categoryName: String = "",
+    /** 评教任务名（列表接口 `taskname`），详情里展示。 */
+    val taskName: String = "",
+    /** 低分原因（列表接口 `dfyy`），有才展示。 */
+    val lowScoreReason: String = "",
 )
 
 /** 评教表单：一个指标 + 一组等级。实测每门课只有一个指标（总体评价）。 */
@@ -37,6 +58,14 @@ data class EvalForm(
     /** 目录名（提交体 `mlmc`）。 */
     val mlmc: String,
     val levels: List<EvalLevel>,
+    /** 已评时服务端回的已选等级（`dfdj`，如 `A+ (98分)`）；待评为空。 */
+    val selectedLevel: String? = null,
+    /** 指标满分（`fz`）。 */
+    val fullScore: Double? = null,
+    /** 学生已提交的备注（`list[].result`）；待评/未填为空。 */
+    val remark: String? = null,
+    /** 指标库的「注」（顶层 `remark`）；有才展示。 */
+    val note: String? = null,
 )
 
 /** 一个等级：`A+ (98分)` + 98 分。 */
@@ -67,4 +96,28 @@ sealed class EvalResult<out T> {
 
     /** 网络 / 协议 / 服务端错误。 */
     data class Failed(val message: String) : EvalResult<Nothing>()
+}
+
+/** 评教结果的展示口径（纯函数，单测钉住）。 */
+object EvalDisplay {
+    /** 得分：`98.0` → `98`，`98.5` → `98.5`。 */
+    fun score(value: Double?): String? {
+        val v = value ?: return null
+        return if (v == v.toLong().toDouble()) v.toLong().toString() else v.toString()
+    }
+
+    /** 评教用时：`12` → `12 秒`，`191` → `3 分 11 秒`。 */
+    fun duration(seconds: Int?): String? {
+        val s = seconds ?: return null
+        if (s < 0) return null
+        return if (s < 60) "$s 秒" else "${s / 60} 分 ${s % 60} 秒"
+    }
+
+    /** 评教时间（毫秒时间戳）→ `yyyy-MM-dd HH:mm`（本地时区）。 */
+    fun time(epochMillis: Long?): String? {
+        val ms = epochMillis ?: return null
+        return java.time.Instant.ofEpochMilli(ms)
+            .atZone(java.time.ZoneId.systemDefault())
+            .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
+    }
 }
