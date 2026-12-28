@@ -367,3 +367,12 @@ JUWPHub 现在有苹果风的**配色和少数组件外壳**，还没有形成�
 - `:app:testDebugUnitTest` 2602 用例全过；`:app:assembleDebug` / `:app:assembleRelease` 通过；release 17,805,325 字节（17MB 护栏 17,825,792，余量 20,467）。
 - `scripts/check-motion-literals.ps1` 0 处字面量；`scripts/find_duplicate_kt.ps1` 无新增命中。
 - debug / release 均已装到真机（Android 17）启动，崩溃缓冲为空；观感待用户点验。
+
+## 14. 2026-12-28 返回钮 / 顶栏改走 Glasmio
+
+- **返回钮**：`AppleCircleBackButton` 改用 `GlasmioIconButton`（GlassSurface 圆钮，默认 `iconButtonSize = 44dp`，与 Apple Ø44pt 命中区一致），材质分档交给 Glasmio；触感仍走 `rememberAppHaptics().tap()`。不再自建 Kyant backdrop 捕获层。
+- **二级页顶栏**：`ApplePageTopBar` 排版改用 `GlasmioTopBar`（0.1.7：内容高 54dp、左右 16dp 边距、居中标题、有副标题时 15sp SemiBold + 12sp 副标题、导航/动作槽按实测宽度避让标题）。背景仍画分组底色、滚动后 0.5dp 细线仍由本组件画；动作区包 `LocalContentColor = tint` 保持蓝色动作。`AppleChromeMetrics` 同步为 54 / 44 / 44 / 16 / 14（`AppleMotionTest` 已更新）。
+- **顶层玻璃顶栏**（今日 / 教务）：`AppleGlassTopBar` 的材质从 Kyant `drawBackdrop`（vibrancy + blur 6→16dp）换成 Glasmio `Modifier.progressiveBlurBackdrop`（顶端 16dp、向下渐隐，`alpha` 跟滚动进度，绘制期读取不重组）；底色仍叠 `secondaryGroupedBackground` 0.20→0.84。页面捕获仍只有一份：`AppleGlassBackdropAdapter` 把底栏共用的 Kyant `LayerBackdrop` 转成 Glasmio 的 `Backdrop` 接口，不新增 `layerBackdrop`。C 档（省电 / 低内存）或无捕获仍退到不透明 `lerp(groupedBackground, glassFallback, progress)`。
+- **底栏**：`AppleTabBar` 仍用 vendored Kyant backdrop（与顶栏共用同一份捕获），本轮不动。
+- **体积**：Glasmio 顶栏 / 玻璃圆钮 / 渐进模糊让 dex 增约 48KB，release 一度 17,857,937 字节超护栏。改为在 `packaging.resources.excludes` 排除 11 份重复的 `META-INF/**/LICENSE.txt`（同一份 Apache-2.0，压缩后 33.5KB）与运行期不读的 `DebugProbesKt.bin`、`META-INF/version-control-info.textproto`、`kotlin/**`（包内无 kotlin-reflect）；完整许可文本保留在 `assets/licenses/Apache-2.0.txt` 与 `THIRD_PARTY_NOTICES.md`。release 回到 17,807,642 字节（余量 18,150）。
+- **验证**：`:app:testDebugUnitTest` 2602 全过；`assembleDebug` / `assembleRelease` 通过；`check-motion-literals.ps1` 0 处；`find_duplicate_kt.ps1` 无新增。release 装真机（Android 17）启动无崩溃，截图确认今日页玻璃顶栏、设置页 Glasmio 顶栏（54dp、居中标题、玻璃圆钮返回键）正常渲染。未验：滚动时顶栏渐进模糊的手感与帧率、C 档（省电）回退观感、深色。

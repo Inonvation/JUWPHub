@@ -23,7 +23,8 @@ import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
 
 /**
  * 二级页 / 设置页顶栏统一入口：默认主题保持原 Material3 `TopAppBar`，
- * 苹果风切到 [ApplePageTopBar]（44dp、居中 17sp SemiBold 标题、`tint` 返回键）。
+ * 苹果风切到 [ApplePageTopBar]（Glasmio `GlasmioTopBar`：54dp、左右 16dp、居中标题、
+ * `tint` 玻璃圆钮返回键）。
  *
  * `windowInsets` / `titleStyle` / `backIcon` 只在默认主题分支生效，用来保证未启用苹果风时
  * 每个页面与迁移前完全一致；苹果分支统一使用自己的导航栏规格。

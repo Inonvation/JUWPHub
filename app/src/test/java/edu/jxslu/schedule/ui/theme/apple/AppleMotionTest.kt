@@ -6,21 +6,21 @@ import org.junit.Test
 
 /**
  * 苹果风交互动效与顶栏几何的纯逻辑契约（2026-12-25）。
- * 只钉住可计算的取值：返回钮视觉左边距 16dp、右侧动作中心对齐、按压缩放方向、
- * 开关/分段拖动折算与吸附边界；实际观感仍由真机点验。
+ * 只钉住可计算的取值：Glasmio 顶栏 54dp / 返回钮 Ø44 与左缘 16dp、右侧动作中心对齐、
+ * 按压缩放方向、开关/分段拖动折算与吸附边界；实际观感仍由真机点验。
  */
 class AppleMotionTest {
 
     @Test
     fun `返回钮圆底左缘落在 16dp 且触控不小于 44dp`() {
         assertEquals(44f, AppleChromeMetrics.BackTouchSizeDp, 0f)
-        assertEquals(40f, AppleChromeMetrics.BackVisualSizeDp, 0f)
-        assertEquals(44f, AppleChromeMetrics.TopBarHeightDp, 0f)
+        assertEquals(44f, AppleChromeMetrics.BackVisualSizeDp, 0f)
+        assertEquals(54f, AppleChromeMetrics.TopBarHeightDp, 0f)
         val visualLeft = AppleChromeMetrics.BackStartPaddingDp +
             (AppleChromeMetrics.BackTouchSizeDp - AppleChromeMetrics.BackVisualSizeDp) / 2f
         assertEquals(16f, visualLeft, 0.001f)
         assertEquals(AppleChromeMetrics.BackVisualInsetDp, visualLeft, 0.001f)
-        // 返回钮中心（16 + 20 = 36dp）与右侧 48dp 动作按钮中心（end 12 + 24 = 36dp）对齐。
+        // 返回钮中心（16 + 22 = 38dp）与右侧 48dp 动作按钮中心（end 14 + 24 = 38dp）对齐。
         val backCenter = visualLeft + AppleChromeMetrics.BackVisualSizeDp / 2f
         assertEquals(backCenter, AppleChromeMetrics.ActionsEndPaddingDp + 24f, 0.001f)
     }

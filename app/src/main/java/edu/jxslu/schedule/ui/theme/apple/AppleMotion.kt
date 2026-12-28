@@ -50,21 +50,22 @@ internal fun appleSegmentedSnapTarget(fraction: Float, count: Int): Int =
 /**
  * 苹果风顶栏几何（单位 dp）。
  *
- * 依据：iOS 26/27 的返回钮是 Ø44pt 圆钮、距屏幕左缘 16pt（第三方对真机的界面实测，
- * Apple 官方只规定 ≥44pt 命中区）。本项目顶栏高 44dp 不变，圆底取 40dp，
- * 让圆底左缘落在 16dp——与页面内容左边距、今日页菜单圆钮一致。
+ * 2026-12-28 起顶栏与返回钮都交给 Glasmio：`GlasmioTopBar` 固定 54dp 内容高、左右 16dp 边距；
+ * 返回钮是 `GlasmioIconButton`（默认 iconButtonSize = 44dp，与 Apple 的 Ø44pt 命中区一致）。
+ * 圆底左缘落在 16dp，与页面内容左边距一致。
  */
 internal object AppleChromeMetrics {
-    const val TopBarHeightDp = 44f
+    /** GlasmioTopBar 的固定内容高（0.1.7：`height(54.dp)`）。 */
+    const val TopBarHeightDp = 54f
     const val BackTouchSizeDp = 44f
-    const val BackVisualSizeDp = 40f
+    const val BackVisualSizeDp = 44f
     const val BackVisualInsetDp = 16f
 
-    /** 返回键外框 start padding = 16 - (44 - 40) / 2 = 14dp，圆底左缘正好 16dp。 */
+    /** 返回键外框 start padding = 16 - (44 - 44) / 2 = 16dp，圆底左缘正好 16dp。 */
     const val BackStartPaddingDp = BackVisualInsetDp - (BackTouchSizeDp - BackVisualSizeDp) / 2f
 
-    /** 右侧动作 end padding：48dp 动作按钮中心距右缘 36dp，与返回钮中心对齐。 */
-    const val ActionsEndPaddingDp = 12f
+    /** 右侧动作 end padding：48dp 动作按钮中心距右缘 38dp（14 + 24），与返回钮中心（16 + 22）对齐。 */
+    const val ActionsEndPaddingDp = 14f
 
     /** 滚动后底边细线的淡入/淡出时长。 */
     const val DividerFadeMillis = 160

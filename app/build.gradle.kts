@@ -146,6 +146,13 @@ android {
             // AAR 内的重复副本不再重复打包。
             excludes += "/META-INF/glasmio/**"
             excludes += "/META-INF/Glasmio-*"
+            // androidx 各 AAR 自带的 LICENSE.txt 是同一份 Apache-2.0 的重复副本（11 份、压缩后约 33KB）；
+            // 完整文本已在应用 assets/licenses/Apache-2.0.txt 与仓库 THIRD_PARTY_NOTICES.md 保留一份。
+            excludes += "/META-INF/**/LICENSE.txt"
+            // 运行期不读的构建元数据：coroutines 调试探针、版本控制信息、kotlin 编译器 builtins（包内无 kotlin-reflect）。
+            excludes += "/DebugProbesKt.bin"
+            excludes += "/META-INF/version-control-info.textproto"
+            excludes += "/kotlin/**"
         }
         dex {
             // 与 MeiloX 一致：dex 在 APK 内走 deflate（安装时解压一次），下载体积优先。
