@@ -100,7 +100,7 @@ Room **v12 → v13**：新表 `scholar_groups`（分组头：维度 / 名称 / �
 |--------|------|
 | 首启引导登录成功（`OnboardingScreen` 的 `JwStep`） | 成绩 + 学业各抓一次（`force = true`）。**丢进程级 `Graph.appScope`**，不用页面自己的 `rememberCoroutineScope`——用户点「下一步」跳进 MainActivity 时那个 scope 就被取消，抓取会半路夭折 |
 | 冷启动（`JuwApplication.onCreate`） | `ensureValid` 之后按闸门判断，先成绩后学业 |
-| 学业页进页 | `force = false` 跑一次，数据还新时是零网络的空跑；顶栏「重新导入」传 `force = true` |
+| 学业页进页 | `force = false` 跑一次，数据还新时是零网络的空跑；下拉刷新传 `force = true` |
 
 闸门 `AutoSyncRules`（成绩与学业共用）：**库里没数据 → 立即抓；有数据 → 距上次成功满 7 天
 才抓**。数据一学期才动一次，天天抓只是白撞教务风控（登录闸门按失败次数停用）。

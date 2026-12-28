@@ -71,9 +71,11 @@
 - 教材来自「教材管理 → 学生教材确认」：壳页 `/jsxsd/nxsjc/jccx` + 数据接口
   `/jsxsd/nxsjc/xsjcqr`（layui 形态，参数 `xnxqid` + `pageNum/pageSize`，**不带 .do**）。
   解析在 `data/jw/TextbookParser.kt`（照 ScoreParser 的三道检查），同步器 `data/repo/TextbookSync.kt`。
-- **触发点只有两个**：教务导入写库成功后 `Graph.appScope.launch { textbookSync().syncForTerm(term) }`
-  （`ui/jwvw/JwImportScreen.kt`），以及冷启动补抓 `TextbookSync.backfillIfMissing`（`JuwApplication`，
-  搭在 CAS 那组，顺序 成绩→考试→学业→教材）。**「导入 JSON 文件」不抓**——它走 `importJson`，
+- **触发点三个**：教务导入写库成功后 `Graph.appScope.launch { textbookSync().syncForTerm(term) }`
+  （`ui/jwvw/JwImportScreen.kt`）、冷启动补抓 `TextbookSync.backfillIfMissing`（`JuwApplication`，
+  搭在 CAS 那组，顺序 成绩→考试→学业→教材），以及**教材页下拉刷新**（2026-12-28，
+  `TextbookScreen` 调 `syncForTerm(当前课表学期)`；每个学期教材清单不同，导入那次又可能
+  因会话失效静默失败，所以给手动重抓）。**「导入 JSON 文件」不抓**——它走 `importJson`，
   教材从备份自己的 `textbooks` 段恢复（带数据才整体替换）。
 - **失败不再无声**（2026-10-06）：`syncForTerm` 的结果落一条 `Log.i`，导入路径失败另补一条气泡
   「教材未同步：<原因>」。教材真的丢过，原因是会话被别处登录顶掉（强智单会话，
@@ -91,6 +93,12 @@
   报首导 / 变动条数 / 无变动 / 失败。空态按钮「立即刷新」走同一条链，不再打开
   WebView 导入；顶栏只留「网页核对」（`JwWebActionButton` → `JwUrls.SCORE_FRM`）与
   成绩设置。WebView 成绩导入保留在 `JwAccountScreen` 的「导入成绩」作为会话失效时的后路。
+- **连接阶段失败自动重试一次**（2026-12-28）：`JwHttpSession` 每次请求（GET、登录链、
+  选课中心的读查询 POST）在**连接阶段**失败（`ConnectException`、`NoRouteToHostException`、
+  OkHttp 的 `SocketTimeoutException("failed to connect …")`）时等 600ms 重发一次；
+  读超时与其余 IO 失败不重试（请求已送到教务，重发只会拖长失败并重复打教务）。
+  判据 `JwHttpSession.isConnectFailure` 由 `JwHttpSessionTest` 钉住。手机流量下教务 8080
+  偶发一次 20s 连接超时，旧 WebView 路径由 Chromium 重试吞掉，直连路径靠这条兜住。
 - **落到成绩查询页就自动导入**：成绩模式（`JwImportMode.Scores`）下 `xsMainV` → `cjcx_frm`
   的导航由 App 自己完成，落页即由 `autoImportOnScoreReady` 跑一次 `runScoreImport`，
   与课表模式的 `autoImportOnTheoryReady` 同构（共用 `autoImportTried`，同一窗口只会是其中一种
@@ -131,7 +139,7 @@
   `AutoSyncRules.shouldAttempt`）、先 `CurriculumRules.validate` 再整体替换、失败静默、
   成功才记日期。
 - 触发点三处：首启引导登录成功（force，静默、**不进**「同步完成」结果弹窗）、冷启动链
-  （成绩→考试→学业→**培养方案**→教材补抓）、页面进页自动 + 顶栏手动刷新。**不做变更提醒**，
+  （成绩→考试→学业→**培养方案**→教材补抓）、页面进页自动 + 下拉刷新。**不做变更提醒**，
   不参与周期任务链。
 - 备份走 `CourseExport.curriculumCourses` 段：非空才整体替换、缺课程名的行整体拒绝、
   方案名不进备份（展示性字段，恢复后下次抓取即补）。
@@ -199,14 +207,14 @@
 - **考试页的列表与提醒同源**（2026-09-30）：列表读 `ExamSnapshotStore`（`ExamSync` 每次
   成功检查落的基线），所以**没把考试导进课表也能看**；页尾的导入卡只是「进课表」的口子，
   自动合并另由考试设置里的开关控制（见上）。列表里「新增/调整」标用 `ExamChangeDetector.keyOf`
-  算的身份键——**别在 UI 里另写一套键**，两份迟早漂。顶栏「更新」= `ExamSync.sync(force = true)`。
+  算的身份键——**别在 UI 里另写一套键**，两份迟早漂。下拉刷新 = `ExamSync.sync(force = true)`。
 - **任选课口径开关只在成绩设置页**（2026-09-30）：成绩页汇总卡的重复开关已删，
   note 行的 `excludedCount` 文案负责展示当前口径生效中。别在两处各放一个开关——
   改口径的地方一多，用户永远对不上「我看到的是按哪个口径算的」。
 - **设置项里没有「立即检查」**（用户删，2026-09-30）：`onSettingsChanged` 的 one-shot
   已经是「改完设置当场评估一次」的通道，不要往设置页再塞手动触发入口。
-  **数据页的刷新不算这条**：成绩页下拉刷新（`ScoreSync.sync(force = true)`）与考试页顶栏
-  「更新」（`ExamSync.sync(force = true)`，OkHttp）都是列表数据的刷新入口，允许存在。
+  **数据页的刷新不算这条**：成绩页下拉刷新（`ScoreSync.sync(force = true)`）与考试页下拉
+  刷新（`ExamSync.sync(force = true)`，OkHttp）都是列表数据的刷新入口，允许存在。
   注意「更新」会顺手落新基线，本次变动不再由周期任务重复通知——卡上的「新增/调整」标
   就是这次的结果。课表页顶栏的刷新图标（2026-11-18）同属这一类：一次跑课表差异 + 考试
   + 下一学期探测三条链，见下面「变动检测」一节的「手动快速检测」。
@@ -635,7 +643,7 @@
   10 条，真机上表现为「每张卡重复一份」）。
 - **12 小时快照缓存**（`InternshipSnapshotStore`，filesDir JSON、**已进两份备份排除
   xml**）：新鲜期内进页零网络（`InternshipCacheRules.shouldUseCache` 纯函数判定），
-  顶栏刷新强刷；更新失败**宁旧勿空**（抓过就有旧快照带 `updateFailed` 标记展示）。
+  下拉刷新强刷；更新失败**宁旧勿空**（抓过就有旧快照带 `updateFailed` 标记展示）。
   **整个读写收口 `Dispatchers.IO`**（页面从 `LaunchedEffect` 主线程直接调装载器，
   2026-10-07 复查修——快照文件与凭证闸门都是阻塞 IO）。**空结果口径**：`count≤0` 的
   权威空也写快照（页面如实显示，先例 `SelectionRoundsStore`）；`count>0` 却零行按

@@ -320,11 +320,11 @@ JUWPHub 现在有苹果风的**配色和少数组件外壳**，还没有形成�
 
 | 反馈 | 处理 | 文件 |
 |---|---|---|
-| 转场太慢 | 打开 340→**240ms**、关闭 300→**200ms**，视差与 stay_still 同步收紧；曲线仍为 interpolator/ios_nav_ease（cubic-bezier(0.32,0.72,0,1)） | es/anim/slide_in_right.xml、slide_out_right.xml、slide_out_left.xml、slide_in_from_left.xml、stay_still.xml、WindowTransitions.kt |
+| 转场太慢 | 打开 340→**240ms**、关闭 300→**200ms**，视差与 stay_still 同步收紧；曲线仍为 interpolator/ios_nav_ease（cubic-bezier(0.32,0.72,0,1)） | res/anim/slide_in_right.xml、slide_out_right.xml、slide_out_left.xml、slide_in_from_left.xml、stay_still.xml、WindowTransitions.kt |
 | 设置副标题折两行 | SettingItem / SettingSwitchRow / SettingChoiceRow 的副标题统一 maxLines = 1 + Ellipsis（全局生效）；VPN 行改为「检测到 VPN 或代理时暂停联网」，主设置页与外观页其余超长副标题同步精简；规则写入 ui-common.md：设置说明控制在一行以内 | ui/common/SettingsUi.kt、ui/me/SettingsScreen.kt、ui/me/hub/AppearanceSettingsScreen.kt、.agents/rules/ui-common.md |
-| 返回钮蓝色描边 | 去掉 order(tint 16%)；AppleCircleBackButton 改为 Kyant backdrop drawBackdrop 液态玻璃：40dp 圆底基色自捕获（layerBackdrop）→ 玻璃层兄弟节点采样，ibrancy + blur + 按压 lens、Highlight.Default 亮边、轻投影、按压内阴影，表面色 glassSurface（浅：白 66%，深：白 10%），按压时表面变清透并缩到 0.92 | ui/theme/apple/AppleChrome.kt、AppleTokens.kt |
+| 返回钮蓝色描边 | 去掉 border(tint 16%)；AppleCircleBackButton 改为 Kyant backdrop drawBackdrop 液态玻璃：40dp 圆底基色自捕获（layerBackdrop）→ 玻璃层兄弟节点采样，vibrancy + blur + 按压 lens、Highlight.Default 亮边、轻投影、按压内阴影，表面色 glassSurface（浅：白 66%，深：白 10%），按压时表面变清透并缩到 0.92 | ui/theme/apple/AppleChrome.kt、AppleTokens.kt |
 | 开关要有液态玻璃 | 按上游 LiquidToggle 思路：轨道（60×30dp 胶囊）挂 layerBackdrop 自捕获，拇指改为 drawBackdrop 玻璃层——静置表面纯白，按住/拖动时表面随 pressProgress 淡出、lens 折射轨道色并叠内阴影与高光；轨道/拇指改为兄弟节点，避免自采样递归；几何、拖动跟手与触感不变 | ui/common/AppSwitch.kt |
-| 主题风格应重启生效 | JuwRoot 不再读实时 prefs.themeStyle，改为 effectiveThemeStyleBlocking()：进程内只取一次启动快照并冻结（所有窗口一致）；外观页「主题风格」tag 改「重启生效」、副标题改「苹果风配色与组件，重启应用后生效」，选中即落盘并提示「已保存，重启应用后生效」；ppleStyle 取冻结值，不即时换肤 | MainActivity.kt、ui/me/hub/AppearanceSettingsScreen.kt、DisplayPrefsModels.kt、ThemeStyle.kt |
+| 主题风格应重启生效 | JuwRoot 不再读实时 prefs.themeStyle，改为 effectiveThemeStyleBlocking()：进程内只取一次启动快照并冻结（所有窗口一致）；外观页「主题风格」tag 改「重启生效」、副标题改「苹果风配色与组件，重启应用后生效」，选中即落盘并提示「已保存，重启应用后生效」；appleStyle 取冻结值，不即时换肤 | MainActivity.kt、ui/me/hub/AppearanceSettingsScreen.kt、DisplayPrefsModels.kt、ThemeStyle.kt |
 
 关于「用现成组件库」：上游 Kyant0 2.x 的 LiquidToggle / LiquidButton 需要 Compose 1.13（本项目 BOM 2024.10 / Compose 1.7.4），不能直接引依赖；本轮把其**实现方式**移植到已 vendored 的 backdrop 1.0.6 API 上（drawBackdrop + layerBackdrop + Highlight/Shadow/InnerShadow + lens/blur，与玻璃底栏同源），没有新增第三方依赖。上游 LiquidToggle 采样整页 backdrop，这里只采样控件自身基色层（不录整页），静止拇指仍为纯白（与 Glasmio 实测 iOS 一致），按压时才显出折射。
 
@@ -337,7 +337,7 @@ JUWPHub 现在有苹果风的**配色和少数组件外壳**，还没有形成�
 ### 12.3 来源
 
 - Kyant0 上游组件源码（2026-12-25 读取）：[LiquidToggle.kt](https://github.com/Kyant0/AndroidLiquidGlass/blob/kmp/app/src/commonMain/kotlin/com/kyant/backdrop/catalog/components/LiquidToggle.kt)、[LiquidButton.kt](https://github.com/Kyant0/AndroidLiquidGlass/blob/kmp/app/src/commonMain/kotlin/com/kyant/backdrop/catalog/components/LiquidButton.kt)、[InteractiveHighlight.kt](https://github.com/Kyant0/AndroidLiquidGlass/blob/kmp/app/src/commonMain/kotlin/com/kyant/backdrop/catalog/utils/InteractiveHighlight.kt)
-- 本项目 vendored 库：pp/src/main/java/com/kyant/backdrop/（backdrop 1.0.6，Apache-2.0，见 	hird_party/kyant-backdrop/README.md）
+- 本项目 vendored 库：app/src/main/java/com/kyant/backdrop/（backdrop 1.0.6，Apache-2.0，见 third_party/kyant-backdrop/README.md）
 
 ## 13. 2026-12-28 接入 Glasmio 0.1.7 与缺口补齐
 
@@ -388,3 +388,29 @@ JUWPHub 现在有苹果风的**配色和少数组件外壳**，还没有形成�
 - **有固定表头、看不到模糊的页面**：`ScoreScreen`（筛选卡常驻）、`JwScheduleListScreen`（周导航常驻）、`PowerBillScreen`（分段控件常驻）、`KvcxOrdersScreen`（筛选三行常驻）。这些页面的表头按设计不随内容滚走，列表永远到不了顶栏下面；布局已正确让开顶栏，但顶栏模糊带只采到页面底色。
 - **体积**：新增 50 余处调用点让 dex 增约 13.5KB，release 一度 17,826,242 字节超护栏 450 字节；改为在 `packaging.resources.excludes` 排除 `/META-INF/*.version`（约 80 个 9 字节版本戳，条目头与中央目录占比约 14KB，运行期不读），release 回到 17,811,972 字节（余量 13,820）。
 - **验证**：`:app:testDebugUnitTest` 2602 全过；`assembleDebug` / `assembleRelease` 通过；`check-motion-literals.ps1` 0 处；`find_duplicate_kt.ps1` 无新增。真机（Android 17）截图确认：外观与交互、课表管理（`AppleEdgePage` 迁移页）上滑后内容在顶栏下方渐进模糊并淡出；成绩查询布局与迁移前一致。未验：其余 50 余页未逐页上机点验；深色模式、C 档回退、默认主题逐页回归未真机看。
+
+## 16. 2026-12-28 弹窗 / 底部弹层 / 返回钮的玻璃材质
+
+- **弹窗**：AppAlertDialog（slot 风格）苹果分支改为 GlasmioAlertDialog(title="", titleContent=调用方 icon/title, buttons=emptyList(), content={ 调用方 text + 等宽两栏调用方按钮 })；AppConfirmDialog / AppInfoDialog 苹果分支直接走 GlasmioAlertDialog 的胶囊按钮（取消 Cancel 在左、确认 Default/Destructive 在右，禁用降透明）；默认主题逐行不变。所有 GlasmioAlertDialog 必须显式传 backdrop（LocalBlurBackdrop 默认值会 error）。
+- **底部弹层**：AppModalBottomSheet 苹果分支改走 GlasmioBottomSheet（fitContent = skipPartiallyExpanded，短面板为玻璃、长滚动面板停在大档为不透明）；新增 AppSheetState / rememberAppSheetState 包装 M3 SheetState 与 GlasmioSheetState，23 处 rememberModalBottomSheetState 机械替换。IME 退场按 Glasmio 时序：不照搬 M3 的 confirmValueChange 否决（Glasmio 在 beginDrag 也会问它，一拖就退场），改为 hide() 后并行收键盘，pendingDismiss 由 onDismissRequest 驱动。
+- **根层页面捕获**：AppleTheme 里 rememberLayerBackdrop() 包住整窗内容，LocalBlurBackdrop provides rememberSharedGlassBackdrop(glassBackdrop, pageContentBackdrop)（与 MeiloX 同构），弹窗、弹层跨窗口采样到真实页面内容。
+- **返回钮**：ApplePageTopBar / AppTopBar 增加 backdrop，AppleScrollEdgeHost 与设置、外观与交互把页面捕获传给返回钮（CompositionLocalProvider(LocalGlassBackdrop provides backdrop)）。**捕获层里必须画页面底色**（GlasmioPageBody 同款：layerBackdrop(backdrop).background(pageBackground)），否则采到透明，玻璃圆钮发灰。
+- **验证**：单测 2602 全过；assembleDebug / assembleRelease 通过；release 17,861,648 字节（20MB 护栏）。真机截图：设置页、外观与交互页静止时返回钮为干净白圆，上滑后圆钮内透出被模糊的卡片内容；条款与声明弹窗为 Glasmio 玻璃面板。未验：底部弹层退场/拖拽/键盘时序、整窗捕获的性能、深色模式。
+## 17. 2026-12-28 苹果风功能图标改用 SF Symbols 子集
+
+- **映射与资产**：scripts/sf-symbols-map.tsv（169 个 HugeIcons → 144 个 SF 规范名，映射源）→ scripts/trim-sf-symbols.ps1 从 glasmio-icons 0.1.7 AAR 裁出 app/src/main/assets/glasmio/sfcompose/{73.sfc,index.sfc,names.sfc}（约 1.0MB；AAR 的 0..72 切片在 app/build.gradle.kts 的 ignoreAssetsPatterns 排除，index/names 由 app main assets 同名覆盖）。生成的 ui/theme/apple/AppleSymbolNames.kt 与映射表同源，AppleSymbolNamesTest 钉住 169 / 144。
+- **统一入口**：ui/common/AppIcon.kt 的 AppIcon(imageVector, contentDescription, modifier, tint, size)——默认主题画 HugeIcons，苹果风按 ImageVector.name 查表画 SfIcon；没收录的矢量（Material Icons.*、底栏自绘实心图标）回退 Icon。92 个文件约 225 处 Icon(HugeIcons…) 调用点已换成 AppIcon，Modifier.size(N.dp) 的调用点同时传 size = N.dp。
+- **光学缩放**：SF 字形墨迹几乎撑满槽位，HugeIcons 视口自带留白；实测 18dp 槽位 chevron 墨迹 16.4dp vs 9.8dp。AppIcon 里普通符号按 0.8、chevron.* 按 0.62 缩小字形（槽位不变），与迁移前视觉大小对齐。
+- **箭头映射**：ArrowLeft01 → chevron.left、ArrowRight01 → chevron.right、ArrowLeft02 → chevron.backward，返回钮与列表行尾箭头按 iOS 的 chevron 画。
+- **设置页图标**：苹果风下 SettingsIconBadge 不再画彩色圆角底座（badgeFill 已删），按 MeiloX / GlasmioListRow 的做法画 24dp 主色纯符号图标，30dp 槽位与行首缩进 / 分割线起点不变；默认主题仍保留主色淡底底座。
+- **体积**：资产 +1.0MB、dex（R8 保留 sfcompose 与图标解析）+约 1.0MB，release 约 18.9MB（20MB 护栏）。
+- **合规**：THIRD_PARTY_NOTICES.md、app/src/main/assets/licenses/glasmio-NOTICE.txt、AGENTS.md 改为「只打包子集、不打包全量、不打包 SF Pro 字体；SF 符号数据源自 Apple CoreGlyphs，原条款适用」。
+- **验证**：单测 2611 全过（含 AppleSymbolNamesTest）；assembleDebug / assembleRelease 通过。真机截图：今日、教务、侧栏、设置、学业完成情况均已渲染 SF 符号；设置页返回钮为 chevron。未验：其余页面逐页点看、深色模式、光学缩放后的逐图标观感。
+
+## 18. 2026-12-29 弹层按内容贴合 · 点击触感补齐 · 审核收尾
+
+- **弹层过高（用户反馈）**：苹果风 `rememberAppSheetState` 一律按内容贴合（`skipPartiallyExpanded = true` + `fitContent`，忽略调用方的 skip 参数）。根因是 Glasmio 的 Medium 档固定半屏高，短内容（校园卡 / 电费详情、充值项目选择、一卡通 / 电费账单详情、U净 / 开水入口）下方空一大片；现在内容多高就多高，长内容封顶全屏后内部滚动。默认主题（M3）行为不变。
+- **点击触感补齐**：侧栏 11 处 + 其余页面 38 处原生 `clickable` / `selectable` / `toggleable` 补 `rememberAppHaptics()` 的 `tap()` / `toggle()`（只加触感，不改外观）；底栏 tab 的 `selectable` 因外层 `onSelect` 已震而跳过。`appPressable` 组件仍自带触感。
+- **输入框（已回退）**：曾尝试改 `AppOutlinedTextField` 苹果分支的容器色 / 自画底色（M3 浮动标签背景取 `containerColor`，半透明 `fillSecondary` 会在标签处留一块灰底），按用户要求回退到原配色，保持现状。
+- **审核修复**：设计文档与本规则里的 PowerShell 转义控制字符还原；`handledReselectTick` 改 `remember { mutableStateOf(reselectTick) }`（旋转 / 进程重建不再误滚回顶）；`AppleSymbolNamesTest` 新增打包资产覆盖断言（解压 index.sfc / names.sfc 核对 144 个符号、切片只引用 73.sfc）；清理 75 个文件因 `Icon` → `AppIcon` 替换而失效的 `material3.Icon` 导入；`trim-sf-symbols.ps1` 与 `THIRD_PARTY_NOTICES.md` 的 146 旧口径改 144。
+- **验证**：单测 2612 全过；assembleDebug / assembleRelease 通过；release 18,886,553 字节（20MB 护栏）。

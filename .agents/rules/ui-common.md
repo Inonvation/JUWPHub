@@ -10,7 +10,9 @@
 
 ## 含输入框的弹层一律用 ImeAwareModalBottomSheet
 
-> 外壳统一：`ui/common/AppBottomSheet.kt` 的 `AppModalBottomSheet`。默认主题原样转调 M3；苹果风为 38dp 顶角、不透明分组底、36×5dp grabber，不叠玻璃。业务代码不要再直接 import M3 `ModalBottomSheet`（各页已别名导入该封装）。IME 时序仍只走 `ImeAwareModalBottomSheet`，不要把两者混用。
+> 外壳统一：`ui/common/AppBottomSheet.kt` 的 `AppModalBottomSheet` + `rememberAppSheetState`。默认主题原样转调 M3；苹果风改走 Glasmio 玻璃弹层（`GlasmioBottomSheet` + `LocalBlurBackdrop`），且**一律按内容贴合**（2026-12-29：`rememberAppSheetState` 苹果分支强制 `skipPartiallyExpanded = true` + `fitContent`，忽略调用方的 skip 参数——Glasmio 的 Medium 档是固定半屏高，短内容会空一大片；内容多高就多高，长内容封顶全屏后内部滚动）。业务代码不要再直接 import M3 `ModalBottomSheet`（各页已别名导入该封装），也不要再直接用 `rememberModalBottomSheetState`（一律 `rememberAppSheetState`）。IME 时序仍只走 `ImeAwareModalBottomSheet`，不要把两者混用。
+>
+> **点击触感（2026-12-29）**：`appPressable` 自带触感；原生 `clickable` / `selectable` / `toggleable` 要自己补 `val haptics = rememberAppHaptics()`，在回调里 `haptics.tap()`（选中类用 `toggle()`，当前同档）。同一次操作只震一次：底栏 tab 的 `selectable` 已由外层 `onSelect` 震，别再补。
 >
 > 其余苹果风公共控件统一在 `ui/common/` 转接（业务页面继续用 `FilterChip` / `AssistChip` / `Slider` / `OutlinedTextField` / `Checkbox` / `RadioButton` 原名，但导入已分别是 `AppFilterChip` / `AppAssistChip` / `AppSlider` / `AppOutlinedTextField` / `AppCheckbox` / `AppRadioButton` 的别名）：`AppSlider` 4dp 轨道 + 28dp 白拇指；`AppFilterChip` / `AppAssistChip` 32dp 胶囊，无 M3 对勾与描边；`AppOutlinedTextField` 12dp 圆角 + `fillSecondary` 填充底、未聚焦透明描边、聚焦 `tint` 描边；`AppCheckbox`/`AppRadioButton` 22dp 圆形、44dp 触控。**`onCheckedChange = null` / `onClick = null` 时不能挂禁用 `toggleable`/`selectable`**：禁用 clickable 仍会吞点击，收件箱多选右侧圆圈曾因此只能点卡片才生效；两个封装现已改为只展示时不加任何指针修饰。新增控件若需要 `onXxx = null` 表示只展示，按同一口径处理。
 >
@@ -71,11 +73,11 @@
 - 骨架钉死的口径（此前 14 个页面各写一套，抽查出 2 套顶栏字号、5 套空态、5 种首帧加载、
   3 档卡片间距、2 套提示宿主）：顶栏标题 	itleMedium（16sp）+ Ellipsis、返回键 AutoMirrored、
   提示宿主 AppSnackbarHost、页面边距 16dp、卡片间距 10dp、列表内边距 16/12。
-- 三态顺序由骨架保证：**loading > empty > content**，两者都在视口内居中（illParentMaxSize）。
+- 三态顺序由骨架保证：**loading > empty > content**，两者都在视口内居中（fillParentMaxSize）。
   loading / empty 是**声明**，不要写进 content 里自己判——那会让两者同时成立，
   又回到「先渲染空态再跳数据」。
-- 仍需顶栏刷新动作的页面用 PageRefreshAction(busy, onClick)：busy 时换成 20dp 转圈，
-  不是只把图标置灰；列表型 / 表单型页面优先用下拉刷新（见下节）。
+- 刷新入口只有下拉：列表型 / 表单型二级页不在顶栏放刷新按钮，统一用骨架的
+  `onRefresh`（见下节）；空态里的「重新导入 / 立即刷新」重试按钮保留。
 - 迁移时顺手把该页的 DialogWindowFadeEffect() 挪进弹窗内容槽（见下一节）。
   样板：ui/scholar/ScholarScreen.kt（原先是裸 SnackbarHost + 首帧一屏纯空白 + 自造空态）。
 - 新页面偏离以上任何一条，要显式传参并在 KDoc 写理由。
@@ -112,6 +114,14 @@
   `PullToRefreshBox` + 驻留）：这类页面只传 `refreshing` / `onRefresh`，**别在调用方再接
   一遍 hold**（公告中心、U净就是这种）。`PageScaffold` 的空态 / 加载态会自动套至少一屏高
   的可滚动槽，保证静态内容也能接住下拉；未传 `onRefresh` 的页面保持原布局不变。
+- **2026-12-28 全 App 补下拉**：教务类（考试安排 / 学业完成情况 / 培养方案 / 学籍信息 /
+  教材）、趣智消费记录、宿舍报修、快趣账号走骨架的 `onRefresh`；自建 Scaffold 的
+  选课 / 已选课程 / 选课中心 / 预选清单 / 实习基地 / 校历按上面同一套包
+  `PullToRefreshBox` + `rememberRefreshHold`，加载 / 空 / 错误态一律放进可滚动
+  `LazyColumn`（`fillParentMaxSize`）接手势。**顶栏刷新按钮已全部删除**
+  （`PageRefreshAction` 一并删掉），刷新只靠下拉；空态里的重试按钮保留。
+  **不做下拉**的：WebView 页面（手势归网页，教务错误态不能 reload——CAS ticket 重放必失败）、
+  课表页（顶栏刷新是快速检测，会合并考试到课表，属写操作）、付款码、地图页、设置项。
 
 ## 卡片观感只有两处定义（描边卡 / 状态英雄卡）
 
