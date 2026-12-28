@@ -399,7 +399,7 @@ private fun TaggedTitle(
 @Composable
 fun SettingItem(
     title: String,
-    subtitle: String,
+    subtitle: String = "",
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
     showArrow: Boolean = onClick != null,
@@ -436,15 +436,17 @@ fun SettingItem(
         }
         Column(Modifier.weight(1f)) {
             TaggedTitle(title = title, tag = titleTag)
-            Text(
-                subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = secondarySettingColor(),
-                modifier = Modifier.padding(top = 2.dp),
-                // 设置说明一律单行（2026-12-25 用户口径）：超出省略，不允许折成两行撑高行高。
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            if (subtitle.isNotEmpty()) {
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = secondarySettingColor(),
+                    modifier = Modifier.padding(top = 2.dp),
+                    // 设置说明一律单行（2026-12-25 用户口径）：超出省略，不允许折成两行撑高行高。
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         if (value != null) {
             Text(

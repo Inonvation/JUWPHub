@@ -95,7 +95,6 @@ fun ExamSettingsScreen(onBack: () -> Unit) {
             )
             SettingItem(
                 title = "自动检查间隔",
-                subtitle = "与成绩提醒分开设置，互不影响",
                 value = ScoreAlertDefaults.intervalLabel(intervalHours),
                 enabled = enabled,
                 onClick = { intervalPickerOpen = true },

@@ -205,7 +205,7 @@ fun WenquSettingsScreen(onBack: () -> Unit, onOpenRecords: () -> Unit) {
                 )
                 SettingItem(
                     title = "检测间隔",
-                    subtitle = "多久在后台扫一次新活动（与其它提醒共用周期任务）",
+                    subtitle = "多久在后台扫一次新活动",
                     value = WenquRules.activityIntervalLabel(intervalHours),
                     enabled = alertEnabled,
                     onClick = { intervalPickerOpen = true },

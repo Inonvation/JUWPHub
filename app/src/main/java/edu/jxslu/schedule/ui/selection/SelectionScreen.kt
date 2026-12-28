@@ -528,7 +528,6 @@ private fun ReminderSection(
         )
         SettingItem(
             title = "自动检查间隔",
-            subtitle = "与「成绩与考试」提醒共用",
             value = ScoreAlertDefaults.intervalLabel(intervalHours),
             enabled = enabled,
             onClick = onPickInterval,
