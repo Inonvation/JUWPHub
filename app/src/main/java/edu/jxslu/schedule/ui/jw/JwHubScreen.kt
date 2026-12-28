@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -63,7 +64,9 @@ import edu.jxslu.schedule.ui.common.rememberResumeTick
 import edu.jxslu.schedule.ui.jwvw.JwWebActionButton
 import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
 import edu.jxslu.schedule.ui.theme.apple.AppleGlassTopBar
+import edu.jxslu.schedule.ui.theme.apple.rememberAppleTopBarEdgeProgress
 import edu.jxslu.schedule.ui.theme.apple.LocalAppleBackdrop
+import io.github.neoruaa.glasmio.glass.scrollEdgeContentFade
 import edu.jxslu.schedule.ui.theme.Motion
 import com.kyant.backdrop.backdrops.layerBackdrop
 import java.time.LocalDate
@@ -147,13 +150,9 @@ fun JwHubScreen(
     val apple = LocalAppleStyle.current
     val appleBackdrop = LocalAppleBackdrop.current
     val listState = rememberLazyListState()
-    val collapseThresholdPx = with(LocalDensity.current) { 8.dp.roundToPx() }
-    val collapsed by remember(listState, collapseThresholdPx) {
-        derivedStateOf {
-            listState.firstVisibleItemIndex > 0 ||
-                listState.firstVisibleItemScrollOffset > collapseThresholdPx
-        }
-    }
+    // 顶栏滚动边缘进度（0..1，连续）：绘制期读取，滚动时不重组。
+    val glassEdge = rememberAppleTopBarEdgeProgress(listState)
+    var glassBarHeight by remember { mutableStateOf(0.dp) }
     val topBarContent: @Composable () -> Unit = {
         TopAppBar(
             windowInsets = pinnedStatusBars(),
@@ -196,7 +195,10 @@ fun JwHubScreen(
         snackbarHost = { AppSnackbarHost(snackbar) },
         topBar = {
             if (apple) {
-                AppleGlassTopBar(scrolled = collapsed) { topBarContent() }
+                AppleGlassTopBar(
+                    progress = { glassEdge.value },
+                    onHeightChanged = { glassBarHeight = it },
+                ) { topBarContent() }
             } else {
                 topBarContent()
             }
@@ -208,6 +210,18 @@ fun JwHubScreen(
                 Modifier
                     .then(if (appleBackdrop != null) Modifier.layerBackdrop(appleBackdrop) else Modifier)
                     .background(MaterialTheme.colorScheme.background)
+                    .then(
+                        if (glassBarHeight > 0.dp) {
+                            Modifier.scrollEdgeContentFade(
+                                progress = { glassEdge.value },
+                                headerHeight = glassBarHeight,
+                                headerTop = pinnedStatusBars().asPaddingValues().calculateTopPadding(),
+                                solidBackgroundColor = MaterialTheme.colorScheme.background,
+                            )
+                        } else {
+                            Modifier
+                        },
+                    )
             } else {
                 Modifier.padding(padding)
             },

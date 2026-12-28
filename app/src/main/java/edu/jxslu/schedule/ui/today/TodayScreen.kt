@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -159,6 +160,8 @@ import edu.jxslu.schedule.ui.water.WaterViewModel
 import edu.jxslu.schedule.ui.theme.Motion
 import edu.jxslu.schedule.ui.theme.apple.AppleStyle
 import edu.jxslu.schedule.ui.theme.apple.AppleGlassTopBar
+import edu.jxslu.schedule.ui.theme.apple.rememberAppleTopBarEdgeProgress
+import io.github.neoruaa.glasmio.glass.scrollEdgeContentFade
 import edu.jxslu.schedule.ui.theme.apple.LocalAppleBackdrop
 import edu.jxslu.schedule.ui.theme.apple.LocalAppleColors
 import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
@@ -627,13 +630,9 @@ fun TodayScreen(
     val apple = LocalAppleStyle.current
     val appleBackdrop = LocalAppleBackdrop.current
     val listState = rememberLazyListState()
-    val collapseThresholdPx = with(LocalDensity.current) { 8.dp.roundToPx() }
-    val listCollapsed by remember(listState, collapseThresholdPx) {
-        derivedStateOf {
-            listState.firstVisibleItemIndex > 0 ||
-                listState.firstVisibleItemScrollOffset > collapseThresholdPx
-        }
-    }
+    // 顶栏滚动边缘进度（0..1，连续）：绘制期读取，滚动时不重组。
+    val glassEdge = rememberAppleTopBarEdgeProgress(listState)
+    var glassBarHeight by remember { mutableStateOf(0.dp) }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -646,7 +645,10 @@ fun TodayScreen(
                 // 菜单圆钮与标题同一行，日期 / 天气行与标题左缘对齐。
                 // 大标题始终常显：滚动只改变玻璃材质，不淡出、不收成小标题（2026-12-19 用户口径）。
                 val colors = LocalAppleColors.current
-                AppleGlassTopBar(scrolled = listCollapsed) {
+                AppleGlassTopBar(
+                    progress = { glassEdge.value },
+                    onHeightChanged = { glassBarHeight = it },
+                ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -769,6 +771,18 @@ fun TodayScreen(
                         Modifier
                             .then(if (appleBackdrop != null) Modifier.layerBackdrop(appleBackdrop) else Modifier)
                             .background(MaterialTheme.colorScheme.background)
+                            .then(
+                                if (glassBarHeight > 0.dp) {
+                                    Modifier.scrollEdgeContentFade(
+                                        progress = { glassEdge.value },
+                                        headerHeight = glassBarHeight,
+                                        headerTop = pinnedStatusBars().asPaddingValues().calculateTopPadding(),
+                                        solidBackgroundColor = MaterialTheme.colorScheme.background,
+                                    )
+                                } else {
+                                    Modifier
+                                },
+                            )
                     } else {
                         Modifier.padding(padding)
                     },
