@@ -1,4 +1,4 @@
-﻿# 第三方开源声明
+# 第三方开源声明
 
 JUWPHub 以 GPL-3.0 发布。下列第三方组件按各自许可证使用：
 
@@ -14,7 +14,7 @@ JUWPHub 以 GPL-3.0 发布。下列第三方组件按各自许可证使用：
 
 ## 仿 iOS 主题相关说明
 
-- Glasmio 的完整许可与第三方声明副本在 [third_party/glasmio/](third_party/glasmio/)（含 `THIRD_PARTY_NOTICES.md` 与 `licenses/Apache-2.0.txt`）。
+- Glasmio 的完整许可与第三方声明副本在 [third_party/glasmio/](third_party/glasmio/)（含 `THIRD_PARTY_NOTICES.md` 与 `licenses/Apache-2.0.txt`）；APK 内也随附 `assets/licenses/Apache-2.0.txt` 与 `glasmio-NOTICE.txt`。
 - 本项目**不打包** Glasmio 的 SF Symbols 目录（`glasmio-icons` 的 `assets/glasmio/sfcompose/*.sfc`）与任何 SF Pro 字体；应用图标使用 HugeIcons 与 Material 默认图标。
 - Glasmio 的 `libglasmio_liquid_menu_sdf.so` 未使用，构建时已从 APK 排除。
 - 本项目对 Glasmio / Capsule 的使用不改变其各自许可证；分发本项目的 APK 或源码时请保留本声明与 `third_party/` 下的许可文本。

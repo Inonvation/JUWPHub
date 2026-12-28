@@ -21,7 +21,7 @@ fun AppSwitch(
     onCheckedChange: ((Boolean) -> Unit)?,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    @Suppress("UNUSED_PARAMETER") dimWhenDisabled: Boolean = true,
+    dimWhenDisabled: Boolean = true,
 ) {
     val haptics = rememberAppHaptics()
     val changeWithHaptics: ((Boolean) -> Unit)? = onCheckedChange?.let { change ->
@@ -39,11 +39,18 @@ fun AppSwitch(
         )
         return
     }
+    val interactive = enabled && onCheckedChange != null
+    // 固定开启项（如苹果风悬浮导航栏）沿用 dimWhenDisabled=false：保持全彩但不可交互。
+    val keepFullColorDisabled = !interactive && !dimWhenDisabled && checked
     GlasmioSwitch(
         checked = checked,
-        onCheckedChange = changeWithHaptics ?: {},
+        onCheckedChange = if (interactive) {
+            changeWithHaptics ?: { _: Boolean -> }
+        } else {
+            { _: Boolean -> }
+        },
         modifier = modifier,
-        enabled = enabled && onCheckedChange != null,
+        enabled = interactive || keepFullColorDisabled,
         backdrop = emptyBackdrop(),
         onTintColor = LocalAppleColors.current.switchOn,
     )
