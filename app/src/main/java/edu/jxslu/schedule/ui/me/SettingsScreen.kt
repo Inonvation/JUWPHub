@@ -1,9 +1,12 @@
 package edu.jxslu.schedule.ui.me
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.rememberScrollState
@@ -11,6 +14,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -18,9 +22,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -30,6 +38,7 @@ import edu.jxslu.schedule.Graph
 import edu.jxslu.schedule.R
 import edu.jxslu.schedule.SubpageScreen
 import edu.jxslu.schedule.ui.common.LoadingHint
+import edu.jxslu.schedule.ui.common.AppleScrollEdgeBlur
 import edu.jxslu.schedule.ui.common.LocalBottomBarClearance
 import edu.jxslu.schedule.ui.common.AppTopBar
 import edu.jxslu.schedule.ui.common.SettingIconTone
@@ -37,6 +46,11 @@ import edu.jxslu.schedule.ui.common.SettingItem
 import edu.jxslu.schedule.ui.common.SettingSwitchRow
 import edu.jxslu.schedule.ui.common.SettingsSection
 import edu.jxslu.schedule.ui.common.rememberResumeTick
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
+import edu.jxslu.schedule.ui.theme.apple.rememberAppleTopBarEdgeProgress
+import io.github.neoruaa.glasmio.glass.render.backdrops.layerBackdrop
+import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
+import io.github.neoruaa.glasmio.glass.scrollEdgeContentFade
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Agreement01
 import me.rerere.hugeicons.stroke.AiBrain01
@@ -79,16 +93,41 @@ fun SettingsScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    // 苹果风滚动边缘（2026-12-28）：内容铺到顶栏下面，顶栏用 Glasmio 渐进模糊采样页面内容。
+    val apple = LocalAppleStyle.current
+    val scrollState = rememberScrollState()
+    val glassEdge = rememberAppleTopBarEdgeProgress(scrollState)
+    val pageBackdrop = rememberLayerBackdrop()
+    var barHeightPx by remember { mutableIntStateOf(0) }
+    val barHeight = with(LocalDensity.current) { barHeightPx.toDp() }
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            AppTopBar(
-                title = stringResource(R.string.settings_title),
-                onBack = onBack,
-                windowInsets = WindowInsets.statusBars,
-                backIcon = HugeIcons.ArrowLeft01,
-            )
+            if (apple) {
+                Box(Modifier.fillMaxWidth().onSizeChanged { barHeightPx = it.height }) {
+                    AppleScrollEdgeBlur(
+                        backdrop = pageBackdrop,
+                        progress = { glassEdge.value },
+                        barHeight = barHeight,
+                    )
+                    AppTopBar(
+                        title = stringResource(R.string.settings_title),
+                        onBack = onBack,
+                        windowInsets = WindowInsets.statusBars,
+                        backIcon = HugeIcons.ArrowLeft01,
+                        transparent = true,
+                    )
+                }
+            } else {
+                AppTopBar(
+                    title = stringResource(R.string.settings_title),
+                    onBack = onBack,
+                    windowInsets = WindowInsets.statusBars,
+                    backIcon = HugeIcons.ArrowLeft01,
+                )
+            }
         },
     ) { padding ->
         if (state.loading) {
@@ -98,8 +137,22 @@ fun SettingsScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
+                .then(
+                    if (apple) {
+                        Modifier
+                            .layerBackdrop(pageBackdrop)
+                            .scrollEdgeContentFade(
+                                progress = { glassEdge.value },
+                                headerHeight = barHeight,
+                                headerTop = statusTop,
+                                solidBackgroundColor = MaterialTheme.colorScheme.background,
+                            )
+                    } else {
+                        Modifier.padding(padding)
+                    },
+                )
+                .verticalScroll(scrollState)
+                .then(if (apple) Modifier.padding(top = barHeight) else Modifier)
                 .padding(horizontal = 16.dp, vertical = 12.dp)
                 // 悬浮底栏的净空加在滚动内容上（DESIGN §4.22），最后一项顶出胶囊。
                 .padding(bottom = LocalBottomBarClearance.current),

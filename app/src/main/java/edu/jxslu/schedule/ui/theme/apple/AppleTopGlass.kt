@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
@@ -90,6 +91,18 @@ internal fun rememberAppleTopBarEdgeProgress(
                 distancePx = distancePx,
             )
         }
+    }
+}
+
+/** [ScrollState]（设置页那种 `verticalScroll` 列）版的滚动边缘进度。 */
+@Composable
+internal fun rememberAppleTopBarEdgeProgress(
+    state: ScrollState,
+    distance: Dp = AppleTopBarEdgeDistanceDp.dp,
+): State<Float> {
+    val distancePx = with(LocalDensity.current) { distance.toPx().coerceAtLeast(1f) }
+    return remember(state, distancePx) {
+        derivedStateOf { (state.value / distancePx).coerceIn(0f, 1f) }
     }
 }
 

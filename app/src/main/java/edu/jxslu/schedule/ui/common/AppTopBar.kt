@@ -45,6 +45,8 @@ fun AppTopBar(
     backContentDescription: String = "返回",
     /** 仅苹果风生效：长列表滚动后顶栏底边出现细线；静态页保持默认 false。 */
     scrolled: Boolean = false,
+    /** 仅苹果风生效：透明顶栏（页面自带滚动边缘模糊时用，见 AppleScrollEdgeHost）。 */
+    transparent: Boolean = false,
 ) {
     if (LocalAppleStyle.current) {
         ApplePageTopBar(
@@ -55,6 +57,7 @@ fun AppTopBar(
             scrolled = scrolled,
             backContentDescription = backContentDescription,
             actions = actions,
+            transparent = transparent,
         )
         return
     }

@@ -78,6 +78,8 @@ internal fun ApplePageTopBar(
     scrolled: Boolean = false,
     backContentDescription: String = "返回",
     actions: @Composable RowScope.() -> Unit = {},
+    /** 透明模式：顶栏自己不画底色（由 AppleScrollEdgeHost 的渐进模糊承担材质）。 */
+    transparent: Boolean = false,
 ) {
     val colors = LocalAppleColors.current
     val dividerProgress by animateFloatAsState(
@@ -93,10 +95,10 @@ internal fun ApplePageTopBar(
         subtitle = subtitle,
         modifier = modifier
             .fillMaxWidth()
-            .background(colors.groupedBackground)
+            .then(if (transparent) Modifier else Modifier.background(colors.groupedBackground))
             .drawWithContent {
                 drawContent()
-                if (dividerProgress > 0f) {
+                if (!transparent && dividerProgress > 0f) {
                     val stroke = 0.5.dp.toPx()
                     drawLine(
                         color = colors.separator.copy(alpha = 0.55f * dividerProgress),
