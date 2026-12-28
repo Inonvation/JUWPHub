@@ -53,6 +53,7 @@ import edu.jxslu.schedule.data.wenqu.WenquActivity
 import edu.jxslu.schedule.domain.WenquRules
 import edu.jxslu.schedule.ui.common.AppCard
 import edu.jxslu.schedule.ui.common.AppNoticeVisuals
+import edu.jxslu.schedule.ui.common.OneShotNoticeEffect
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
 import edu.jxslu.schedule.ui.common.DialogWindowFadeEffect
 import edu.jxslu.schedule.ui.common.EmptyHint
@@ -104,11 +105,12 @@ fun WenquGrabScreen(onBack: () -> Unit) {
     val haptics = rememberAppHaptics()
     val listState = rememberLazyListState()
 
-    LaunchedEffect(state.message) {
-        val notice = state.message ?: return@LaunchedEffect
+    OneShotNoticeEffect(
+        notice = state.message,
+        onConsumed = vm::consumeMessage,
+    ) { notice ->
         // 语气随消息一起来：失败/校验是 Warning，播报是 Info（2026-11-06 审计 §3.8）
         snackbar.showNotice(AppNoticeVisuals(notice.text, tone = notice.tone))
-        vm.consumeMessage()
     }
 
     // 命中那一刻震一下 + 响一声：用户可能没盯着屏幕（同提醒的直接震动口径）

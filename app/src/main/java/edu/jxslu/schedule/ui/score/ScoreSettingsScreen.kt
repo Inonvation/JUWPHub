@@ -59,8 +59,8 @@ import kotlinx.coroutines.launch
  *
  * 三段：**展示**（按学期/学年分组 · 排序——原成绩页顶栏菜单迁入）、**统计口径**
  * （任选课计入两项平均，原汇总卡内开关迁入）、**成绩变动提醒**（开关 + 自动检查间隔）。
- * 成绩页顶栏收一个齿轮入口进来；导入仍留在成绩页，清空学期已迁到本页「数据」段
- * （选择学期后二次确认）。
+ * 成绩页顶栏收一个齿轮入口进来；成绩页下拉刷新走自动同步链，清空学期已迁到本页
+ * 「数据」段（选择学期后二次确认）。
  *
  * 考试变动提醒**不在这里**：2026-09-30 起在独立考试页（`ui/exam/ExamScreen.kt`，
  * `SubpageScreen.EXAMS`，入口「我的 → 学习 → 成绩与考试 → 考试安排」），
@@ -191,7 +191,7 @@ fun ScoreSettingsScreen(onBack: () -> Unit) {
                     subtitle = if (terms.isEmpty()) {
                         "本机还没有可清空的成绩"
                     } else {
-                        "删除某一学期已导入的成绩，可重新从教务导入"
+                        "删除某一学期已导入的成绩，下拉刷新即可恢复"
                     },
                     value = "选择学期",
                     enabled = terms.isNotEmpty(),
@@ -201,7 +201,7 @@ fun ScoreSettingsScreen(onBack: () -> Unit) {
                     },
                 )
             }
-            SettingsNote("清空只删本机成绩，不影响教务数据；重新导入即可恢复。")
+            SettingsNote("清空只删本机成绩，不影响教务数据；下拉刷新即可恢复。")
         }
     }
 
@@ -267,7 +267,7 @@ fun ScoreSettingsScreen(onBack: () -> Unit) {
             }
             Spacer(Modifier.height(8.dp))
             Text(
-                "将删除「${clearTerm.orEmpty()}」的全部成绩记录；需要时可重新从教务导入。",
+                "将删除「${clearTerm.orEmpty()}」的全部成绩记录；需要时可下拉刷新恢复。",
                 style = MaterialTheme.typography.bodySmall,
             )
         }

@@ -64,6 +64,7 @@ import edu.jxslu.schedule.ui.common.AppSnackbarHost
 import edu.jxslu.schedule.ui.common.DialogWindowFadeEffect
 import edu.jxslu.schedule.ui.common.rememberAppHaptics
 import edu.jxslu.schedule.ui.common.showNotice
+import edu.jxslu.schedule.ui.common.OneShotNoticeEffect
 import edu.jxslu.schedule.ui.jwvw.SCHEDULE_IMPORT_CAVEAT
 import edu.jxslu.schedule.ui.theme.apple.AppleStyle
 import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
@@ -243,13 +244,13 @@ fun TimetableManageScreen(
     var renameText by remember { mutableStateOf("") }
     var deleteTarget by remember { mutableStateOf<Timetable?>(null) }
 
-    LaunchedEffect(state.message) {
-        state.message?.let {
-            // 归档结果带口径说明（[SCHEDULE_IMPORT_CAVEAT]），四秒读不完；本页消息是顶替式的，
-            // 拉长不会拖慢下一条。其余短消息也一并走 Long，不值得为时长再分一档状态。
-            snackbar.showNotice(it, duration = SnackbarDuration.Long)
-            viewModel.consumeMessage()
-        }
+    OneShotNoticeEffect(
+        notice = state.message,
+        onConsumed = viewModel::consumeMessage,
+    ) {
+        // 归档结果带口径说明（[SCHEDULE_IMPORT_CAVEAT]），四秒读不完；本页消息是顶替式的，
+        // 拉长不会拖慢下一条。其余短消息也一并走 Long，不值得为时长再分一档状态。
+        snackbar.showNotice(it, duration = SnackbarDuration.Long)
     }
 
     Scaffold(

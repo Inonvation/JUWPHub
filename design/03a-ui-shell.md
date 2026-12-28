@@ -811,11 +811,13 @@ action/category：小组件点击与通知跳板都不带，它们该正常起�
   覆盖导入已有确认弹窗（含统计）不再叠撤销
 - 教务导入成功后给「已导入 N 门」终态反馈，不让用户盲猜结果；**形态是下方那条气泡提示卡，
   不是弹窗**（2026-09-29 用户口径），且要落在用户**回到的那一页**：导入窗口写库成功即
-  `finish()`，结果经进程内单例 `JwImportResultBus` 转交，六个落点（课表页 / 今日页 /
-  成绩页 / 学校统一认证页 / 课表中心页 / 考试页）各调一次 `JwImportOutcomeEffect(snackbar)`，
-  取到即消费。`SystemClock.elapsedRealtime()` 起 60 秒新鲜期，过期丢弃——从二级页进的
-  用户要等切 Tab 才组合主界面那两页，没有新鲜期会凭空冒出一条旧提示。
-  2026-10-06 起通道内部是**排队**（`OutcomeQueue`）：前一条还没消费时后一条排队、不再覆盖
+  `finish()`，结果经进程内单例 `JwImportResultBus` 转交。**2026-12-28 起消费点收在
+  `MainActivity` 根层一处**（`JwImportOutcomeEffect(shellSnackbar)`，覆盖今日 / 课表 / 教务
+  三个 Tab 的切换，不再在每个 Tab 各挂一份导致切 Tab 重弹）；`JwAccountScreen` /
+  `ExamSettingsScreen` 两个独立窗口仍各自挂一份。队列用 `claim` / `finish`：同一条只允许
+  一个消费者展示，切页取消时 `finally` 里推进队列。`SystemClock.elapsedRealtime()` 起 60 秒新鲜期，过期丢弃——
+  主界面根层消费点常驻，二级页的独立窗口各自消费，超时旧消息不会在后续组合里凭空冒出。
+  2026-10-06 起通道内部是**排队**（`OutcomeQueue`）：前一条还没完成时后一条排队、不再覆盖
   ——教材抓取失败那条提示会紧跟导入结果出现，不能把「已导入 N 门」顶掉。
   **2026-11-21 起这条气泡尾部固定跟一句口径说明**（`ui/jwvw/ScheduleImportNote.kt` 的
   `SCHEDULE_IMPORT_CAVEAT`：脚本自动识别、调课等变动可能遗漏、以教务课表为准）：导入成功

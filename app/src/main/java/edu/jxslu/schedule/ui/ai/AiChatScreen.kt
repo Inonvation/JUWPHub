@@ -73,6 +73,7 @@ import edu.jxslu.schedule.ui.common.DialogWindowFadeEffect
 import edu.jxslu.schedule.ui.common.ImageSource
 import edu.jxslu.schedule.ui.common.ImageViewerDialog
 import edu.jxslu.schedule.ui.common.NoticeTone
+import edu.jxslu.schedule.ui.common.OneShotNoticeEffect
 import edu.jxslu.schedule.ui.common.rememberAppHaptics
 import edu.jxslu.schedule.ui.common.rememberResumeTick
 import edu.jxslu.schedule.ui.common.showNotice
@@ -158,21 +159,21 @@ fun AiChatScreen(
         ActivityResultContracts.PickMultipleVisualMedia(maxItems = AiImageStore.MAX_IMAGES),
     ) { uris -> uris.forEach(viewModel::addImage) }
 
-    LaunchedEffect(imageNotice) {
-        imageNotice?.let {
-            snackbar.showNotice(AppNoticeVisuals(it, tone = NoticeTone.Warning))
-            viewModel.consumeImageNotice()
-        }
+    OneShotNoticeEffect(
+        notice = imageNotice,
+        onConsumed = viewModel::consumeImageNotice,
+    ) {
+        snackbar.showNotice(AppNoticeVisuals(it, tone = NoticeTone.Warning))
     }
 
     // 落库结果由 VM 用一次性提示回吐（写库的 launch 在 viewModelScope 里，
     // 不挂在组合作用域上——点完立刻返回上一页不会把写入取消掉）
-    LaunchedEffect(notice) {
-        notice?.let {
-            if (it.tone == NoticeTone.Success) haptics.success()
-            snackbar.showNotice(AppNoticeVisuals(it.text, tone = it.tone))
-            viewModel.consumeNotice()
-        }
+    OneShotNoticeEffect(
+        notice = notice,
+        onConsumed = viewModel::consumeNotice,
+    ) {
+        if (it.tone == NoticeTone.Success) haptics.success()
+        snackbar.showNotice(AppNoticeVisuals(it.text, tone = it.tone))
     }
 
     // 本地识别只吃文字：只挂了截图时「识别」按钮不该亮（否则点了才被告知要切 AI）

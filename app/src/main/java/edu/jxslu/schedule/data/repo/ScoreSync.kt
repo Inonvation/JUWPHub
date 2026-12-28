@@ -18,11 +18,13 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 
 /**
- * 成绩自动导入（DESIGN §4.29）。抓取的接口、解析、写库口径与成绩页的「导入」**完全一致**
+ * 成绩自动导入（DESIGN §4.29）。抓取的接口、解析、写库口径与账号页的 WebView「导入成绩」**完全一致**
  * （同一份 [ScoreParser]、同一个 `ScoreRepository.replaceTerm`），区别只在触发时机与传输层：
  *
  * - 成绩页那个走 WebView 注入 fetch（用户在页面上手登过，会话在 WebView 里）；
  * - 这里走 [CasSession.fetchHtml]（已存凭证 + OkHttp），不需要开窗口。
+ *   2026-12-28 起成绩页的下拉刷新也走这里（`force = true`），抓取、差异检测与
+ *   按学期替换一次完成；WebView 导入只作为账号页里的备用入口保留。
  *
  * 同一份数据两条路是**有意为之**：首启配置完就自动导入（用户要的「打开就有数据」），
  * 而会话失效、需要人工输验证码时，WebView 那条仍然是唯一能走通的后路。
@@ -102,7 +104,7 @@ class ScoreSync(
         var page = 1
         do {
             if (page > 1) delay(AutoSyncRules.interRequestDelayMs())
-            // 学期传空 = 全部学期，与成绩页导入同一个口径
+            // 学期传空 = 全部学期，与 WebView 导入同一个口径
             val body = when (val fetched = cas.fetchHtml(ScoreParser.listUrl(term = "", page = page))) {
                 is CasFetchResult.Ok -> fetched.body
                 is CasFetchResult.Failed -> return Result.Failed("没取到成绩数据，${fetched.reason}")
@@ -151,7 +153,7 @@ class ScoreSync(
     }
 
     companion object {
-        /** 翻页上限，与成绩页导入一致：挡住 count 异常时不至于空转。 */
+        /** 翻页上限，与 WebView 导入一致：挡住 count 异常时不至于空转。 */
         const val MAX_PAGES = 20
     }
 }

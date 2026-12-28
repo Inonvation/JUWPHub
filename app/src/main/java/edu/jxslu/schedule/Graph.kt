@@ -495,7 +495,7 @@ object Graph {
             ).also { dormRepairSync = it }
         }
 
-    /** 成绩自动导入单例（DESIGN §4.29）：与成绩页共用同一份解析与仓库。 */
+    /** 成绩自动同步单例（DESIGN §4.29）：成绩页下拉刷新、自动检查与 WebView 导入共用同一份解析与仓库。 */
     fun scoreSync(context: Context): ScoreSync =
         scoreSync ?: synchronized(this) {
             scoreSync ?: ScoreSync(

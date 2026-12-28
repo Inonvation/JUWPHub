@@ -96,8 +96,8 @@ import edu.jxslu.schedule.ui.common.AppNoticeVisuals
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
 import edu.jxslu.schedule.ui.common.AppPermissions
 import edu.jxslu.schedule.ui.common.NoticeTone
+import edu.jxslu.schedule.ui.common.OneShotNoticeEffect
 import edu.jxslu.schedule.ui.common.showNotice
-import edu.jxslu.schedule.ui.jwvw.JwImportOutcomeEffect
 import edu.jxslu.schedule.ui.me.DisplaySettingsContent
 import edu.jxslu.schedule.ui.me.MeViewModel
 import edu.jxslu.schedule.ui.theme.Motion
@@ -278,21 +278,21 @@ fun WeekScreen(
 
     // VM 分享结果 → 提示卡（一次性，消费后置空）
     val shareMessage by viewModel.shareMessage.collectAsStateWithLifecycle()
-    LaunchedEffect(shareMessage) {
-        shareMessage?.let {
-            snackbar.showNotice(AppNoticeVisuals(it.text, tone = it.tone))
-            viewModel.consumeShareMessage()
-        }
+    OneShotNoticeEffect(
+        notice = shareMessage,
+        onConsumed = viewModel::consumeShareMessage,
+    ) {
+        snackbar.showNotice(AppNoticeVisuals(it.text, tone = it.tone))
     }
 
     // 撤销型反馈（DESIGN §3.3）：删除课程等动作执行后给「撤销」，点了就回滚
     val undoableMessage by viewModel.undoableMessage.collectAsStateWithLifecycle()
-    LaunchedEffect(undoableMessage) {
-        undoableMessage?.let { m ->
-            val result = snackbar.showNotice(m.text, actionLabel = "撤销", duration = SnackbarDuration.Short)
-            if (result == SnackbarResult.ActionPerformed) m.undo()
-            viewModel.consumeUndoableMessage()
-        }
+    OneShotNoticeEffect(
+        notice = undoableMessage,
+        onConsumed = viewModel::consumeUndoableMessage,
+    ) { m ->
+        val result = snackbar.showNotice(m.text, actionLabel = "撤销", duration = SnackbarDuration.Short)
+        if (result == SnackbarResult.ActionPerformed) m.undo()
     }
 
     // 快速检测（DESIGN §4.17，2026-11-18）：理论 + 实验课表与考试安排一次核对。
@@ -300,25 +300,21 @@ fun WeekScreen(
     // 用户可能只是想确认没有变动）。
     val checking by viewModel.checking.collectAsStateWithLifecycle()
     val quickCheckMessage by viewModel.quickCheckMessage.collectAsStateWithLifecycle()
-    LaunchedEffect(quickCheckMessage) {
-        quickCheckMessage?.let { m ->
-            val result = snackbar.showNotice(
-                AppNoticeVisuals(
-                    message = m.text,
-                    actionLabel = if (m.hasChanges) "查看" else null,
-                    tone = m.tone,
-                ),
-            )
-            if (result == SnackbarResult.ActionPerformed) {
-                SubpageActivity.start(context, SubpageScreen.SCHEDULE_CHANGES)
-            }
-            viewModel.consumeQuickCheckMessage()
+    OneShotNoticeEffect(
+        notice = quickCheckMessage,
+        onConsumed = viewModel::consumeQuickCheckMessage,
+    ) { m ->
+        val result = snackbar.showNotice(
+            AppNoticeVisuals(
+                message = m.text,
+                actionLabel = if (m.hasChanges) "查看" else null,
+                tone = m.tone,
+            ),
+        )
+        if (result == SnackbarResult.ActionPerformed) {
+            SubpageActivity.start(context, SubpageScreen.SCHEDULE_CHANGES)
         }
     }
-
-    // 教务导入成功的气泡（DESIGN §3.3）：导入窗口与这一页分属两个 Activity，结果经进程内
-    // 单例转交过来（2026-09-29 用户口径：提醒走下方那条气泡，不弹窗）
-    JwImportOutcomeEffect(snackbar)
 
     val today = LocalDate.now()
     val todayDay = today.dayOfWeek.value

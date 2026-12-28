@@ -43,6 +43,7 @@ import edu.jxslu.schedule.ui.common.AppTopBar
 import edu.jxslu.schedule.ui.common.SettingsSection
 import edu.jxslu.schedule.ui.common.importPreviewNote
 import edu.jxslu.schedule.ui.common.showNotice
+import edu.jxslu.schedule.ui.common.OneShotNoticeEffect
 
 /**
  * 课表数据子页：导出 / 导入 JSON、剪贴板导入、清空。
@@ -63,21 +64,17 @@ fun DataSettingsScreen(
     val snackbar = remember { SnackbarHostState() }
     var showClearConfirm by remember { mutableStateOf(false) }
 
-    LaunchedEffect(oneShot) {
-        when (val s = oneShot) {
-            is OneShot.Message -> {
-                // 清空等操作带撤销动作：Snackbar 给「撤销」，点了就回滚
-                val result = snackbar.showNotice(
-                    s.text,
-                    actionLabel = if (s.undo != null) "撤销" else null,
-                    duration = SnackbarDuration.Short,
-                )
-                if (result == SnackbarResult.ActionPerformed) s.undo?.invoke()
-                viewModel.consumeOneShot()
-            }
-            is OneShot.ConfirmImport -> Unit
-            null -> Unit
-        }
+    OneShotNoticeEffect(
+        notice = oneShot as? OneShot.Message,
+        onConsumed = viewModel::consumeOneShot,
+    ) { s ->
+        // 清空等操作带撤销动作：Snackbar 给「撤销」，点了就回滚
+        val result = snackbar.showNotice(
+            s.text,
+            actionLabel = if (s.undo != null) "撤销" else null,
+            duration = SnackbarDuration.Short,
+        )
+        if (result == SnackbarResult.ActionPerformed) s.undo?.invoke()
     }
 
     val exportLauncher = rememberLauncherForActivityResult(

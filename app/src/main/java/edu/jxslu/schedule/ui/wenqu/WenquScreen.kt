@@ -74,6 +74,7 @@ import edu.jxslu.schedule.data.session.SessionService
 import edu.jxslu.schedule.domain.WenquRules
 import edu.jxslu.schedule.ui.common.AppCard
 import edu.jxslu.schedule.ui.common.AppNoticeVisuals
+import edu.jxslu.schedule.ui.common.OneShotNoticeEffect
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
 import edu.jxslu.schedule.ui.common.AppSwitch
 import edu.jxslu.schedule.ui.common.EmptyHint
@@ -158,12 +159,13 @@ fun WenquScreen(
     // 「回到顶部」：滚过一屏才出现（derivedStateOf 只在布尔翻转时触发重组，不跟每帧滚动）
     val showBackToTop by remember { derivedStateOf { listState.firstVisibleItemIndex > 4 } }
 
-    LaunchedEffect(state.message) {
-        val notice = state.message ?: return@LaunchedEffect
+    OneShotNoticeEffect(
+        notice = state.message,
+        onConsumed = vm::consumeMessage,
+    ) { notice ->
         // 语气随消息一起来：失败/校验是 Warning，播报是 Info。别在这里统一按 Info 发——
         // 那样「取数失败」与「报名成功」长得一样（2026-11-06 审计 §3.8）
         snackbar.showNotice(AppNoticeVisuals(notice.text, tone = notice.tone))
-        vm.consumeMessage()
     }
 
     // 即输即搜（DESIGN §3.28）：搜索走本地全量索引，逐字过滤**不打服务端**，

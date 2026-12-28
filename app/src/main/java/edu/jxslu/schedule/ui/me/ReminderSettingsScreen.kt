@@ -48,6 +48,7 @@ import edu.jxslu.schedule.ui.common.SettingSwitchRow
 import edu.jxslu.schedule.ui.common.SettingsSection
 import edu.jxslu.schedule.ui.common.WheelValueDialog
 import edu.jxslu.schedule.ui.common.showNotice
+import edu.jxslu.schedule.ui.common.OneShotNoticeEffect
 import edu.jxslu.schedule.ui.reminder.ClassReminder
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -87,11 +88,11 @@ fun ReminderSettingsScreen(
     val snackbar = remember { SnackbarHostState() }
     var showLeadPicker by remember { mutableStateOf(false) }
 
-    LaunchedEffect(message) {
-        message?.let {
-            snackbar.showNotice(it)
-            viewModel.consumeMessage()
-        }
+    OneShotNoticeEffect(
+        notice = message,
+        onConsumed = viewModel::consumeMessage,
+    ) {
+        snackbar.showNotice(it)
     }
 
     // 开关/提前量变化 → 立即重排（scheduleNext 内部已兜错；关闭时撤销已排闹钟）

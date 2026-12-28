@@ -53,6 +53,7 @@ import edu.jxslu.schedule.ui.common.SettingItem
 import edu.jxslu.schedule.ui.common.SettingsSection
 import edu.jxslu.schedule.ui.common.WheelValueDialog
 import edu.jxslu.schedule.ui.common.showNotice
+import edu.jxslu.schedule.ui.common.OneShotNoticeEffect
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -125,11 +126,11 @@ fun CalendarSettingsScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    LaunchedEffect(message) {
-        message?.let {
-            snackbar.showNotice(it)
-            viewModel.consumeMessage()
-        }
+    OneShotNoticeEffect(
+        notice = message,
+        onConsumed = viewModel::consumeMessage,
+    ) {
+        snackbar.showNotice(it)
     }
 
     val calendarPermissionLauncher = rememberLauncherForActivityResult(

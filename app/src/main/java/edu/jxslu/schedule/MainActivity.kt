@@ -104,6 +104,7 @@ import edu.jxslu.schedule.ui.common.postNotice
 import edu.jxslu.schedule.ui.common.rememberQuickScan
 import edu.jxslu.schedule.ui.campus.CampusPayResultDialogHost
 import edu.jxslu.schedule.ui.jw.JwHubScreen
+import edu.jxslu.schedule.ui.jwvw.JwImportOutcomeEffect
 import edu.jxslu.schedule.ui.jwvw.JwImportMode
 import edu.jxslu.schedule.ui.jwvw.SCHEDULE_IMPORT_CAVEAT
 import edu.jxslu.schedule.ui.reminder.DormRepairReminder
@@ -1945,6 +1946,9 @@ internal fun JuwApp(
         // 胖乖自动签到成功（2026-10-24）：onResume 协程经 QiekjSignInNoticeBus 落到这里，
         // 走同一条 shellSnackbar 底部提示卡通道
         QiekjSignInNoticeHost(snackbar = shellSnackbar, scope = shellScope)
+        // 教务导入结果挂在根层：主界面三个 Tab 切换不会重建这个消费点，
+        // 不会因为离开某一页而把同一条气泡重复弹出（2026-12-28）
+        JwImportOutcomeEffect(snackbar = shellSnackbar)
         // 冷启动未读公告弹窗：挂在主界面根层，压在主界面与侧栏之上；
         // 只在主窗口出现（二级页窗口不挂，避免同一弹窗在两个窗口各弹一次）。
         AnnouncementPopupHost()

@@ -136,7 +136,6 @@ import edu.jxslu.schedule.ui.announcement.AnnouncementEntryButton
 import edu.jxslu.schedule.ui.common.AppHaptics
 import edu.jxslu.schedule.ui.common.AppConfirmDialog
 import edu.jxslu.schedule.ui.common.AppNoticeVisuals
-import edu.jxslu.schedule.ui.jwvw.JwImportOutcomeEffect
 import edu.jxslu.schedule.ui.me.hub.UpdateDetailsSheet
 import edu.jxslu.schedule.ui.common.LocalBottomBarClearance
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
@@ -146,6 +145,7 @@ import edu.jxslu.schedule.ui.common.EmptyHint
 import edu.jxslu.schedule.ui.common.LoadingHint
 import edu.jxslu.schedule.ui.common.ManualRefresh
 import edu.jxslu.schedule.ui.common.NoticeTone
+import edu.jxslu.schedule.ui.common.OneShotNoticeEffect
 import edu.jxslu.schedule.ui.common.pinnedStatusBars
 import edu.jxslu.schedule.ui.common.SectionHeader
 import edu.jxslu.schedule.ui.common.courseColor
@@ -442,9 +442,6 @@ fun TodayScreen(
         }
     }
 
-    // 教务导入成功的气泡（DESIGN §3.3）：今日页空态的「从教务导入」也是入口，落点就是这一页
-    JwImportOutcomeEffect(snackbar)
-
     // 「还剩 X 分钟」要跟着时间走；RESUMED 才 tick——退后台/灭屏不再每 30 秒唤醒重组
     ResumedTickerEffect(intervalMillis = 30_000L) { viewModel.refreshTick() }
 
@@ -617,12 +614,12 @@ fun TodayScreen(
 
     // 撤销型反馈（DESIGN §3.3）：删除课程后给「撤销」
     val undoable by viewModel.undoable.collectAsStateWithLifecycle()
-    LaunchedEffect(undoable) {
-        undoable?.let { m ->
-            val result = snackbar.showNotice(m.text, actionLabel = "撤销", duration = SnackbarDuration.Short)
-            if (result == SnackbarResult.ActionPerformed) m.undo()
-            viewModel.consumeUndoable()
-        }
+    OneShotNoticeEffect(
+        notice = undoable,
+        onConsumed = viewModel::consumeUndoable,
+    ) { m ->
+        val result = snackbar.showNotice(m.text, actionLabel = "撤销", duration = SnackbarDuration.Short)
+        if (result == SnackbarResult.ActionPerformed) m.undo()
     }
 
     val apple = LocalAppleStyle.current

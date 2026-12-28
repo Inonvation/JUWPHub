@@ -60,7 +60,6 @@ import edu.jxslu.schedule.ui.common.SectionHeader
 import edu.jxslu.schedule.ui.common.pinnedStatusBars
 import edu.jxslu.schedule.ui.common.rememberAppHaptics
 import edu.jxslu.schedule.ui.common.rememberResumeTick
-import edu.jxslu.schedule.ui.jwvw.JwImportOutcomeEffect
 import edu.jxslu.schedule.ui.jwvw.JwWebActionButton
 import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
 import edu.jxslu.schedule.ui.theme.apple.AppleGlassTopBar
@@ -110,9 +109,6 @@ fun JwHubScreen(
     val clearance = LocalBottomBarClearance.current
     val stats = rememberJwHubStats()
     val snackbar = remember { SnackbarHostState() }
-    // 导入窗口 finish 后结果气泡落回主界面；本 Tab 也是落点之一（导入入口在今日 / 课表 / 成绩 / 考试页）。
-    JwImportOutcomeEffect(snackbar)
-
     val quickEntries = listOf(
         QuickEntry("理论课表", stats.theoryShort, HugeIcons.Book01, onOpenTheorySchedule),
         QuickEntry("实验课表", stats.labShort, HugeIcons.Layers01, onOpenLabSchedule),

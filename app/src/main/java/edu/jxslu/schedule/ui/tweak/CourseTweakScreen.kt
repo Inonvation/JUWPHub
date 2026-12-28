@@ -60,6 +60,7 @@ import edu.jxslu.schedule.domain.TimeSlot
 import edu.jxslu.schedule.domain.TweakMode
 import edu.jxslu.schedule.ui.common.AppConfirmDialog
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
+import edu.jxslu.schedule.ui.common.OneShotNoticeEffect
 import edu.jxslu.schedule.ui.common.SettingsSection
 import edu.jxslu.schedule.domain.compactPosition
 import edu.jxslu.schedule.ui.common.courseColor
@@ -99,20 +100,20 @@ fun CourseTweakScreen(
     var toPickerOpen by remember { mutableStateOf(false) }
     var confirmOpen by remember { mutableStateOf(false) }
 
-    LaunchedEffect(message) {
-        message?.let {
-            snackbar.showNotice(it)
-            viewModel.consumeMessage()
-        }
+    OneShotNoticeEffect(
+        notice = message,
+        onConsumed = viewModel::consumeMessage,
+    ) {
+        snackbar.showNotice(it)
     }
 
     // 调课成功 → Snackbar 带「撤销」；覆盖/交换误操作有 5 秒后悔窗口
-    LaunchedEffect(undoableMessage) {
-        undoableMessage?.let { m ->
-            val result = snackbar.showNotice(m.text, actionLabel = "撤销", duration = SnackbarDuration.Short)
-            if (result == SnackbarResult.ActionPerformed) m.undo()
-            viewModel.consumeUndoableMessage()
-        }
+    OneShotNoticeEffect(
+        notice = undoableMessage,
+        onConsumed = viewModel::consumeUndoableMessage,
+    ) { m ->
+        val result = snackbar.showNotice(m.text, actionLabel = "撤销", duration = SnackbarDuration.Short)
+        if (result == SnackbarResult.ActionPerformed) m.undo()
     }
 
     val execute: () -> Unit = {

@@ -270,8 +270,16 @@
   用户点击触发、本来就在自己 `scope.launch { }` 里的提示照旧直接 `showNotice`；
   带 `actionLabel` 的提示不走 `postNotice`（要读返回的 `SnackbarResult`）。判据是
   `AppNoticeTest` 的正反两条新用例（`postNotice` 连发当场顶替 / 收集协程里直接 await 会串行）。
+- **StateFlow / ViewModel 的一次性提示用 `OneShotNoticeEffect`**（2026-12-28，`ui/common/OneShotNotice.kt`）：
+  先消费状态、再在 composition scope 里 `showNotice`。别写
+  `LaunchedEffect(message) { showNotice(message); consume() }`——`showNotice` 要等提示退场才返回，
+  期间切 Tab / 离开页面会取消 `LaunchedEffect`，消费那行走不到，消息留在状态里，回来或切到另一个
+  消费页就重弹。`OneShotNoticeEffect` 让消费触发的重组不再取消展示；页面真离开时提示随 scope 消失，
+  但状态已清，不会回来重弹。带撤销 / 查看的 `SnackbarResult` 处理放在 `show` lambda 里。
 - 「一条一条播」的队列要自己搭（如 `OutcomeQueue`）：**别指望提示宿主排队**——它现在只画当前
-  那一条，节奏由发送侧「上一条返回后再发下一条」决定。
+  那一条，节奏由发送侧「上一条返回后再发下一条」决定。`JwImportResultBus` 的队列用
+  `claim` / `finish`：同一时刻只允许一个消费者展示同一条，切页取消时 `finally` 里也要推进，
+  防止消息留在队列里反复弹（2026-12-28 修复切 Tab 重复弹出）。
 
 ## 确认型弹窗的既有规格
 

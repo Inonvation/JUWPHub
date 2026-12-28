@@ -49,6 +49,7 @@ import edu.jxslu.schedule.ui.common.AppConfirmDialog
 import edu.jxslu.schedule.ui.common.AppNoticeVisuals
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
 import edu.jxslu.schedule.ui.common.NoticeTone
+import edu.jxslu.schedule.ui.common.OneShotNoticeEffect
 import edu.jxslu.schedule.ui.common.ScheduleChangeGroupCard
 import edu.jxslu.schedule.ui.common.rememberAppHaptics
 import edu.jxslu.schedule.ui.common.showNotice
@@ -87,12 +88,12 @@ fun AiHistoryScreen(onBack: () -> Unit) {
     // 点开的记录：非 null 时弹明细（只对存了变动明细的检测记录生效）
     var detail by remember { mutableStateOf<AiApplyRecord?>(null) }
 
-    LaunchedEffect(notice) {
-        notice?.let {
-            if (it.tone == NoticeTone.Success) haptics.success()
-            snackbar.showNotice(AppNoticeVisuals(it.text, tone = it.tone))
-            viewModel.consumeNotice()
-        }
+    OneShotNoticeEffect(
+        notice = notice,
+        onConsumed = viewModel::consumeNotice,
+    ) {
+        if (it.tone == NoticeTone.Success) haptics.success()
+        snackbar.showNotice(AppNoticeVisuals(it.text, tone = it.tone))
     }
 
     Scaffold(

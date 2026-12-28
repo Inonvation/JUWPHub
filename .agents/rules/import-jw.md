@@ -27,22 +27,24 @@
   主界面下方那条气泡**（用户口径：「导入成功提醒是软件内下方那个一行的气泡提醒，不是弹窗
   提醒」）。通道是 `ui/jwvw/JwImportResultBus`，**不再有「导入完成」弹窗**——留着它，用户
   点完「完成」就 finish，反馈停在他看不见的那个窗口里。
-- **七个落点**各调一次 `JwImportOutcomeEffect(snackbar)`：课表页 / 今日页 / 成绩页 /
-  学校统一认证页 / 课表中心页 / 考试设置页 / 教务 Tab（2026-10-20 加；教务 Tab 顶栏
+- **消费点三处**（2026-12-28 收口）：`MainActivity` 根层挂一处
+  `JwImportOutcomeEffect(shellSnackbar)`，覆盖今日 / 课表 / 教务三个 Tab（切 Tab 不会重建
+  消费点，修掉 2026-12-28 用户报的反复弹气泡）；`JwAccountScreen` / `ExamSettingsScreen`
+  两个独立窗口各挂一处。教务 Tab 顶栏
   的「导入」入口 2026-10-24 改成浏览图标，2026-11-08 起目标是「校园门户」
   `JwUrls.PORTAL`（`JwWebActionButton` → Browse），
-  导入入口只剩今日 / 课表 / 成绩 / 考试页，本 Tab 仍是落点，导入窗口 finish
-  后落回的就是它们）。新增落点页面时别忘了同时补 `AppSnackbarHost`；`JwAccountScreen` 的
+  导入入口只剩今日 / 课表 / 考试页，本 Tab 仍是落点，导入窗口 finish
+  后落回的就是它们；成绩页 2026-12-28 起不再消费导入结果，WebView 备用导入在
+  `JwAccountScreen` 的「导入成绩」）。新增消费窗口时别忘了同时补 `AppSnackbarHost`；`JwAccountScreen` 的
   Scaffold 把 `contentWindowInsets` 归零了，提示条要自己 `navigationBarsPadding()`。
 - 四条别改坏：① 课表/考试与成绩两条路径都发，文案各自拼（成绩不报课表名）；
   ② 发布放在**写库之后、`onBack()` 之前**，顺序反了就是「窗口关了、消息还没发」；
-  ③ 清通道的时机：**过期消息在进 `showNotice` 之前丢，新鲜消息等 `showNotice` 返回后才
-  `consume()`**——consume 把 flow 置 null 会让 `JwImportOutcomeEffect` 的 `LaunchedEffect(outcome)`
-  下一帧以 null 重启、取消还挂在 `showNotice` 上的协程，而 M3 的契约是
-  「caller cancelled → snackbar removed」：气泡刚挂上去就被撤掉（2026-09-30 修正此前
-  「先 consume 再 show」导致五处落点全都不显示）；过期即丢仍然挡着「旧消息在后续组合里
-  反复触发」那条老问题；④ 别把落点改回「只在课表页消费」；⑤ 队列节奏是自持的——`OutcomeQueue`
-  只在 current 被消费后才换值，所以同一时刻只有一个 `showNotice` 在飞，「导入完成」与
+  ③ 清通道的时机（2026-12-28 改为认领 / 完成）：先 `claim()` 再 `showNotice()`，展示结束或
+  被取消都在 `finally` 里 `finish()`。不能先 `consume` 把 flow 换掉（`LaunchedEffect(outcome)`
+  下一帧重启会取消刚挂上的 `showNotice`，M3 契约 caller cancelled → snackbar removed），
+  也不能等 `showNotice` 返回才清（切 Tab 取消协程会把消息留到下一 Tab 重弹）；过期消息同样
+  认领后立即 finish；④ 别把消费点改回每个 Tab 各挂一份；⑤ 队列节奏是自持的——`OutcomeQueue`
+  只在 current 被 `finish` 后才换值，所以同一时刻只有一个 `showNotice` 在飞，「导入完成」与
   「教材未同步」两条都会轮到，不会被 `showNotice` 的「新的顶掉旧的」吃掉（2026-10-08 核对）。
 - 新鲜期常数在 `JwImportOutcome.FRESH_WINDOW_MS`，边界由 `JwImportResultBusTest` 钉住。
 - **成功气泡尾部固定跟口径说明**（2026-11-21 用户口径）：`scheduleOutcomeText` 在「导了几门 /
@@ -83,6 +85,12 @@
 
 ## 成绩导入也自动跑（2026-09-26）
 
+- **成绩页刷新改为下拉自动同步**（2026-12-28）：`ScoreScreen` 不再有顶栏刷新图标，
+  下拉刷新直接调 `ScoreSync.sync(force = true)`（OkHttp + 已存凭证），抓全部学期、
+  写库前用 `ScoreChangeDetector` 算差异、按学期替换后 Room 流自动刷新列表；提示条
+  报首导 / 变动条数 / 无变动 / 失败。空态按钮「立即刷新」走同一条链，不再打开
+  WebView 导入；顶栏只留「网页核对」（`JwWebActionButton` → `JwUrls.SCORE_FRM`）与
+  成绩设置。WebView 成绩导入保留在 `JwAccountScreen` 的「导入成绩」作为会话失效时的后路。
 - **落到成绩查询页就自动导入**：成绩模式（`JwImportMode.Scores`）下 `xsMainV` → `cjcx_frm`
   的导航由 App 自己完成，落页即由 `autoImportOnScoreReady` 跑一次 `runScoreImport`，
   与课表模式的 `autoImportOnTheoryReady` 同构（共用 `autoImportTried`，同一窗口只会是其中一种
@@ -98,8 +106,9 @@
 - 学业完成情况（`/jsxsd/xxwcqk/xxwcqkOn*.do?isdb=0`，四个维度各一个页面）**返回 HTML 不是
   JSON**，解析在 `data/jw/ScholarProgressParser.kt`，**按表头名映射**，不要按下标取——四个维度的
   列集合各不相同（课程性质 9 列连「修读学期」都没有）。规格、坑与实测数字见 DESIGN §4.29。
-- **成绩与学业各有两条导入路径，写的是同一份数据**：WebView 注入（成绩页按钮，用用户在页面上
-  手登的会话）与 OkHttp 直取（`ScoreSync` / `ScholarProgressSync`，走 `CasSession.fetchHtml`
+- **成绩与学业各有两条导入路径，写的是同一份数据**：WebView 注入（账号页「导入成绩」备用入口，
+  用用户在页面上手登的会话）与 OkHttp 直取（成绩页下拉刷新 / 自动检查走 `ScoreSync`，
+  学业走 `ScholarProgressSync`，均经 `CasSession.fetchHtml`
   加已存凭证）。改解析或写库口径时两处一起看；URL 常量只有 `JwUrls` 一份。
 - **自动导入不许挂在页面的 `rememberCoroutineScope` 上**：引导页登录成功后的两次抓取丢
   `Graph.appScope`（进程级）。页面 scope 在跳进 MainActivity 时就被取消，抓取会半路夭折。
@@ -196,7 +205,7 @@
   改口径的地方一多，用户永远对不上「我看到的是按哪个口径算的」。
 - **设置项里没有「立即检查」**（用户删，2026-09-30）：`onSettingsChanged` 的 one-shot
   已经是「改完设置当场评估一次」的通道，不要往设置页再塞手动触发入口。
-  **数据页的刷新不算这条**：成绩页「从教务导入」（WebView 强制路径）与考试页顶栏
+  **数据页的刷新不算这条**：成绩页下拉刷新（`ScoreSync.sync(force = true)`）与考试页顶栏
   「更新」（`ExamSync.sync(force = true)`，OkHttp）都是列表数据的刷新入口，允许存在。
   注意「更新」会顺手落新基线，本次变动不再由周期任务重复通知——卡上的「新增/调整」标
   就是这次的结果。课表页顶栏的刷新图标（2026-11-18）同属这一类：一次跑课表差异 + 考试

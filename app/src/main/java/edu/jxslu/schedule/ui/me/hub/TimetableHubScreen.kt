@@ -55,6 +55,7 @@ import edu.jxslu.schedule.ui.common.SettingsSection
 import edu.jxslu.schedule.ui.common.SettingsTag
 import edu.jxslu.schedule.ui.common.WheelValueDialog
 import edu.jxslu.schedule.ui.common.showNotice
+import edu.jxslu.schedule.ui.common.OneShotNoticeEffect
 import edu.jxslu.schedule.ui.me.MeUiState
 import edu.jxslu.schedule.ui.me.MeViewModel
 import edu.jxslu.schedule.ui.me.OneShot
@@ -90,14 +91,11 @@ fun TimetableHubScreen(
     var datePickerOpen by remember { mutableStateOf(false) }
     var weeksPickerOpen by remember { mutableStateOf(false) }
 
-    LaunchedEffect(oneShot) {
-        when (val s = oneShot) {
-            is OneShot.Message -> {
-                snackbar.showNotice(s.text)
-                viewModel.consumeOneShot()
-            }
-            else -> Unit
-        }
+    OneShotNoticeEffect(
+        notice = oneShot as? OneShot.Message,
+        onConsumed = viewModel::consumeOneShot,
+    ) { s ->
+        snackbar.showNotice(s.text)
     }
 
     // 编辑目标 = 学期区 chips 选中的课表（configTargetId）；无配置时展示默认值兜底

@@ -31,7 +31,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import edu.jxslu.schedule.ui.common.AppFilterChip as FilterChip
@@ -47,6 +46,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.VerticalDivider
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -66,14 +66,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import edu.jxslu.schedule.Graph
-import edu.jxslu.schedule.JwImportActivity
 import edu.jxslu.schedule.SubpageActivity
 import edu.jxslu.schedule.SubpageScreen
 import edu.jxslu.schedule.TranscriptActivity
+import edu.jxslu.schedule.data.jw.JwUrls
+import edu.jxslu.schedule.data.repo.ScoreSync
 import edu.jxslu.schedule.domain.ScoreCalculator
 import edu.jxslu.schedule.domain.ScoreGroups
+import edu.jxslu.schedule.ui.common.AppNoticeVisuals
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
-import edu.jxslu.schedule.ui.jwvw.JwImportOutcomeEffect
 import edu.jxslu.schedule.domain.ScoreRecord
 import edu.jxslu.schedule.domain.ScoreSortMode
 import edu.jxslu.schedule.domain.TermSummary
@@ -84,8 +85,11 @@ import edu.jxslu.schedule.ui.common.AppCardRow
 import edu.jxslu.schedule.ui.common.LoadingHint
 import edu.jxslu.schedule.ui.common.SectionHeader
 import edu.jxslu.schedule.ui.common.rememberAppHaptics
-import edu.jxslu.schedule.ui.jwvw.JwImportMode
+import edu.jxslu.schedule.ui.common.rememberRefreshHold
+import edu.jxslu.schedule.ui.common.showNotice
+import edu.jxslu.schedule.ui.jwvw.JwWebActionButton
 import edu.jxslu.schedule.ui.theme.Motion
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.BellRing
@@ -98,8 +102,10 @@ private const val SCOPE_ALL = "\u0000all"
  * 成绩查询（DESIGN §4.15）：按学期 / 按学年两种分组切换展示 + 汇总 + 课程卡列表，
  * 两种视图首位都有「全部」档（全量聚合：总加权平均 / 总绩点 / 总修得学分）。
  *
- * 数据全局归属学生、按学期整体替换；页内「导入」复用教务 WebView（[JwImportMode.Scores]），
- * 清空学期已迁到「成绩设置」的「数据」段（选择学期后二次确认）。
+ * 数据全局归属学生、按学期整体替换；下拉刷新走 [ScoreSync] 的 OkHttp 自动同步链，
+ * 抓全部学期、比对差异后直接更新本地库，不再需要进入教务 WebView 手动导入；
+ * 顶栏仍保留「网页核对」作为查看教务原页面的入口。清空学期已迁到「成绩设置」的
+ * 「数据」段（选择学期后二次确认）。
  * 评教未完成（pendingReview）的课程不显示分数也不进统计，单独呈现「待评教」标记，
  * 避免用户误以为成绩丢失。
  *
@@ -117,9 +123,36 @@ fun ScoreScreen(onBack: () -> Unit) {
     val scoreRepo = remember { Graph.scoreRepository(context) }
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
+    val haptics = rememberAppHaptics()
+    var refreshing by remember { mutableStateOf(false) }
+    // 下拉刷新驻留：只认用户触发，busy 只续命，避免快速失败时指示器抽搐（ui/common/RefreshHold.kt）
+    val refreshHold = rememberRefreshHold(busy = refreshing)
 
-    // 成绩导入成功的气泡（DESIGN §3.3）：导入窗口 finish 后落回的是这一页
-    JwImportOutcomeEffect(snackbar)
+    fun refresh() {
+        if (refreshing) return
+        refreshing = true
+        refreshHold.begin()
+        haptics.tap()
+        scope.launch {
+            val result = try {
+                // force：手动刷新不吃提醒开关 / 间隔闸门；抓取、差异检测与按学期替换都在同步层完成
+                Graph.scoreSync(context).sync(force = true)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                ScoreSync.Result.Failed(e.message ?: "刷新失败")
+            } finally {
+                refreshing = false
+            }
+            val feedback = scoreRefreshFeedback(result)
+            snackbar.showNotice(
+                AppNoticeVisuals(
+                    message = feedback.text,
+                    tone = feedback.tone,
+                ),
+            )
+        }
+    }
 
     // null = Room 流首帧未到（未就绪），非 null 空列表 = 确实没有成绩。
     // 不区分的话，首帧会先渲染「还没有成绩」空态再跳真实数据（与今日页 ready
@@ -207,11 +240,11 @@ fun ScoreScreen(onBack: () -> Unit) {
                 scrolled = listScrolled,
                 titleStyle = MaterialTheme.typography.titleMedium,
                 actions = {
-                    IconButton(onClick = {
-                        JwImportActivity.start(context, JwImportMode.Scores)
-                    }) {
-                        Icon(Icons.Filled.Refresh, contentDescription = "从教务导入")
-                    }
+                    JwWebActionButton(
+                        title = "成绩查询",
+                        url = JwUrls.SCORE_FRM,
+                        description = "在教务网页核对成绩",
+                    )
                     IconButton(onClick = { SubpageActivity.start(context, SubpageScreen.SCORE_SETTINGS) }) {
                         Icon(Icons.Filled.Settings, contentDescription = "成绩设置")
                     }
@@ -220,182 +253,186 @@ fun ScoreScreen(onBack: () -> Unit) {
         },
         snackbarHost = { AppSnackbarHost(snackbar) },
     ) { padding ->
-        when {
-            // 未就绪：水滴呼吸加载态，避免「还没有成绩」空态闪现
-            !ready -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(padding),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    LoadingHint("正在读取成绩")
-                }
-            }
-            terms.isEmpty() -> {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(padding)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    EmptyHint(
-                        title = "还没有成绩",
-                        body = "从教务导入全部学期的成绩后，这里会按学期展示。\n导入只读教务数据，不会写入课表。",
-                        actionLabel = "去导入",
-                        onAction = {
-                            JwImportActivity.start(context, JwImportMode.Scores)
-                        },
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    // 本地没导入过成绩，也照样能从教务处签章系统导出正式单据（两边数据源不同）
-                    ExportTranscriptCard(
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                        onClick = { TranscriptActivity.start(context) },
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    // 提醒等出分是主场景之一：空态给一行入口卡（与导出卡同语言，
-                    // 开关与间隔在「成绩设置」页承载——别在这再长出一个设置块）
-                    AppCardRow(
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                        onClick = { SubpageActivity.start(context, SubpageScreen.SCORE_SETTINGS) },
+        PullToRefreshBox(
+            isRefreshing = refreshHold.isRefreshing,
+            onRefresh = { refresh() },
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding),
+        ) {
+            when {
+                // 未就绪：水滴呼吸加载态，避免「还没有成绩」空态闪现
+                !ready -> {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                "出分提醒",
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                "新出成绩或复查改分时通知 · 在成绩设置里开启",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                            )
-                        }
-                        Icon(
-                            HugeIcons.BellRing,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
+                        LoadingHint("正在读取成绩")
                     }
                 }
-            }
-            else -> {
-                val rows: List<ScoreRow> = when {
-                    // 「全部」档：按学期小节头平铺全量（两种分组模式同一口径）
-                    (!groupByYear && selectedTerm == SCOPE_ALL) ||
-                        (groupByYear && selectedYear == SCOPE_ALL) ->
-                        allByTerm.entries.sortedByDescending { it.key }.flatMap { (term, list) ->
+                terms.isEmpty() -> {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        EmptyHint(
+                            title = "还没有成绩",
+                            body = "下拉刷新或点下方按钮，从教务自动获取全部学期的成绩并更新。\n刷新只读教务数据，不会写入课表。",
+                            actionLabel = "立即刷新",
+                            onAction = { refresh() },
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        // 本地没导入过成绩，也照样能从教务处签章系统导出正式单据（两边数据源不同）
+                        ExportTranscriptCard(
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            onClick = { TranscriptActivity.start(context) },
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        // 提醒等出分是主场景之一：空态给一行入口卡（与导出卡同语言，
+                        // 开关与间隔在「成绩设置」页承载——别在这再长出一个设置块）
+                        AppCardRow(
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            onClick = { SubpageActivity.start(context, SubpageScreen.SCORE_SETTINGS) },
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    "出分提醒",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    "新出成绩或复查改分时通知 · 在成绩设置里开启",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                                )
+                            }
+                            Icon(
+                                HugeIcons.BellRing,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                }
+                else -> {
+                    val rows: List<ScoreRow> = when {
+                        // 「全部」档：按学期小节头平铺全量（两种分组模式同一口径）
+                        (!groupByYear && selectedTerm == SCOPE_ALL) ||
+                            (groupByYear && selectedYear == SCOPE_ALL) ->
+                            allByTerm.entries.sortedByDescending { it.key }.flatMap { (term, list) ->
+                                listOf(ScoreRow.Header(term, list.size)) +
+                                    ScoreCalculator.sort(list, sortMode).map { ScoreRow.Record(it) }
+                            }
+                        // `distinct()`：分组头的 LazyColumn key 是 `t:<学期>`，学年分组里若出现
+                        // 重复学期（服务端数据异常 / 学年映射重叠）会撞 key 直接抛异常
+                        groupByYear -> selectedGroup?.terms?.distinct()?.flatMap { term ->
+                            val list = allByTerm[term].orEmpty()
                             listOf(ScoreRow.Header(term, list.size)) +
                                 ScoreCalculator.sort(list, sortMode).map { ScoreRow.Record(it) }
-                        }
-                    // `distinct()`：分组头的 LazyColumn key 是 `t:<学期>`，学年分组里若出现
-                    // 重复学期（服务端数据异常 / 学年映射重叠）会撞 key 直接抛异常
-                    groupByYear -> selectedGroup?.terms?.distinct()?.flatMap { term ->
-                        val list = allByTerm[term].orEmpty()
-                        listOf(ScoreRow.Header(term, list.size)) +
-                            ScoreCalculator.sort(list, sortMode).map { ScoreRow.Record(it) }
-                    }.orEmpty()
-                    else -> ScoreCalculator.sort(allByTerm[selectedTerm].orEmpty(), sortMode)
-                        .map { ScoreRow.Record(it) }
-                }
-                val recordCount = rows.count { it is ScoreRow.Record }
-                // 换学期 / 换学年 / 换分组后回到顶部：列表已经换成另一份数据，停在原滚动位置
-                // 会让人以为「切了没反应」，或者直接落在新学期列表的中段
-                val scopeKey = if (groupByYear) {
-                    "y:${selectedYear.orEmpty()}"
-                } else {
-                    "t:${selectedTerm.orEmpty()}"
-                }
-                // 只在**切换**时回顶：`remember` 在转屏后重新初始化为当前 scope，
-                // 否则每次重组（含转屏）都会把恢复出来的滚动位置顶回第一行
-                var lastScope by remember { mutableStateOf(scopeKey) }
-                LaunchedEffect(scopeKey) {
-                    if (scopeKey != lastScope) {
-                        lastScope = scopeKey
-                        if (listState.firstVisibleItemIndex > 0 ||
-                            listState.firstVisibleItemScrollOffset > 0
-                        ) {
-                            listState.animateScrollToItem(0)
-                        }
+                        }.orEmpty()
+                        else -> ScoreCalculator.sort(allByTerm[selectedTerm].orEmpty(), sortMode)
+                            .map { ScoreRow.Record(it) }
                     }
-                }
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(padding),
-                ) {
-                    // 筛选卡常驻在列表之外（不随列表滚走）：滚到中段也能换学期；
-                    // 它自己展开/收起的高度动画也就不会把下面每一行都拖进
-                    // `animateItem` 的位移动画（见 .agents/rules/ui-common.md「自身高度会动画的列表项」）
-                    ScoreFilterCard(
-                        groupByYear = groupByYear,
-                        onGroupByYearChange = { scope.launch { prefsStore.setScoreGroupByYear(it) } },
-                        scopeSummary = scopeSummary,
-                        terms = terms,
-                        selectedTerm = selectedTerm,
-                        onSelectTerm = { selectedTerm = it },
-                        yearGroups = yearGroups,
-                        selectedYear = selectedYear,
-                        onSelectYear = { selectedYear = it },
-                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp),
-                    )
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        item {
-                            SummaryCard(
-                                summary,
-                                total = recordCount,
-                                includeFreeElectives = includeFreeElectives,
-                                onExportTranscript = { TranscriptActivity.start(context) },
-                            )
-                        }
-                        item {
-                            SectionHeader(
-                                title = "成绩明细",
-                                trailing = "$recordCount 门",
-                                horizontalPadding = 0.dp,
-                                topPadding = 6.dp,
-                                bottomPadding = 0.dp,
-                            )
-                        }
-                        // key 用库里主键（`ScoreRecord.id` 是 Room 自增 PK，全表唯一），
-                        // 所以不再有「同课号多行撞 key」的顾虑——那是当初不设 key 的原因，
-                        // 现在键从数据库来，撞不上。有了 key 才能上 animateItem：
-                        // 切学期 / 换排序时逐行滑走，而不是整屏硬跳（2026-11-06 批 4-5）。
-                        items(
-                            rows,
-                            key = { row ->
-                                when (row) {
-                                    is ScoreRow.Header -> "t:${row.term}"
-                                    is ScoreRow.Record -> "s:${row.record.id}"
-                                }
-                            },
-                        ) { row ->
-                            when (row) {
-                                is ScoreRow.Header ->
-                                    TermSectionHeader(row.term, row.count, Modifier.animateItem())
-                                is ScoreRow.Record ->
-                                    ScoreCard(row.record, Modifier.animateItem())
+                    val recordCount = rows.count { it is ScoreRow.Record }
+                    // 换学期 / 换学年 / 换分组后回到顶部：列表已经换成另一份数据，停在原滚动位置
+                    // 会让人以为「切了没反应」，或者直接落在新学期列表的中段
+                    val scopeKey = if (groupByYear) {
+                        "y:${selectedYear.orEmpty()}"
+                    } else {
+                        "t:${selectedTerm.orEmpty()}"
+                    }
+                    // 只在**切换**时回顶：`remember` 在转屏后重新初始化为当前 scope，
+                    // 否则每次重组（含转屏）都会把恢复出来的滚动位置顶回第一行
+                    var lastScope by remember { mutableStateOf(scopeKey) }
+                    LaunchedEffect(scopeKey) {
+                        if (scopeKey != lastScope) {
+                            lastScope = scopeKey
+                            if (listState.firstVisibleItemIndex > 0 ||
+                                listState.firstVisibleItemScrollOffset > 0
+                            ) {
+                                listState.animateScrollToItem(0)
                             }
                         }
-                        item {
-                            Text(
-                                "数据按学期整体替换存储；重新导入相同学期会覆盖。" +
-                                    "清空学期在「成绩设置」里操作。",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-                                modifier = Modifier.padding(top = 4.dp),
-                            )
+                    }
+
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        // 筛选卡常驻在列表之外（不随列表滚走）：滚到中段也能换学期；
+                        // 它自己展开/收起的高度动画也就不会把下面每一行都拖进
+                        // `animateItem` 的位移动画（见 .agents/rules/ui-common.md「自身高度会动画的列表项」）
+                        ScoreFilterCard(
+                            groupByYear = groupByYear,
+                            onGroupByYearChange = { scope.launch { prefsStore.setScoreGroupByYear(it) } },
+                            scopeSummary = scopeSummary,
+                            terms = terms,
+                            selectedTerm = selectedTerm,
+                            onSelectTerm = { selectedTerm = it },
+                            yearGroups = yearGroups,
+                            selectedYear = selectedYear,
+                            onSelectYear = { selectedYear = it },
+                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp),
+                        )
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            item {
+                                SummaryCard(
+                                    summary,
+                                    total = recordCount,
+                                    includeFreeElectives = includeFreeElectives,
+                                    onExportTranscript = { TranscriptActivity.start(context) },
+                                )
+                            }
+                            item {
+                                SectionHeader(
+                                    title = "成绩明细",
+                                    trailing = "$recordCount 门",
+                                    horizontalPadding = 0.dp,
+                                    topPadding = 6.dp,
+                                    bottomPadding = 0.dp,
+                                )
+                            }
+                            // key 用库里主键（`ScoreRecord.id` 是 Room 自增 PK，全表唯一），
+                            // 所以不再有「同课号多行撞 key」的顾虑——那是当初不设 key 的原因，
+                            // 现在键从数据库来，撞不上。有了 key 才能上 animateItem：
+                            // 切学期 / 换排序时逐行滑走，而不是整屏硬跳（2026-11-06 批 4-5）。
+                            items(
+                                rows,
+                                key = { row ->
+                                    when (row) {
+                                        is ScoreRow.Header -> "t:${row.term}"
+                                        is ScoreRow.Record -> "s:${row.record.id}"
+                                    }
+                                },
+                            ) { row ->
+                                when (row) {
+                                    is ScoreRow.Header ->
+                                        TermSectionHeader(row.term, row.count, Modifier.animateItem())
+                                    is ScoreRow.Record ->
+                                        ScoreCard(row.record, Modifier.animateItem())
+                                }
+                            }
+                            item {
+                                Text(
+                                    "数据按学期整体替换存储；下拉刷新会自动获取最新成绩。" +
+                                        "清空学期在「成绩设置」里操作。",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+                                    modifier = Modifier.padding(top = 4.dp),
+                                )
+                            }
                         }
                     }
                 }

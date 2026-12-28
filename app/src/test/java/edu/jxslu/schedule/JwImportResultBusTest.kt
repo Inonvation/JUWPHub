@@ -42,6 +42,8 @@ class JwImportResultBusTest {
     fun `空闲时新消息直接上屏`() {
         val q = OutcomeQueue<String>()
         assertEquals("A", q.push("A"))
+        assertTrue(q.claim("A"))
+        assertNull(q.finish("A"))
     }
 
     @Test
@@ -49,8 +51,10 @@ class JwImportResultBusTest {
         val q = OutcomeQueue<String>()
         q.push("A")
         assertEquals("在屏上的仍应是 A", "A", q.push("B"))
-        assertEquals("A 下场后 B 顶上", "B", q.consume("A"))
-        assertNull(q.consume("B"))
+        assertTrue(q.claim("A"))
+        assertEquals("A 下场后 B 顶上", "B", q.finish("A"))
+        assertTrue(q.claim("B"))
+        assertNull(q.finish("B"))
     }
 
     @Test
@@ -59,37 +63,58 @@ class JwImportResultBusTest {
         q.push("A")
         q.push("B")
         q.push("C")
-        assertEquals("B", q.consume("A"))
-        assertEquals("C", q.consume("B"))
-        assertNull(q.consume("C"))
+        assertTrue(q.claim("A"))
+        assertEquals("B", q.finish("A"))
+        assertTrue(q.claim("B"))
+        assertEquals("C", q.finish("B"))
+        assertTrue(q.claim("C"))
+        assertNull(q.finish("C"))
     }
 
     @Test
-    fun `两个消费者不会把没上屏的那条顶掉`() {
-        // 分屏双窗口 / 转场期间两个落点页同时在组合里：第二个消费者拿着**旧值**来消费，
-        // 不该推进队列（推进就把 B 吞了——丢消息，而不是重复消费）
+    fun `两个消费者只有一个能认领同一条`() {
+        // 分屏双窗口 / 切 Tab 时两个落点页同时在组合里：后到的消费者不能再弹一遍
         val q = OutcomeQueue<String>()
         q.push("A")
         q.push("B")
-        assertEquals("B", q.consume("A"))
-        assertEquals("拿着已下场的旧值再消费，仍是 B", "B", q.consume("A"))
-        assertNull(q.consume("B"))
+        assertTrue(q.claim("A"))
+        assertFalse("同一条已被第一个消费者认领", q.claim("A"))
+        assertEquals("B", q.finish("A"))
+        assertTrue(q.claim("B"))
+        assertFalse(q.claim("A"))
+        assertNull(q.finish("B"))
     }
 
     @Test
-    fun `首屏没有东西时消费不推进`() {
+    fun `未认领的消费者不能推进队列`() {
         val q = OutcomeQueue<String>()
         q.push("A")
         q.push("B")
-        assertEquals("首次调用传 null：原样返回在屏那条，不推进", "A", q.consume(null))
-        assertEquals("B", q.consume("A"))
+        assertFalse(q.claim("B"))
+        assertEquals("A", q.finish("A"))
+        assertTrue(q.claim("A"))
+        assertEquals("B", q.finish("A"))
     }
 
     @Test
     fun `消费完再入队直接上屏`() {
         val q = OutcomeQueue<String>()
         q.push("A")
-        assertNull(q.consume("A"))
+        assertTrue(q.claim("A"))
+        assertNull(q.finish("A"))
         assertEquals("B", q.push("B"))
+        assertTrue(q.claim("B"))
+    }
+
+    @Test
+    fun `认领后即使展示被取消也推进到下一条`() {
+        // 切 Tab / 离开页面时 showNotice 被取消，finally 里的 finish 仍要让队列继续
+        val q = OutcomeQueue<String>()
+        q.push("A")
+        q.push("B")
+        assertTrue(q.claim("A"))
+        assertEquals("B", q.finish("A"))
+        assertTrue(q.claim("B"))
+        assertNull(q.finish("B"))
     }
 }
