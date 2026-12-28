@@ -41,8 +41,8 @@ android {
         // Glasmio 0.1.7（仿 iOS 液态玻璃）AAR 的 minSdkVersion=31；Android 8–11 不再支持。
         minSdk = 31
         targetSdk = 36
-        versionCode = 38
-        versionName = "3.8.0"
+        versionCode = 39
+        versionName = "3.9.0"
 
         // 只发 64 位（2026-11-18）：高德 3dmap 带 arm64 19.1MB + v7a 12.8MB 两个 .so，
         // 两个都留 release 是 22.5MB，砍掉 v7a 回到 ~15MB（§5 的体积目标）。
