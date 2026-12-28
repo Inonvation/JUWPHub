@@ -23,7 +23,9 @@ JAR 在 Gradle 缓存中，**不要在源码工程里找**。
 ### 1. 找 JAR
 
 ```powershell
-$jar = Get-ChildItem "$env:USERPROFILE\.gradle\caches" -Recurse -Filter "classes.jar" -ErrorAction SilentlyContinue |
+# 本机 Gradle 缓存在 GRADLE_USER_HOME（E:\DevCache\gradle），不在 ~\.gradle（那里只有旧缓存）
+$gradleHome = if ($env:GRADLE_USER_HOME) { $env:GRADLE_USER_HOME } else { Join-Path $env:USERPROFILE ".gradle" }
+$jar = Get-ChildItem "$gradleHome\caches" -Recurse -Filter "classes.jar" -ErrorAction SilentlyContinue |
        Where-Object { $_.FullName -like "*hugeicons-compose-1.4*" } |
        Select-Object -First 1 -ExpandProperty FullName
 $jar

@@ -94,6 +94,16 @@
   各真相源与今日页「进行中服务卡」同源（快趣单例 state + 免费计时落盘 / WaterViewModel
   Working / `QzxyWateringStore` / `UjingOrderStore`），**两处展示不另立判据**；侧栏只消费
   布尔，零网络请求。
+- **第三方应用的顺序与显示在「设置 → 外观与功能 → 侧栏」**（2026-12-29）：
+  `SubpageScreen.SIDEBAR_SETTINGS` → `ui/me/SidebarSettingsScreen.kt`。五张品牌卡
+  （快趣 / 胖乖 / 趣智 / U净 / 问渠）的顺序与显隐读 `DisplayPrefsStore.sidebarLayout`
+  （`data/prefs/DisplayPrefsStoreSidebar.kt`，键 `sidebar_app_order` / `sidebar_app_hidden`；
+  缺省全开、默认顺序）。`SideDrawer` 按 `visible` 循环渲染、隐藏项整行不渲染；一卡通账号
+  固定在段首、不参与。拖动排序用 `sh.calvin.reorderable:reorderable:3.1.0`：只有可见卡片包
+  `ReorderableItem`（key = 应用 id，隐藏区 key 前缀 `hidden:`），左侧拖动柄 `draggableHandle`；
+  `onMove` 只改本地顺序，松手才 `setSidebarOrder` 落盘一次（一次拖动一个事务）。开关走
+  `setSidebarAppVisible`：关 → 隐藏区；开 → 追加到可见区最底部并滚到新位置。百宝箱开关也从
+  设置根页挪进本页「其他」——侧栏显示开关只有这一个入口，别在根页加回来。
 - **点普通入口不收侧栏**（2026-10-21 用户口径）：二级页 / 设置是独立窗口，直接盖在侧栏上，
   返回后侧栏仍展开（与设置同一姿势）。`openFromDrawer` 里**不要再调用 `drawer.close()`**：
   先收侧栏再推窗口的叠层动画观感别扭。只有「动作」类出口仍先收：扫一扫、

@@ -68,8 +68,8 @@ import me.rerere.hugeicons.stroke.InformationCircle
 import me.rerere.hugeicons.stroke.NotificationSnooze02
 import me.rerere.hugeicons.stroke.Palette
 import me.rerere.hugeicons.stroke.Shield01
+import me.rerere.hugeicons.stroke.SidebarLeft01
 import me.rerere.hugeicons.stroke.SunCloud01
-import me.rerere.hugeicons.stroke.Toolbox
 
 /**
  * 设置根页（DESIGN §3.3）：独立窗口里的入口页。
@@ -189,6 +189,13 @@ fun SettingsScreen(
                     onClick = { onOpen(SubpageScreen.APPEARANCE_SETTINGS) },
                 )
                 SettingItem(
+                    title = "侧栏",
+                    subtitle = "第三方应用顺序与显示",
+                    icon = HugeIcons.SidebarLeft01,
+                    iconTone = SettingIconTone.Blue,
+                    onClick = { onOpen(SubpageScreen.SIDEBAR_SETTINGS) },
+                )
+                SettingItem(
                     title = "天气",
                     subtitle = "今日页顶栏天气提示",
                     icon = HugeIcons.SunCloud01,
@@ -201,14 +208,6 @@ fun SettingsScreen(
                     icon = HugeIcons.Flash,
                     iconTone = SettingIconTone.Orange,
                     onClick = { onOpen(SubpageScreen.SHORTCUTS) },
-                )
-                SettingSwitchRow(
-                    title = "百宝箱",
-                    subtitle = "侧栏入口：水印 · 拼接 · 菜鸟查询",
-                    checked = state.displayPrefs.toolboxEnabled,
-                    onCheckedChange = viewModel::setToolboxEnabled,
-                    icon = HugeIcons.Toolbox,
-                    iconTone = SettingIconTone.Purple,
                 )
                 SettingSwitchRow(
                     title = "VPN / 代理检测",

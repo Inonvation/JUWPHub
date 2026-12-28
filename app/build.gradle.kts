@@ -214,6 +214,10 @@ dependencies {
     implementation("io.github.neoruaa.glasmio:glasmio-ui:0.1.7")
     implementation("io.github.kyant0:capsule:2.1.3")
 
+    // 侧栏设置里第三方应用卡片的拖动排序（设置 → 侧栏）：LazyColumn 手柄即拖、边缘自动滚动、
+    // 跨格用 animateItem 让位。Apache-2.0，声明见 THIRD_PARTY_NOTICES.md。
+    implementation("sh.calvin.reorderable:reorderable:3.1.0")
+
     implementation("com.squareup.retrofit2:retrofit:2.11.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     // 胖乖调试诊断用（BASIC 级，只打请求行不打 header，token/sign 不进日志）

@@ -463,11 +463,6 @@ class MeViewModel(private val repo: ScheduleRepository) : ViewModel() {
         viewModelScope.launch { repo.setFloatingNavBar(value) }
     }
 
-    /** 百宝箱开关（DESIGN §4.47）：默认开，关掉后今日页「+」菜单不显示这一行。 */
-    fun setToolboxEnabled(value: Boolean) {
-        viewModelScope.launch { repo.setToolboxEnabled(value) }
-    }
-
     /** VPN / 代理前置检测开关（DESIGN §4.52）。默认开；改完由 JuwApplication 的观察者即时应用。 */
     fun setVpnGuardEnabled(value: Boolean) {
         viewModelScope.launch { repo.setVpnGuardEnabled(value) }

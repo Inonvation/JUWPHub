@@ -490,9 +490,6 @@ class ScheduleRepository(
     /** 悬浮导航栏（DESIGN §4.22）：底栏半透明磨砂，课表背景图透到屏幕底部。默认关。 */
     suspend fun setFloatingNavBar(value: Boolean) = prefs.setFloatingNavBar(value)
 
-    /** 百宝箱开关（DESIGN §4.47）：今日页「+」下拉里的图片工具入口，默认开。 */
-    suspend fun setToolboxEnabled(value: Boolean) = prefs.setToolboxEnabled(value)
-
     /** 启动页（DESIGN §3.3）。重启应用后生效（读口径见 MainActivity 的启动期冻结）。 */
     suspend fun setStartPage(value: StartPage) = prefs.setStartPage(value)
 

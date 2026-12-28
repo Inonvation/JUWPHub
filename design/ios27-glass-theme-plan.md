@@ -398,7 +398,7 @@ JUWPHub 现在有苹果风的**配色和少数组件外壳**，还没有形成�
 - **验证**：单测 2602 全过；assembleDebug / assembleRelease 通过；release 17,861,648 字节（20MB 护栏）。真机截图：设置页、外观与交互页静止时返回钮为干净白圆，上滑后圆钮内透出被模糊的卡片内容；条款与声明弹窗为 Glasmio 玻璃面板。未验：底部弹层退场/拖拽/键盘时序、整窗捕获的性能、深色模式。
 ## 17. 2026-12-28 苹果风功能图标改用 SF Symbols 子集
 
-- **映射与资产**：scripts/sf-symbols-map.tsv（169 个 HugeIcons → 144 个 SF 规范名，映射源）→ scripts/trim-sf-symbols.ps1 从 glasmio-icons 0.1.7 AAR 裁出 app/src/main/assets/glasmio/sfcompose/{73.sfc,index.sfc,names.sfc}（约 1.0MB；AAR 的 0..72 切片在 app/build.gradle.kts 的 ignoreAssetsPatterns 排除，index/names 由 app main assets 同名覆盖）。生成的 ui/theme/apple/AppleSymbolNames.kt 与映射表同源，AppleSymbolNamesTest 钉住 169 / 144。
+- **映射与资产**：scripts/sf-symbols-map.tsv（171 个 HugeIcons → 145 个 SF 规范名，映射源；2026-12-29 加 GripVertical → line.3.horizontal、SidebarLeft01 → sidebar.left）→ scripts/trim-sf-symbols.ps1 从 glasmio-icons 0.1.7 AAR 裁出 app/src/main/assets/glasmio/sfcompose/{73.sfc,index.sfc,names.sfc}（约 1.0MB；AAR 的 0..72 切片在 app/build.gradle.kts 的 ignoreAssetsPatterns 排除，index/names 由 app main assets 同名覆盖）。生成的 ui/theme/apple/AppleSymbolNames.kt 与映射表同源，AppleSymbolNamesTest 钉住 171 / 145。
 - **统一入口**：ui/common/AppIcon.kt 的 AppIcon(imageVector, contentDescription, modifier, tint, size)——默认主题画 HugeIcons，苹果风按 ImageVector.name 查表画 SfIcon；没收录的矢量（Material Icons.*、底栏自绘实心图标）回退 Icon。92 个文件约 225 处 Icon(HugeIcons…) 调用点已换成 AppIcon，Modifier.size(N.dp) 的调用点同时传 size = N.dp。
 - **光学缩放**：SF 字形墨迹几乎撑满槽位，HugeIcons 视口自带留白；实测 18dp 槽位 chevron 墨迹 16.4dp vs 9.8dp。AppIcon 里普通符号按 0.8、chevron.* 按 0.62 缩小字形（槽位不变），与迁移前视觉大小对齐。
 - **箭头映射**：ArrowLeft01 → chevron.left、ArrowRight01 → chevron.right、ArrowLeft02 → chevron.backward，返回钮与列表行尾箭头按 iOS 的 chevron 画。

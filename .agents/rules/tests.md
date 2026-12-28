@@ -9,9 +9,10 @@
 (Get-ChildItem -Recurse app\src\test -Filter *.kt | Select-String -Pattern '@Test').Count
 ```
 
-只跑一类 / 一个用例（改一处时先跑它，最后再跑全量）：
+只跑一类 / 一个用例（改一处时先跑它，最后再跑全量；先按 `AGENTS.md`「常用命令」切到 JDK 21）：
 
 ```powershell
+$env:JAVA_HOME = 'D:\Android studio\jbr'
 .\gradlew.bat :app:testDebugUnitTest --offline --tests "edu.jxslu.schedule.domain.WeeksTextTest"
 ```
 
@@ -65,6 +66,7 @@ JSON（2026-10-07 抓的 2026-2027-1 页面，老师姓名已替换为「某老�
 `ScholarProgressParserTest`（学业完成情况 HTML：**按表头名映射**/三个维度的不同列集合/iconfont 实体与标签清理）、
 `AutoSyncRulesTest`（自动导入闸门：首次立即抓/间隔内跳过/脏日期/时钟回拨）、
 `ShortcutsTest`（快捷方式：拉起口径/表单校验/预设表/JSON 兜底/列表操作）、
+`SidebarAppsTest`（侧栏第三方应用：默认全开 / 关闭落隐藏区 / 重新开启追加到可见区最底部 / 拖动排序越界原样返回 / normalize 丢未知与重复 id、新应用补末尾）、
 `QuickScanTest`（今日页扫一扫归类：车身码形态与补前缀/别家码就地拦下/未知内容仍给 U净/空内容按取消）、
 `JwHttpSessionTest`（检测登录链路：重定向解析参数顺序、IPv4 优先 DNS、**登录页不算会话**）、
 `EbikeQrTest`（共享单车出码：URL 拼装/车号校验/BitMatrix 参数/最近车号序列化）、

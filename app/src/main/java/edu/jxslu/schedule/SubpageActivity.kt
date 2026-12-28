@@ -12,6 +12,7 @@ import edu.jxslu.schedule.ui.me.DataSettingsScreen
 import edu.jxslu.schedule.ui.me.JwAccountScreen
 import edu.jxslu.schedule.ui.me.ReminderSettingsScreen
 import edu.jxslu.schedule.ui.me.ShortcutSettingsScreen
+import edu.jxslu.schedule.ui.me.SidebarSettingsScreen
 import edu.jxslu.schedule.ui.me.WidgetSettingsScreen
 import edu.jxslu.schedule.ui.me.hub.AboutUpdateScreen
 import edu.jxslu.schedule.ui.me.hub.AccountsHubScreen
@@ -156,6 +157,8 @@ enum class SubpageScreen {
     JW_ACCOUNT,
     /** 设置 → 外观与交互（主题 · 字体 · 导航，DESIGN §3.3） */
     APPEARANCE_SETTINGS,
+    /** 设置 → 外观与功能 → 侧栏（第三方应用顺序与显示开关，DESIGN §3.1） */
+    SIDEBAR_SETTINGS,
     /** 设置 → 课表（学期 · 作息，DESIGN §3.3） */
     TIMETABLE_HUB,
     /** 设置 → 提醒 → 免扰时段（预置夜间/午休 · 可编辑，时段内通知推迟补发，DESIGN §3.7，2026-10-07） */
@@ -457,6 +460,9 @@ class SubpageActivity : ComponentActivity() {
                     initialWeek = focusItemId?.toIntOrNull(),
                 )
             SubpageScreen.APPEARANCE_SETTINGS -> AppearanceSettingsScreen(
+                onBack = onBack,
+            )
+            SubpageScreen.SIDEBAR_SETTINGS -> SidebarSettingsScreen(
                 onBack = onBack,
             )
             // 天气（DESIGN §3.29）：详情与设置各自独立窗口，与其它二级页同规格

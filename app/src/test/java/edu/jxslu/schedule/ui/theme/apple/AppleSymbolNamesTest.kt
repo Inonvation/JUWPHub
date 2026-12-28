@@ -17,7 +17,7 @@ import java.util.zip.GZIPInputStream
 class AppleSymbolNamesTest {
     @Test
     fun coversEveryHugeIconsName() {
-        assertEquals(169, AppleSymbolNames.size)
+        assertEquals(171, AppleSymbolNames.size)
     }
 
     @Test
@@ -31,7 +31,7 @@ class AppleSymbolNamesTest {
 
     @Test
     fun distinctSymbolCountMatchesTrimmedAssets() {
-        assertEquals(144, AppleSymbolNames.values.toSet().size)
+        assertEquals(145, AppleSymbolNames.values.toSet().size)
     }
 
     @Test

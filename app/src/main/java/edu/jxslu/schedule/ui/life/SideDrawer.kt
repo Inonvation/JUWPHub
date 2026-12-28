@@ -47,6 +47,7 @@ import edu.jxslu.schedule.ui.common.rememberAppSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -73,10 +74,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import edu.jxslu.schedule.Graph
 import edu.jxslu.schedule.R
+import edu.jxslu.schedule.data.prefs.sidebarLayout
 import edu.jxslu.schedule.data.ujing.UjingHouseStore
 import edu.jxslu.schedule.data.ujing.UjingRepository
 import edu.jxslu.schedule.domain.AccountMask
 import edu.jxslu.schedule.domain.MoneyFormat
+import edu.jxslu.schedule.domain.SidebarApp
+import edu.jxslu.schedule.domain.SidebarLayout
 import edu.jxslu.schedule.domain.ShortcutSettings
 import edu.jxslu.schedule.ui.campus.CampusCardViewModel
 import edu.jxslu.schedule.ui.campus.CampusWatchCancelBus
@@ -279,6 +283,9 @@ fun SideDrawerContent(
     // 百宝箱总开关（设置 → 功能）：2026-10-22 顶栏「+」删除后，入口只剩侧栏这一行，
     // 开关必须继续生效——关掉时整行不渲染（不是置灰）。
     val toolboxEnabled by prefs.toolboxEnabled.collectAsStateWithLifecycle(initialValue = true)
+    // 第三方应用的顺序与显示（设置 → 侧栏）：同一条偏好流，侧栏常驻组合，改完即生效。
+    val sidebarLayout by remember { prefs.sidebarLayout }
+        .collectAsStateWithLifecycle(initialValue = SidebarLayout.Default)
     val balance by campusVm.balance.collectAsStateWithLifecycle()
     val balanceLoaded by campusVm.balanceLoaded.collectAsStateWithLifecycle()
     // 到账等待标识（2026-10-22）：旧生活页钱包卡的状态文案随页面删除，挪到侧栏钱包区。
@@ -473,48 +480,55 @@ fun SideDrawerContent(
                         onClick = onOpenCampusAccount,
                     )
                     // 快趣/胖乖/趣智/U净/问渠五行走**官方品牌图标**（2026-10-21 用户口径）：
-                    // 位图自带彩色底，视觉体量比线性图标大，槽位取 24dp（线性 22dp）保持行内平衡
-                    DrawerRow(
-                        label = "快趣出行",
-                        brandIcon = R.drawable.ic_brand_kqcx,
-                        active = serviceActive.ride,
-                        onClick = onOpenRide,
-                    )
+                    // 位图自带彩色底，视觉体量比线性图标大，槽位取 24dp（线性 22dp）保持行内平衡。
+                    // 顺序与显示由设置 → 侧栏决定（默认全开、按此顺序）；隐藏项整行不渲染。
                     // 三张卡（2026-10-21 用户口径）：**行本体直接进二级页**，右侧状态 / 余额
                     // 才开原来的入口弹窗——「看状态」与「进页操作」是两个动作，不再让
                     // 整行都落在弹窗上。U净 无登录 / 无收藏店时右侧没有状态文字，但箭头
                     // 仍是入口（在案订单 / 扫码），命中区按 48dp 给足；数据侧等登录才拉。
-                    DrawerRow(
-                        label = "胖乖生活",
-                        brandIcon = R.drawable.ic_brand_pangguai,
-                        trailing = waterBalance,
-                        active = serviceActive.water,
-                        onClick = onOpenWater,
-                        onTrailingClick = onOpenWaterSheet,
-                    )
-                    DrawerRow(
-                        label = "趣智校园",
-                        brandIcon = R.drawable.ic_brand_qzxy,
-                        trailing = qzxyBalance,
-                        active = serviceActive.qzxy,
-                        onClick = onOpenQzxy,
-                        onTrailingClick = onOpenQzxySheet,
-                    )
-                    DrawerRow(
-                        label = "U净",
-                        brandIcon = R.drawable.ic_brand_ujing,
-                        trailing = ujingFreeText,
-                        trailingLoading = ujingFreeLoading,
-                        active = serviceActive.ujing,
-                        onClick = onOpenUjing,
-                        onTrailingClick = onOpenUjingSheet,
-                    )
-                    DrawerRow(
-                        label = "问渠 · 志愿服务",
-                        brandIcon = R.drawable.ic_brand_wenqu,
-                        trailing = wenquHours,
-                        onClick = onOpenWenqu,
-                    )
+                    sidebarLayout.visible.forEach { app ->
+                        key(app) {
+                            when (app) {
+                                SidebarApp.KQCX -> DrawerRow(
+                                    label = app.label,
+                                    brandIcon = R.drawable.ic_brand_kqcx,
+                                    active = serviceActive.ride,
+                                    onClick = onOpenRide,
+                                )
+                                SidebarApp.PANG_GUAI -> DrawerRow(
+                                    label = app.label,
+                                    brandIcon = R.drawable.ic_brand_pangguai,
+                                    trailing = waterBalance,
+                                    active = serviceActive.water,
+                                    onClick = onOpenWater,
+                                    onTrailingClick = onOpenWaterSheet,
+                                )
+                                SidebarApp.QZXY -> DrawerRow(
+                                    label = app.label,
+                                    brandIcon = R.drawable.ic_brand_qzxy,
+                                    trailing = qzxyBalance,
+                                    active = serviceActive.qzxy,
+                                    onClick = onOpenQzxy,
+                                    onTrailingClick = onOpenQzxySheet,
+                                )
+                                SidebarApp.UJING -> DrawerRow(
+                                    label = app.label,
+                                    brandIcon = R.drawable.ic_brand_ujing,
+                                    trailing = ujingFreeText,
+                                    trailingLoading = ujingFreeLoading,
+                                    active = serviceActive.ujing,
+                                    onClick = onOpenUjing,
+                                    onTrailingClick = onOpenUjingSheet,
+                                )
+                                SidebarApp.WENQU -> DrawerRow(
+                                    label = app.label,
+                                    brandIcon = R.drawable.ic_brand_wenqu,
+                                    trailing = wenquHours,
+                                    onClick = onOpenWenqu,
+                                )
+                            }
+                        }
+                    }
                 }
                 DrawerSection("学习") {
                     DrawerRow("笔记 · 课件", HugeIcons.Book01, onClick = onOpenNotes)

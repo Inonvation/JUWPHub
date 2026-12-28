@@ -97,13 +97,13 @@ Get-ChildItem -Recurse -Include *.md,*.kt | Select-String -Pattern '<旧说法>'
 
 | 项 | 现值 |
 |----|------|
-| Gradle Wrapper | **9.6.0**（JDK 21，JBR 21 可用） |
+| Gradle Wrapper | **9.6.0**。跑 Gradle 必须 JDK 21：本机在 `D:\Android studio\jbr`（OpenJDK 21.0.10）。默认 `JAVA_HOME` 是 JDK 17（`C:\Program Files\Microsoft\jdk-17.0.19.10-hotspot`），能编译，但带 Glasmio / capsule 的单测会报 `UnsupportedClassVersionError`（class file 65.0 vs 61.0），见「常用命令」 |
 | AGP | **9.4.1**（内置 Kotlin + 新 DSL；`android.builtInKotlin=true` / `android.newDsl=true`） |
 | Kotlin | **2.5.0**（compose / serialization 同版本；KSP `2.3.16`） |
 | SDK 档位 | minSdk **31** / compileSdk **37.1** / targetSdk **36**（Android 12+）。compileSdk 37.1 是 Glasmio 0.1.7 AAR 的 `minCompileSdk` 下限；本机需装 `platforms/android-37.1`。Android 12/12L 上 Glasmio 强制关闭 Liquid Glass、强制降低透明度并首次启动弹一次兼容提示 |
 | AndroidX core | **1.20.0**（compileSdk 37.1 后可升，旧的 1.18 上限已解除） |
 | Room | **2.8.5**（KSP 2.3.16 / Kotlin 2.5；DB 仍 v22，不动迁移） |
-| 仿 iOS 主题 | Glasmio 0.1.7（`glasmio-ui`，Apache-2.0）+ capsule 2.1.3；`GlasmioTheme` 接入 `JuwRoot`；苹果风功能图标用 SF Symbols 子集（169 个 HugeIcons → 144 个 SF 符号，约 1.0MB，`scripts/trim-sf-symbols.ps1` 裁剪；不打包 SF Pro 字体）；许可见 `THIRD_PARTY_NOTICES.md` 与 `third_party/` |
+| 仿 iOS 主题 | Glasmio 0.1.7（`glasmio-ui`，Apache-2.0）+ capsule 2.1.3；`GlasmioTheme` 接入 `JuwRoot`；苹果风功能图标用 SF Symbols 子集（171 个 HugeIcons → 145 个 SF 符号，约 1.0MB，`scripts/trim-sf-symbols.ps1` 裁剪；不打包 SF Pro 字体）；许可见 `THIRD_PARTY_NOTICES.md` 与 `third_party/` |
 | Room DB | **v22**。表：`courses`（含 `kind` / `remark` / `timetableId`）、`time_slots`、`semester_config`、`timetables`（v14 起 `term` 列记数据学期，是详情查教材的钥匙）、`scores`、`scholar_groups` / `scholar_courses`（学业完成情况，v13）、`ykt_turnovers`（v15 起 `fromAccount` / `accType` 记交易账户，消费流水「充值到哪」的钥匙）、`notes`、`homework`、`power_readings`（含 `roomId` 数字 id 与 `roomName` 房号显示名，两者别混用）、`textbooks`（教材，v14，挂 courseName 带 term）、`ride_records`（本机骑行记录，v16，只记本机用车那条链路；2026-11-05 起账号页不再展示，自动还车对账仍在用）、`course_selections`（选课记录，v17，按学期替换，DESIGN §4.35）、`inbox_messages`（收件箱，v18，§4.38）、`date_overrides`（日期覆盖：调休 / 停课，v19，§4.40）、`curriculum_courses`（培养方案课程设置，v20，§4.41）、`kqcx_orders`（快趣服务端订单缓存，v21，主键是业务键、不是自增 id，§4.32）、`announcement_notices` / `announcement_releases` / `announcement_meta`（公告与版本日志，v22，只增不删，§4.53）。迁移逐级 `ALTER TABLE` / `CREATE TABLE`，**禁止**改 destructive；实体 `@Index` 必须与迁移 `CREATE INDEX` 对齐，漏声明会迁移校验崩溃；**实体带 Kotlin 默认值的列，迁移建表必须写 `DEFAULT`**（v7→v8 remark、v11→v12 roomName、v13→v14 教材展示列同坑；v19 的 `note` 特意不给 Kotlin 默认值来绕开这条） |
 | 作息表 | **11 小节**（每节 40 分钟，大节内 5 分钟、大节之间 20 分钟换教室），见 DESIGN §3.5 |
 | 课表网格 | 行号 = **小节号 1–11**（不是大节号）；`Course.startSection/endSection` 也是小节号 |
@@ -120,7 +120,18 @@ Get-ChildItem -Recurse -Include *.md,*.kt | Select-String -Pattern '<旧说法>'
 
 ## 常用命令
 
+**本机环境（2026-12-29 实测）**：
+
+- `GRADLE_USER_HOME = E:\DevCache\gradle`：Gradle 依赖与缓存都在这里，不在 `C:\Users\cy\.gradle`
+  （那里只有一份旧缓存）。`scripts/trim-sf-symbols.ps1` 会按 `GRADLE_USER_HOME` 自动找
+  `glasmio-icons` AAR，不用传 `-AarPath`。
+- 默认 `JAVA_HOME` 是 JDK 17：能编译，但带 Glasmio / capsule 的单测会报
+  `UnsupportedClassVersionError`（class file 65.0 vs 61.0）。**每个新 shell 跑 Gradle 前先切
+  Android Studio 自带的 JBR 21**：`$env:JAVA_HOME = 'D:\Android studio\jbr'`。
+
 ```powershell
+# 默认 JAVA_HOME 是 JDK 17，单测会报 UnsupportedClassVersionError；先切 JBR 21（新 shell 要重设）
+$env:JAVA_HOME = 'D:\Android studio\jbr'
 # 构建 + 测试（本机依赖已齐备，加 --offline 后秒级完成）
 .\gradlew.bat :app:testDebugUnitTest :app:assembleDebug --offline
 # 只跑一类（改一处时先跑它，最后再跑全量）
