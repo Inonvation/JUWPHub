@@ -39,9 +39,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -74,6 +71,7 @@ import edu.jxslu.schedule.data.repo.ScoreSync
 import edu.jxslu.schedule.domain.ScoreCalculator
 import edu.jxslu.schedule.domain.ScoreGroups
 import edu.jxslu.schedule.ui.common.AppNoticeVisuals
+import edu.jxslu.schedule.ui.common.AppSegmentedControl
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
 import edu.jxslu.schedule.domain.ScoreRecord
 import edu.jxslu.schedule.domain.ScoreSortMode
@@ -514,28 +512,18 @@ private fun ScoreFilterCard(
                 fadeOut(Motion.state()),
         ) {
             Column(modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    SegmentedButton(
-                        selected = !groupByYear,
-                        onClick = {
-                            if (groupByYear) {
-                                haptics.toggle()
-                                onGroupByYearChange(false)
-                            }
-                        },
-                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                    ) { Text("按学期") }
-                    SegmentedButton(
-                        selected = groupByYear,
-                        onClick = {
-                            if (!groupByYear) {
-                                haptics.toggle()
-                                onGroupByYearChange(true)
-                            }
-                        },
-                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                    ) { Text("按学年") }
-                }
+                AppSegmentedControl(
+                    options = listOf("按学期", "按学年"),
+                    selectedIndex = if (groupByYear) 1 else 0,
+                    onSelect = { index ->
+                        val byYear = index == 1
+                        if (byYear != groupByYear) {
+                            haptics.toggle()
+                            onGroupByYearChange(byYear)
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 Spacer(Modifier.height(8.dp))
                 // 两种分组的 chips 同高（单行 chip），所以只做淡入淡出，不引 SizeTransform
                 Crossfade(

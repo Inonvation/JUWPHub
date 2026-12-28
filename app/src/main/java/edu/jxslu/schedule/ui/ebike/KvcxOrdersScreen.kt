@@ -18,9 +18,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import edu.jxslu.schedule.ui.common.AppFilterChip as FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -43,6 +40,7 @@ import edu.jxslu.schedule.domain.MoneyFormat
 import edu.jxslu.schedule.domain.RideRecord
 import edu.jxslu.schedule.ui.common.AppCard
 import edu.jxslu.schedule.ui.common.AppInfoDialog
+import edu.jxslu.schedule.ui.common.AppSegmentedControl
 import edu.jxslu.schedule.ui.common.LabelValueRow
 import edu.jxslu.schedule.ui.common.EmptyHint
 import edu.jxslu.schedule.ui.common.FooterDisclaimer
@@ -260,26 +258,20 @@ private fun FilterRow(onlyPaid: Boolean, count: Int, totalCents: Long, onToggle:
 /** 车型分档：官方历史订单页的两个 tab（`deviceType` 1 / 2）。 */
 @Composable
 private fun DeviceTabs(deviceType: Int, onSelect: (Int) -> Unit) {
-    SingleChoiceSegmentedButtonRow(
+    // 紧凑档：36dp 高、labelMedium、不显示选中对勾（与缴费账单页同口径）
+    AppSegmentedControl(
+        options = listOf("电单车", "单车"),
+        selectedIndex = if (deviceType == KvcxOrdersViewModel.DEVICE_EBIKE) 0 else 1,
+        onSelect = { index ->
+            onSelect(
+                if (index == 0) KvcxOrdersViewModel.DEVICE_EBIKE else KvcxOrdersViewModel.DEVICE_BIKE,
+            )
+        },
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 4.dp),
-    ) {
-        listOf(
-            KvcxOrdersViewModel.DEVICE_EBIKE to "电单车",
-            KvcxOrdersViewModel.DEVICE_BIKE to "单车",
-        ).forEachIndexed { index, (value, label) ->
-            SegmentedButton(
-                selected = deviceType == value,
-                onClick = { onSelect(value) },
-                // 不显示选中对勾：选中段自带填充色（与缴费账单页同口径）
-                icon = {},
-                shape = SegmentedButtonDefaults.itemShape(index = index, count = 2),
-                label = { Text(label, style = MaterialTheme.typography.labelMedium) },
-                modifier = Modifier.height(36.dp),
-            )
-        }
-    }
+        compact = true,
+    )
 }
 
 /**

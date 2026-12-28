@@ -25,7 +25,7 @@ import androidx.compose.material3.CardDefaults
 import edu.jxslu.schedule.ui.common.AppDropdownMenu as DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
+import edu.jxslu.schedule.ui.common.AppFilledTonalButton as FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton

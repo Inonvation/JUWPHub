@@ -338,3 +338,32 @@ JUWPHub 现在有苹果风的**配色和少数组件外壳**，还没有形成�
 
 - Kyant0 上游组件源码（2026-12-25 读取）：[LiquidToggle.kt](https://github.com/Kyant0/AndroidLiquidGlass/blob/kmp/app/src/commonMain/kotlin/com/kyant/backdrop/catalog/components/LiquidToggle.kt)、[LiquidButton.kt](https://github.com/Kyant0/AndroidLiquidGlass/blob/kmp/app/src/commonMain/kotlin/com/kyant/backdrop/catalog/components/LiquidButton.kt)、[InteractiveHighlight.kt](https://github.com/Kyant0/AndroidLiquidGlass/blob/kmp/app/src/commonMain/kotlin/com/kyant/backdrop/catalog/utils/InteractiveHighlight.kt)
 - 本项目 vendored 库：pp/src/main/java/com/kyant/backdrop/（backdrop 1.0.6，Apache-2.0，见 	hird_party/kyant-backdrop/README.md）
+
+## 13. 2026-12-28 接入 Glasmio 0.1.7 与缺口补齐
+
+> 工具链升级（Gradle 9.6.0 / AGP 9.4.1 / Kotlin 2.5.0 / Compose BOM 2026.12.00）后，§8 里「不直接上 Glasmio」的结论作废：主题壳改走 `GlasmioTheme`，开关 / 分段控件 / 兼容弹窗改走 Glasmio 组件；minSdk 31、compileSdk 37.1。许可见仓库根 `THIRD_PARTY_NOTICES.md`。
+
+### 13.1 已接入的 Glasmio 组件
+
+- `GlasmioTheme` + `GlasmioShapes`（`ui/theme/apple/AppleTheme.kt`）
+- `GlasmioSwitch`（`ui/common/AppSwitch.kt`）
+- `GlasmioSegmentedControl`（`ui/common/AppleSegmentedControl.kt`）
+- `GlasmioAlertDialog`（`MainActivity.kt` 的 Android 12 兼容提示）
+
+### 13.2 本轮补齐的缺口
+
+- **分段控件**：新增 `ui/common/AppSegmentedControl.kt`——苹果风走 `AppleSegmentedControl`（Glasmio），默认主题仍走 M3 `SingleChoiceSegmentedButtonRow`；`compact` 档保留原来的「36dp 高 + labelMedium + 无选中对勾」。迁移 8 个文件 9 处：`AiChatScreen`、`AiProposalCard`（标签行内给 148dp 固定宽，Glasmio 控件会按可用宽等分）、`KvcxOrdersScreen`、`PowerBillScreen`、`PowerUsagePanel`、`ScoreScreen`、`WenquScreen`、`OnboardingScreen`（2 处）。同时 `AppleSegmentedControl` 补上 `height` / `enabled` 透传：Glasmio 默认 32dp，不传会丢掉公告页 48dp 与设置行 36dp 的口径。
+- **FilledTonalButton**：`ui/common/AppButtons.kt` 新增 `AppFilledTonalButton`（苹果风 `fillSecondary` 底 + `labelPrimary`），替换 `AccountCards.kt`、`TimetableManageScreen.kt` 共 3 处直接 M3 调用。
+- **涟漪**：`AppleTheme` 提供 `LocalRippleConfiguration = null`，M3 组件内部的 `ripple()`（`IconButton` 等 77 个文件）在苹果风下不再绘制；侧栏 4 处自建 `clickable(interactionSource = …)` 改用 `ui/common/AppPressable.kt` 的 `appIndication()`（苹果风 null，默认主题原样 `LocalIndication.current`）。
+
+### 13.3 仍未迁移（有意保留）
+
+- 底栏 `AppleTabBar`、顶层玻璃顶栏 `AppleTopGlass`、`AppleChrome` 仍走 vendored Kyant Backdrop：Glasmio 的 `GlasmioTabBar` 依赖 SF Symbols（已明确不打包），`GlassBottomBar` / `IosToolbars` 未评估。
+- 公共浮层与控件（`AppAlertDialog` / `AppModalBottomSheet` / `AppSlider` / `AppCheckbox` / `AppRadioButton` / `AppTextField` / `AppChip` / `AppleButton`）仍是 M3 换色或自绘；Glasmio 的 `GlasmioSlider`、`GlasmioDatePicker`、`GlasmioCalendarView`、`IosSheets`、`IosLists`、`IosMenus`、`IosInputs`、`GlasmioSidebar` 等未用。
+- 下拉刷新（`PullToRefreshBox`）、行内加载指示器、`SideDrawer` 的整体布局与 Glance 桌面小组件不跟主题。
+
+### 13.4 验证
+
+- `:app:testDebugUnitTest` 2602 用例全过；`:app:assembleDebug` / `:app:assembleRelease` 通过；release 17,805,325 字节（17MB 护栏 17,825,792，余量 20,467）。
+- `scripts/check-motion-literals.ps1` 0 处字面量；`scripts/find_duplicate_kt.ps1` 无新增命中。
+- debug / release 均已装到真机（Android 17）启动，崩溃缓冲为空；观感待用户点验。

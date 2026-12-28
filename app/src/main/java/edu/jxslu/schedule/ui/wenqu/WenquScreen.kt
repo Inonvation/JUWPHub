@@ -36,9 +36,6 @@ import edu.jxslu.schedule.ui.common.AppOutlinedTextField as OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -74,6 +71,7 @@ import edu.jxslu.schedule.data.session.SessionService
 import edu.jxslu.schedule.domain.WenquRules
 import edu.jxslu.schedule.ui.common.AppCard
 import edu.jxslu.schedule.ui.common.AppNoticeVisuals
+import edu.jxslu.schedule.ui.common.AppSegmentedControl
 import edu.jxslu.schedule.ui.common.OneShotNoticeEffect
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
 import edu.jxslu.schedule.ui.common.AppSwitch
@@ -784,25 +782,15 @@ private fun HoursRow(state: WenquViewModel.UiState, onOpenRecords: () -> Unit) {
  * 四枚 chip 在 360dp 屏上会被裁掉最右边那枚（粗算约 400dp > 内容宽 328dp），
  * 「看不见的选项等于不存在」；分段件等宽、永远全在屏内，也不用滚。
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun StatusSegmented(status: Int?, onSelect: (Int?) -> Unit) {
     val options = remember { listOf(null, 1, 2, 3) }
-    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-        options.forEachIndexed { index, value ->
-            SegmentedButton(
-                selected = status == value,
-                onClick = { onSelect(value) },
-                shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size),
-                label = {
-                    Text(
-                        text = if (value == null) "全部" else WenquRules.statusLabel(value),
-                        maxLines = 1,
-                    )
-                },
-            )
-        }
-    }
+    AppSegmentedControl(
+        options = options.map { if (it == null) "全部" else WenquRules.statusLabel(it) },
+        selectedIndex = options.indexOf(status),
+        onSelect = { onSelect(options[it]) },
+        modifier = Modifier.fillMaxWidth(),
+    )
 }
 
 /**

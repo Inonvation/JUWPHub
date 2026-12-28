@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
@@ -149,6 +150,46 @@ fun AppOutlinedButton(
         contentPadding = contentPadding,
         defaultContainer = c.tint.copy(alpha = 0.12f),
         defaultContent = c.tint,
+        content = content,
+    )
+}
+
+/**
+ * M3 `FilledTonalButton` 的苹果风转接；苹果风对应 iOS 的灰色填充按钮（fillSecondary 底 + 主文字色），
+ * 与主按钮（tint 底）拉开层级，又不像 AppOutlinedButton 那样带蓝。
+ */
+@Composable
+fun AppFilledTonalButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    shape: Shape? = null,
+    colors: ButtonColors? = null,
+    contentPadding: PaddingValues? = null,
+    content: @Composable RowScope.() -> Unit,
+) {
+    if (!LocalAppleStyle.current) {
+        FilledTonalButton(
+            onClick = onClick,
+            modifier = modifier,
+            enabled = enabled,
+            shape = shape ?: ButtonDefaults.filledTonalShape,
+            colors = colors ?: ButtonDefaults.filledTonalButtonColors(),
+            contentPadding = contentPadding ?: ButtonDefaults.ContentPadding,
+            content = content,
+        )
+        return
+    }
+    val c = LocalAppleColors.current
+    AppleFilledButtonBox(
+        onClick = onClick,
+        modifier = modifier,
+        enabled = enabled,
+        shape = shape ?: CircleShape,
+        colors = colors,
+        contentPadding = contentPadding,
+        defaultContainer = c.fillSecondary,
+        defaultContent = c.labelPrimary,
         content = content,
     )
 }

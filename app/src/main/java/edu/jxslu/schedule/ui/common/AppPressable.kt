@@ -3,6 +3,8 @@ package edu.jxslu.schedule.ui.common
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Indication
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -17,6 +19,15 @@ import edu.jxslu.schedule.ui.theme.Motion
 import edu.jxslu.schedule.ui.theme.apple.AppleMotion
 import edu.jxslu.schedule.ui.theme.apple.LocalAppleColors
 import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
+
+/**
+ * 自建 `clickable` 的涟漪口径：苹果风不给 Material 涟漪（按压反馈由 [appPressable] 的底色或
+ * 调用方自己的缩放动画承担），默认主题原样返回 [LocalIndication.current]。
+ *
+ * 只给必须自己建 `clickable(interactionSource = …)` 的少数位置用（如侧栏按压缩放按钮）。
+ */
+@Composable
+fun appIndication(): Indication? = if (LocalAppleStyle.current) null else LocalIndication.current
 
 /**
  * 卡片 / 设置行 / 自定义按钮的统一点击入口。

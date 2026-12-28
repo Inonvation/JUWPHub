@@ -22,9 +22,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import edu.jxslu.schedule.ui.common.AppModalBottomSheet as ModalBottomSheet
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import edu.jxslu.schedule.ui.common.AppTextButton as TextButton
@@ -56,6 +53,7 @@ import edu.jxslu.schedule.ui.common.AppCard
 import edu.jxslu.schedule.ui.common.AppCardDivider
 import edu.jxslu.schedule.ui.common.LabelValueRow
 import edu.jxslu.schedule.ui.common.AppNoticeVisuals
+import edu.jxslu.schedule.ui.common.AppSegmentedControl
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
 import edu.jxslu.schedule.ui.common.BarChartItem
 import edu.jxslu.schedule.ui.common.InlineNoticeRow
@@ -147,26 +145,19 @@ fun PowerBillScreen(
         ) {
             // 两个分页：用电统计（本机读数差分）与充值账单（平台流水）——数据源完全不同，
             // 所以分页而不是同一条列表里换口径。用电统计在第一页、进页默认显示（2026-09-26）
-            SingleChoiceSegmentedButtonRow(
+            // 紧凑档：36dp 高、labelMedium、不显示选中对勾（与设置页分段控件同口径）
+            AppSegmentedControl(
+                options = listOf("用电统计", "充值账单"),
+                selectedIndex = if (showUsage) 0 else 1,
+                onSelect = {
+                    haptics.tap()
+                    showUsage = it == 0
+                },
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 4.dp),
-            ) {
-                listOf("用电统计", "充值账单").forEachIndexed { index, label ->
-                    SegmentedButton(
-                        selected = showUsage == (index == 0),
-                        onClick = {
-                            haptics.tap()
-                            showUsage = index == 0
-                        },
-                        // 不显示选中对勾：选中段自带填充色（与设置页分段控件同口径）
-                        icon = {},
-                        shape = SegmentedButtonDefaults.itemShape(index = index, count = 2),
-                        label = { Text(label, style = MaterialTheme.typography.labelMedium) },
-                        modifier = Modifier.height(36.dp),
-                    )
-                }
-            }
+                compact = true,
+            )
 
             // 指示器驻留口径见 ui/common/RefreshHold.kt（2026-11-05）：点亮只认 onRefresh，
             // busy 只续命——直接接 loading 会让「秒失败 / 逐请求抖动」漏成抽搐回弹。

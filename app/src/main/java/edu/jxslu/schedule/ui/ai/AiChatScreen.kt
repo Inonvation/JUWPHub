@@ -35,9 +35,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -68,6 +65,7 @@ import edu.jxslu.schedule.data.repo.AiImageStore
 import edu.jxslu.schedule.ui.common.AppCardRow
 import edu.jxslu.schedule.ui.common.AppConfirmDialog
 import edu.jxslu.schedule.ui.common.AppNoticeVisuals
+import edu.jxslu.schedule.ui.common.AppSegmentedControl
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
 import edu.jxslu.schedule.ui.common.DialogWindowFadeEffect
 import edu.jxslu.schedule.ui.common.ImageSource
@@ -515,18 +513,13 @@ private fun EngineSwitch(
 ) {
     val options = AiEngine.entries
     Column {
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            options.forEachIndexed { index, option ->
-                SegmentedButton(
-                    selected = engine == option,
-                    onClick = { onSelect(option) },
-                    enabled = enabled,
-                    shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size),
-                ) {
-                    Text(option.label, maxLines = 1)
-                }
-            }
-        }
+        AppSegmentedControl(
+            options = options.map { it.label },
+            selectedIndex = options.indexOf(engine),
+            onSelect = { onSelect(options[it]) },
+            modifier = Modifier.fillMaxWidth(),
+            enabled = enabled,
+        )
         Spacer(Modifier.height(4.dp))
         Text(
             when (engine) {

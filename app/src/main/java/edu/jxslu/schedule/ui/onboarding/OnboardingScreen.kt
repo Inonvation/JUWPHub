@@ -66,9 +66,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import edu.jxslu.schedule.ui.common.AppOutlinedTextField as OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import edu.jxslu.schedule.ui.common.AppTextButton as TextButton
@@ -134,6 +131,7 @@ import edu.jxslu.schedule.ui.common.InlineNoticeRow
 import edu.jxslu.schedule.ui.common.NoticeDialog
 import edu.jxslu.schedule.ui.common.NoticeFeedback
 import edu.jxslu.schedule.ui.common.NoticeTone
+import edu.jxslu.schedule.ui.common.AppSegmentedControl
 import edu.jxslu.schedule.ui.common.emphasizedText
 import edu.jxslu.schedule.ui.jwvw.JwImportResultBus
 import edu.jxslu.schedule.ui.theme.rememberAnimationsEnabled
@@ -1804,18 +1802,16 @@ private fun QiekjStep(
             }
             Spacer(Modifier.height(16.dp))
             StaggerIn(1) {
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    SegmentedButton(
-                        selected = !tokenMode,
-                        onClick = { tokenMode = false; notice = null; successMessage = null },
-                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                    ) { Text("短信验证码") }
-                    SegmentedButton(
-                        selected = tokenMode,
-                        onClick = { tokenMode = true; notice = null; successMessage = null },
-                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                    ) { Text("粘贴 Token") }
-                }
+                AppSegmentedControl(
+                    options = listOf("短信验证码", "粘贴 Token"),
+                    selectedIndex = if (tokenMode) 1 else 0,
+                    onSelect = {
+                        tokenMode = it == 1
+                        notice = null
+                        successMessage = null
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
             Spacer(Modifier.height(14.dp))
             StaggerIn(2) {
@@ -2095,23 +2091,16 @@ private fun QzxyStep(
             }
             Spacer(Modifier.height(16.dp))
             StaggerIn(1) {
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    SegmentedButton(
-                        selected = mode == QzxyMode.Password,
-                        onClick = { mode = QzxyMode.Password; notice = null; successMessage = null },
-                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3),
-                    ) { Text("密码") }
-                    SegmentedButton(
-                        selected = mode == QzxyMode.Sms,
-                        onClick = { mode = QzxyMode.Sms; notice = null; successMessage = null },
-                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3),
-                    ) { Text("短信验证码") }
-                    SegmentedButton(
-                        selected = mode == QzxyMode.Session,
-                        onClick = { mode = QzxyMode.Session; notice = null; successMessage = null },
-                        shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3),
-                    ) { Text("会话串") }
-                }
+                AppSegmentedControl(
+                    options = listOf("密码", "短信验证码", "会话串"),
+                    selectedIndex = mode.ordinal,
+                    onSelect = {
+                        mode = QzxyMode.entries[it]
+                        notice = null
+                        successMessage = null
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
             Spacer(Modifier.height(14.dp))
             StaggerIn(2) {

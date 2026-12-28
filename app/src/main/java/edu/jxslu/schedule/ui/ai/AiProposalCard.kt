@@ -57,10 +57,12 @@ import edu.jxslu.schedule.domain.ScheduleOverride
 import edu.jxslu.schedule.domain.ScheduleOverrides
 import edu.jxslu.schedule.domain.SemesterConfig
 import edu.jxslu.schedule.ui.common.AppCard
+import edu.jxslu.schedule.ui.common.AppSegmentedControl
 import edu.jxslu.schedule.ui.common.ChangeDetailLabels
 import edu.jxslu.schedule.ui.common.ScheduleChangeCard
 import edu.jxslu.schedule.ui.common.SkeletonBox
 import edu.jxslu.schedule.ui.theme.Motion
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
 import edu.jxslu.schedule.ui.theme.semanticColors
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Alert02
@@ -814,17 +816,28 @@ private fun PreviewBlock(
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
             modifier = Modifier.weight(1f),
         )
-        SingleChoiceSegmentedButtonRow {
-            listOf("应用前" to false, "应用后" to true).forEachIndexed { index, (label, after) ->
-                SegmentedButton(
-                    selected = showAfter == after,
-                    onClick = { showAfter = after },
-                    // 不显示选中对勾：选中段自带填充色（与用电面板分段控件同口径）
-                    icon = {},
-                    shape = SegmentedButtonDefaults.itemShape(index = index, count = 2),
-                    label = { Text(label, style = MaterialTheme.typography.labelMedium) },
-                    modifier = Modifier.height(36.dp),
-                )
+        if (LocalAppleStyle.current) {
+            // Glasmio 分段控件按可用宽度等分：挂在标签行里必须给固定宽，否则会挤掉左侧「课表预览」
+            AppSegmentedControl(
+                options = listOf("应用前", "应用后"),
+                selectedIndex = if (showAfter) 1 else 0,
+                onSelect = { showAfter = it == 1 },
+                modifier = Modifier.width(148.dp),
+                compact = true,
+            )
+        } else {
+            SingleChoiceSegmentedButtonRow {
+                listOf("应用前" to false, "应用后" to true).forEachIndexed { index, (label, after) ->
+                    SegmentedButton(
+                        selected = showAfter == after,
+                        onClick = { showAfter = after },
+                        // 不显示选中对勾：选中段自带填充色（与用电面板分段控件同口径）
+                        icon = {},
+                        shape = SegmentedButtonDefaults.itemShape(index = index, count = 2),
+                        label = { Text(label, style = MaterialTheme.typography.labelMedium) },
+                        modifier = Modifier.height(36.dp),
+                    )
+                }
             }
         }
     }

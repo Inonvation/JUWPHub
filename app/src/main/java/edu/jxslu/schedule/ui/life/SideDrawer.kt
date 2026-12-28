@@ -9,7 +9,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -87,6 +86,7 @@ import edu.jxslu.schedule.ui.common.NoticeTone
 import edu.jxslu.schedule.ui.common.ShortcutLauncher
 import edu.jxslu.schedule.ui.common.ShortcutPinner
 import edu.jxslu.schedule.ui.common.ShortcutSheet
+import edu.jxslu.schedule.ui.common.appIndication
 import edu.jxslu.schedule.ui.common.postNotice
 import edu.jxslu.schedule.ui.common.rememberResumeTick
 import edu.jxslu.schedule.ui.common.rememberSheetDismisser
@@ -675,7 +675,7 @@ private fun ScanCircle(onClick: () -> Unit) {
             .background(MaterialTheme.colorScheme.surface)
             .clickable(
                 interactionSource = interaction,
-                indication = LocalIndication.current,
+                indication = appIndication(),
                 onClickLabel = "扫一扫",
                 onClick = onClick,
             ),
@@ -913,7 +913,7 @@ private fun RechargeButton(
             .background(if (enabled) primary.copy(alpha = 0.10f) else primary.copy(alpha = 0.05f))
             .clickable(
                 interactionSource = interaction,
-                indication = LocalIndication.current,
+                indication = appIndication(),
                 enabled = enabled,
                 onClickLabel = "充值",
                 onClick = onClick,
@@ -1235,7 +1235,7 @@ private fun DrawerRow(
             .border(1.dp, borderColor, rowShape)
             .clickable(
                 interactionSource = interaction,
-                indication = LocalIndication.current,
+                indication = appIndication(),
                 onClickLabel = label,
                 onClick = onClick,
             )
@@ -1383,7 +1383,7 @@ private fun PaymentCodeEntry(onClick: () -> Unit) {
             .background(primary.copy(alpha = 0.10f))
             .clickable(
                 interactionSource = interaction,
-                indication = LocalIndication.current,
+                indication = appIndication(),
                 onClickLabel = "出示付款码",
                 onClick = onClick,
             )

@@ -2,6 +2,7 @@ package edu.jxslu.schedule.ui.theme.apple
 
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -97,6 +98,9 @@ internal fun AppleTheme(
         CompositionLocalProvider(
             LocalGlassBackdrop provides glassBackdrop,
             LocalContentColor provides colorScheme.onBackground,
+            // 苹果风不画 Material 涟漪（按压反馈由 appPressable 的底色 / 自带缩放承担）：
+            // 这里关掉 M3 组件内部 ripple()（IconButton、DropdownMenuItem 等）的绘制，默认主题不受影响。
+            LocalRippleConfiguration provides null,
             LocalAppleStyle provides true,
             LocalAppleColors provides colors,
             LocalAppleMaterialTier provides materialTier,
