@@ -1,19 +1,12 @@
 pluginManagement {
     repositories {
-        // 国内网络直连 dl.google.com 常被 TLS 重置；阿里云 Google 镜像同源，保留 google() 兜底。
-        // 该镜像不托管的构件（如 KSP 插件标记）在境外 IP 上会回 502，Gradle 把 5xx 当致命错误
-        // 直接中止解析、不会再试后面的仓库，所以只让它查 Google Maven 托管的 group。
-        maven("https://maven.aliyun.com/repository/google") {
-            content {
-                includeGroupByRegex("androidx\\..*")
-                includeGroupByRegex("com\\.android(\\..*)?")
-                includeGroupByRegex("com\\.google\\.android(\\..*)?")
-                includeGroupByRegex("com\\.google\\.testing\\.platform(\\..*)?")
-                includeGroupByRegex("com\\.google\\.prefab(\\..*)?")
-            }
+        // 阿里云镜像只给本机（国内网络）用：GitHub runner（境外 IP）上阿里云对不存在的构件回 502，
+        // Gradle 会把 5xx 当致命错误禁用整个仓库并中止解析（KSP 2.3.16 插件标记就这样解析失败），
+        // 所以 CI（GitHub Actions 设 CI=true）只走官方仓库。
+        if (System.getenv("CI").isNullOrBlank()) {
+            // 国内网络直连 dl.google.com 常被 TLS 重置；阿里云 Google 镜像同源，保留 google() 兜底。
+            maven("https://maven.aliyun.com/repository/google")
         }
-        // 阿里云 public 镜像同源 Maven Central（KSP 等 Central 构件从这里解析）。
-        maven("https://maven.aliyun.com/repository/public")
         google()
         mavenCentral()
         gradlePluginPortal()
@@ -23,16 +16,9 @@ pluginManagement {
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
-        maven("https://maven.aliyun.com/repository/google") {
-            content {
-                includeGroupByRegex("androidx\\..*")
-                includeGroupByRegex("com\\.android(\\..*)?")
-                includeGroupByRegex("com\\.google\\.android(\\..*)?")
-                includeGroupByRegex("com\\.google\\.testing\\.platform(\\..*)?")
-                includeGroupByRegex("com\\.google\\.prefab(\\..*)?")
-            }
+        if (System.getenv("CI").isNullOrBlank()) {
+            maven("https://maven.aliyun.com/repository/google")
         }
-        maven("https://maven.aliyun.com/repository/public")
         google()
         mavenCentral()
         maven("https://jitpack.io")
