@@ -7,24 +7,23 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.ui.platform.LocalLayoutDirection
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
+import edu.jxslu.schedule.ui.theme.apple.rememberAppleTopBarEdgeProgress
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
@@ -99,39 +98,6 @@ data class PageEmpty(
 )
 
 /**
- * 顶栏「刷新 / 重新导入」动作的统一形态（放在 [PageScaffold] 的 actions 槽里）。
- *
- * 原实现三种：图标置灰（选课中心）、换成 20dp 转圈（考试 / 学业 / 培养方案 / 实习基地）、
- * 什么都不变（天气 / 问渠是静默刷新）。这里统一前两种——[busy] 时换成转圈，
- * 让"点了有反应"成为默认行为；静默刷新那两页语义不同（保留旧内容），可继续自己写。
- */
-@Composable
-fun RowScope.PageRefreshAction(
-    busy: Boolean,
-    onClick: () -> Unit,
-    label: String = "刷新",
-) {
-    if (busy) {
-        // 固定 48dp 占位：忙碌时只换内容、不缩宽度，顶栏其它动作不会左右跳。
-        Box(
-            modifier = Modifier
-                .size(48.dp)
-                .align(Alignment.CenterVertically),
-            contentAlignment = Alignment.Center,
-        ) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(20.dp),
-                strokeWidth = 2.dp,
-            )
-        }
-    } else {
-        IconButton(onClick = onClick) {
-            Icon(Icons.Filled.Refresh, contentDescription = label)
-        }
-    }
-}
-
-/**
  * 列表型二级页骨架：顶栏 + 提示宿主 + [LazyColumn]（统一边距与间距）+ 加载/空态。
  *
  * 四件事由骨架保证，调用方不需要再写：
@@ -147,7 +113,8 @@ fun RowScope.PageRefreshAction(
  * ```
  * PageScaffold(
  *     title = "考试安排", onBack = onBack, snackbar = snackbar,
- *     actions = { PageRefreshAction(busy = busy, onClick = ::refresh) },
+ *     refreshing = busy,
+ *     onRefresh = { refresh() },
  *     loading = snapshot == null,
  *     loadingText = "正在读取考试安排",
  *     empty = if (rows.isEmpty()) PageEmpty("还没有考试安排", "…", "从教务更新", ::refresh) else null,
@@ -193,6 +160,81 @@ fun PageScaffold(
             state.firstVisibleItemIndex > 0 || state.firstVisibleItemScrollOffset > 0
         }
     }
+    // 苹果风（2026-12-28）：内容铺到顶栏下面，顶栏用 Glasmio 渐进模糊采样页面内容。
+    val pageContent: @Composable (Boolean, PaddingValues) -> Unit = { refreshable, pad ->
+        if (!loading && empty != null) {
+            PageStaticSlot(refreshable = refreshable) {
+                EmptyHint(
+                    title = empty.title,
+                    body = empty.body,
+                    actionLabel = empty.actionLabel,
+                    onAction = empty.onAction,
+                )
+            }
+        } else {
+            Crossfade(
+                targetState = loading,
+                modifier = Modifier.fillMaxSize(),
+                animationSpec = Motion.reveal(),
+                label = "pageLoading",
+            ) { isLoading ->
+                if (isLoading) {
+                    PageStaticSlot(refreshable = refreshable) {
+                        LoadingHint(loadingText, modifier = Modifier.fillMaxWidth())
+                    }
+                } else {
+                    LazyColumn(
+                        state = state,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = pad,
+                        verticalArrangement = Arrangement.spacedBy(spacing),
+                    ) {
+                        content()
+                    }
+                }
+            }
+        }
+    }
+    val refreshableContent: @Composable (Modifier, PaddingValues) -> Unit = { containerModifier, pad ->
+        if (onRefresh == null) {
+            Box(Modifier.fillMaxSize().then(containerModifier)) { pageContent(false, pad) }
+        } else {
+            val refreshHold = rememberRefreshHold(busy = refreshing)
+            PullToRefreshBox(
+                isRefreshing = refreshHold.isRefreshing,
+                onRefresh = {
+                    refreshHold.begin()
+                    onRefresh()
+                },
+                modifier = Modifier.fillMaxSize().then(containerModifier),
+            ) {
+                pageContent(true, pad)
+            }
+        }
+    }
+    if (LocalAppleStyle.current) {
+        val edge = rememberAppleTopBarEdgeProgress(state)
+        AppleScrollEdgeHost(
+            title = title,
+            onBack = onBack,
+            actions = actions,
+            progress = { edge.value },
+            modifier = modifier,
+            snackbar = snackbar,
+            floatingActionButton = floatingActionButton,
+        ) { inner ->
+            refreshableContent(
+                Modifier,
+                PaddingValues(
+                    start = contentPadding.calculateStartPadding(LocalLayoutDirection.current),
+                    top = contentPadding.calculateTopPadding() + inner.calculateTopPadding(),
+                    end = contentPadding.calculateEndPadding(LocalLayoutDirection.current),
+                    bottom = contentPadding.calculateBottomPadding(),
+                ),
+            )
+        }
+        return
+    }
     Scaffold(
         modifier = modifier,
         topBar = {
@@ -207,69 +249,7 @@ fun PageScaffold(
         snackbarHost = { AppSnackbarHost(snackbar) },
         floatingActionButton = floatingActionButton,
     ) { padding ->
-        // 骨架 → 内容交叉淡入（2026-11-06）。
-        //
-        // 为什么**只淡 loading ↔ content、不淡空态**：空态的文案随调用方状态变化
-        // （`empty = if (rows.isEmpty()) PageEmpty(…) else null`），把它也放进
-        // `Crossfade` 就得把 `PageEmpty` 当 targetState 带着走——退场那一帧调用方的
-        // `empty` 可能已经是 null，读它就是空指针；而拿它当状态又会让每次重组都新建
-        // 一个对象、把动画反复重启。空态本来也没有"骨架→内容"的语义，硬切即可。
-        //
-        // 判定顺序保持原样（loading 优先于 empty）：首帧两个条件可能同时成立，
-        // 先给"正在读取"才是对的。
-        val pageContent: @Composable (Boolean) -> Unit = { refreshable ->
-            if (!loading && empty != null) {
-                PageStaticSlot(refreshable = refreshable) {
-                    EmptyHint(
-                        title = empty.title,
-                        body = empty.body,
-                        actionLabel = empty.actionLabel,
-                        onAction = empty.onAction,
-                    )
-                }
-            } else {
-                // `Crossfade` 只做透明度：它把两屏叠在同一处、取较大者作为自身尺寸，两屏都是
-                // `fillMaxSize` 所以尺寸恒定，不会出现"内容高度跳一下"的布局动画（那正是
-                // `AnimatedContent` 默认 `SizeTransform` 会干的事，这里不用它）。
-                Crossfade(
-                    targetState = loading,
-                    modifier = Modifier.fillMaxSize(),
-                    animationSpec = Motion.reveal(),
-                    label = "pageLoading",
-                ) { isLoading ->
-                    if (isLoading) {
-                        PageStaticSlot(refreshable = refreshable) {
-                            LoadingHint(loadingText, modifier = Modifier.fillMaxWidth())
-                        }
-                    } else {
-                        LazyColumn(
-                            state = state,
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = contentPadding,
-                            verticalArrangement = Arrangement.spacedBy(spacing),
-                        ) {
-                            content()
-                        }
-                    }
-                }
-            }
-        }
-        if (onRefresh == null) {
-            Box(Modifier.fillMaxSize().padding(padding)) { pageContent(false) }
-        } else {
-            // 驻留口径同 PageScaffoldColumn：只有 onRefresh 能点亮，busy 只续命。
-            val refreshHold = rememberRefreshHold(busy = refreshing)
-            PullToRefreshBox(
-                isRefreshing = refreshHold.isRefreshing,
-                onRefresh = {
-                    refreshHold.begin()
-                    onRefresh()
-                },
-                modifier = Modifier.fillMaxSize().padding(padding),
-            ) {
-                pageContent(true)
-            }
-        }
+        refreshableContent(Modifier.padding(padding), contentPadding)
     }
 }
 
@@ -323,6 +303,47 @@ fun PageScaffoldColumn(
     onRefresh: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    if (LocalAppleStyle.current) {
+        val scrollState = rememberScrollState()
+        val edge = rememberAppleTopBarEdgeProgress(scrollState)
+        AppleScrollEdgeHost(
+            title = title,
+            onBack = onBack,
+            actions = actions,
+            progress = { edge.value },
+            modifier = modifier,
+            snackbar = snackbar,
+            floatingActionButton = floatingActionButton,
+        ) { inner ->
+            val column: @Composable (Modifier) -> Unit = { innerModifier ->
+                Column(
+                    modifier = innerModifier
+                        .fillMaxSize()
+                        .verticalScroll(scrollState)
+                        .padding(top = inner.calculateTopPadding())
+                        .padding(PageDefaults.ContentPadding),
+                    verticalArrangement = Arrangement.spacedBy(PageDefaults.CardSpacing),
+                    content = content,
+                )
+            }
+            if (onRefresh == null) {
+                column(Modifier)
+            } else {
+                val refreshHold = rememberRefreshHold(busy = refreshing)
+                PullToRefreshBox(
+                    isRefreshing = refreshHold.isRefreshing,
+                    onRefresh = {
+                        refreshHold.begin()
+                        onRefresh()
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    column(Modifier)
+                }
+            }
+        }
+        return
+    }
     Scaffold(
         modifier = modifier,
         topBar = {
