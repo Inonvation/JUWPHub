@@ -38,7 +38,8 @@ class CasSessionTest {
         SessionStatus.clearAutoLoginThrottle()
     }
 
-    private fun newSession(proxyActive: Boolean = false) = CasSession(
+    private fun newSession(proxyActive: Boolean = false, onLogout: suspend () -> Unit = {}) = CasSession(
+        onLogout = onLogout,
         vault = store,
         http = http,
         webCookies = web,
@@ -534,9 +535,11 @@ class CasSessionTest {
     fun logout_clearsCookieCredentialAndGate() = runBlocking {
         store.cas = SessionCredentials("1", "p")
         http.cookiePresent = true
-        val session = newSession()
+        var revoked = false
+        val session = newSession(onLogout = { revoked = true })
         session.ensureValid()
         session.logout()
+        assertTrue(revoked)
         assertFalse(http.cookiePresent)
         assertEquals(null, store.cas)
         assertEquals(0, store.gate.consecutiveCredentialFailures)

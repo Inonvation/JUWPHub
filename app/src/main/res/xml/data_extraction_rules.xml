@@ -19,6 +19,7 @@
         <exclude domain="sharedpref" path="secure_kqcx.xml" />
         <exclude domain="sharedpref" path="secure_ujing.xml" />
         <exclude domain="sharedpref" path="secure_ai.xml" />
+        <exclude domain="sharedpref" path="secure_mcp.xml" />
         <exclude domain="sharedpref" path="secure_wenqu.xml" />
         <exclude domain="sharedpref" path="secure_token.fallback.xml" />
         <exclude domain="sharedpref" path="secure_qzxy.fallback.xml" />
@@ -28,6 +29,7 @@
         <exclude domain="sharedpref" path="secure_kqcx.fallback.xml" />
         <exclude domain="sharedpref" path="secure_ujing.fallback.xml" />
         <exclude domain="sharedpref" path="secure_ai.fallback.xml" />
+        <exclude domain="sharedpref" path="secure_mcp.fallback.xml" />
         <exclude domain="sharedpref" path="secure_wenqu.fallback.xml" />
         <exclude domain="file" path="crash/" />
         <exclude domain="file" path="ujing_debug/" />
@@ -47,6 +49,7 @@
         <exclude domain="sharedpref" path="secure_kqcx.xml" />
         <exclude domain="sharedpref" path="secure_ujing.xml" />
         <exclude domain="sharedpref" path="secure_ai.xml" />
+        <exclude domain="sharedpref" path="secure_mcp.xml" />
         <exclude domain="sharedpref" path="secure_wenqu.xml" />
         <exclude domain="sharedpref" path="secure_token.fallback.xml" />
         <exclude domain="sharedpref" path="secure_qzxy.fallback.xml" />
@@ -56,6 +59,7 @@
         <exclude domain="sharedpref" path="secure_kqcx.fallback.xml" />
         <exclude domain="sharedpref" path="secure_ujing.fallback.xml" />
         <exclude domain="sharedpref" path="secure_ai.fallback.xml" />
+        <exclude domain="sharedpref" path="secure_mcp.fallback.xml" />
         <exclude domain="sharedpref" path="secure_wenqu.fallback.xml" />
         <exclude domain="file" path="crash/" />
         <exclude domain="file" path="ujing_debug/" />
