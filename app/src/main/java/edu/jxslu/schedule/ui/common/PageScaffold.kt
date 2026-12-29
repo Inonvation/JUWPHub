@@ -3,6 +3,7 @@ package edu.jxslu.schedule.ui.common
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -129,6 +130,10 @@ data class PageEmpty(
  * 下拉刷新（2026-12-24 补齐列表型骨架）：传了 [onRefresh] 才包一层 [PullToRefreshBox]，
  * 未传的页面一个像素都不变。刷新指示器驻留统一走 [rememberRefreshHold]；空态 / 加载态
  * 额外套一层可滚动容器，否则没有可滚动子节点就接不住下拉手势。
+ *
+ * [overlay]：盖在列表之上、顶栏与提示宿主之下的覆盖层（悬浮搜索等）。参数是内容区
+ * 需要额外避让的底部 insets——苹果风内容铺满整屏时是导航栏净空，默认主题已在
+ * Scaffold padding 里让过位，给 0。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -154,6 +159,7 @@ fun PageScaffold(
     contentPadding: PaddingValues = PageDefaults.ContentPadding,
     /** 卡片间距，默认 [PageDefaults.CardSpacing]（10dp）。同上：迁移时先传原值。 */
     spacing: Dp = PageDefaults.CardSpacing,
+    overlay: @Composable BoxScope.(PaddingValues) -> Unit = {},
     content: LazyListScope.() -> Unit,
 ) {
     val collapsed by remember(state) {
@@ -196,32 +202,37 @@ fun PageScaffold(
             }
         }
     }
-    val refreshableContent: @Composable (Modifier, PaddingValues, Dp) -> Unit = { containerModifier, pad, indicatorTop ->
-        if (onRefresh == null) {
-            Box(Modifier.fillMaxSize().then(containerModifier)) { pageContent(false, pad) }
-        } else {
-            val refreshHold = rememberRefreshHold(busy = refreshing)
-            val pullState = rememberPullToRefreshState()
-            PullToRefreshBox(
-                isRefreshing = refreshHold.isRefreshing,
-                onRefresh = {
-                    refreshHold.begin()
-                    onRefresh()
-                },
-                modifier = Modifier.fillMaxSize().then(containerModifier),
-                state = pullState,
-                indicator = {
-                    AppleRefreshIndicator(
-                        state = pullState,
-                        isRefreshing = refreshHold.isRefreshing,
-                        topInset = indicatorTop,
-                    )
-                },
-            ) {
-                pageContent(true, pad)
+    val refreshableContent: @Composable (Modifier, PaddingValues, Dp, PaddingValues) -> Unit =
+        { containerModifier, pad, indicatorTop, overlayInsets ->
+            if (onRefresh == null) {
+                Box(Modifier.fillMaxSize().then(containerModifier)) {
+                    pageContent(false, pad)
+                    overlay(overlayInsets)
+                }
+            } else {
+                val refreshHold = rememberRefreshHold(busy = refreshing)
+                val pullState = rememberPullToRefreshState()
+                PullToRefreshBox(
+                    isRefreshing = refreshHold.isRefreshing,
+                    onRefresh = {
+                        refreshHold.begin()
+                        onRefresh()
+                    },
+                    modifier = Modifier.fillMaxSize().then(containerModifier),
+                    state = pullState,
+                    indicator = {
+                        AppleRefreshIndicator(
+                            state = pullState,
+                            isRefreshing = refreshHold.isRefreshing,
+                            topInset = indicatorTop,
+                        )
+                    },
+                ) {
+                    pageContent(true, pad)
+                    overlay(overlayInsets)
+                }
             }
         }
-    }
     if (LocalAppleStyle.current) {
         val edge = rememberAppleTopBarEdgeProgress(state)
         AppleScrollEdgeHost(
@@ -242,6 +253,7 @@ fun PageScaffold(
                     bottom = contentPadding.calculateBottomPadding(),
                 ),
                 inner.calculateTopPadding(),
+                PaddingValues(bottom = inner.calculateBottomPadding()),
             )
         }
         return
@@ -260,7 +272,7 @@ fun PageScaffold(
         snackbarHost = { AppSnackbarHost(snackbar) },
         floatingActionButton = floatingActionButton,
     ) { padding ->
-        refreshableContent(Modifier.padding(padding), contentPadding, 0.dp)
+        refreshableContent(Modifier.padding(padding), contentPadding, 0.dp, PaddingValues(0.dp))
     }
 }
 

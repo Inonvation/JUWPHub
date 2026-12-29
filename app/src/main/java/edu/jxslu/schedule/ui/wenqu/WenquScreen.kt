@@ -19,8 +19,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -57,11 +55,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -82,6 +78,7 @@ import edu.jxslu.schedule.ui.common.AppSwitch
 import edu.jxslu.schedule.ui.common.appleEdgeInnerPadding
 import edu.jxslu.schedule.ui.common.appleEdgeOuterPadding
 import edu.jxslu.schedule.ui.common.EmptyHint
+import edu.jxslu.schedule.ui.common.FloatingSearch
 import edu.jxslu.schedule.ui.common.FooterDisclaimer
 import edu.jxslu.schedule.ui.common.LocalBottomBarClearance
 import edu.jxslu.schedule.ui.common.SessionExpiredNotice
@@ -96,14 +93,12 @@ import kotlinx.coroutines.launch
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Alert02
 import me.rerere.hugeicons.stroke.ArrowUp01
-import me.rerere.hugeicons.stroke.Cancel01
 import me.rerere.hugeicons.stroke.ChevronDown
 import me.rerere.hugeicons.stroke.ChevronRight
 import me.rerere.hugeicons.stroke.ChevronUp
 import me.rerere.hugeicons.stroke.Filter
 import me.rerere.hugeicons.stroke.HeartHandshake
 import me.rerere.hugeicons.stroke.Medal02
-import me.rerere.hugeicons.stroke.Search01
 import me.rerere.hugeicons.stroke.Settings01
 import me.rerere.hugeicons.stroke.Target01
 import edu.jxslu.schedule.data.prefs.setWenquGrabPinnedAlertedId
@@ -118,7 +113,8 @@ import edu.jxslu.schedule.data.prefs.setWenquGrabPinnedId
  * 已登录（两块）：
  * 1. **工时行**——一行放下工时数 + 星级 + 「记录 ›」入口（2026-10-11 收口：
  *    原先是整块大卡，占了首屏 1/6；记录入口也从设置页下钻提到了手边）；
- * 2. **可报名活动**——搜索行（常驻）+ 状态分段 + 条数/排序 + 活动卡列表，
+ * 2. **可报名活动**——状态分段 + 条数/排序 + 活动卡列表（搜索入口是右下角悬浮搜索钮
+ *    [FloatingSearch]），
  *    点卡片弹详情。筛选与排序的其余维度收进底部弹层（[WenquFilterSheet]）。
  *
  * 列表与搜索用的是**同一份全量快照**（`WenquRepository.activityIndex`）：进页抓一次、
@@ -158,9 +154,10 @@ fun WenquScreen(
     val haptics = rememberAppHaptics()
     // 检索框的文字放页面层：放 LazyColumn 的 item 里会随滚动被回收，滚回来就空了
     var searchText by rememberSaveable { mutableStateOf("") }
+    // 悬浮搜索：收起 = 右下角圆形按钮，点开向左展开成整条搜索栏（见 FloatingSearch）。
+    var searchExpanded by rememberSaveable { mutableStateOf(false) }
     val keyboard = LocalSoftwareKeyboardController.current
-    // 搜索框收起：清空按钮、键盘搜索键、滚动列表都收起键盘并失焦——
-    // 只 hide 键盘不清焦点的话，输入框还亮着，点它又会弹出来（2026-12-30 公告页同款反馈）。
+    // 滚动列表就收键盘：清焦点，否则输入框还亮着、点它又弹出来。
     val focusManager = LocalFocusManager.current
     val listState = rememberLazyListState()
     var filterSheetOpen by remember { mutableStateOf(false) }
@@ -190,7 +187,8 @@ fun WenquScreen(
         vm.search(searchText)
     }
 
-    // 一滚列表就收键盘：搜索完还顶着键盘看列表是多余的（键盘会一直占着半屏）
+    // 一滚列表就收键盘：搜索完还顶着键盘看列表是多余的（键盘会一直占着半屏）。
+    // 搜索栏本身不收起——收起的入口是栏尾的「收起」与返回键。
     LaunchedEffect(listState) {
         snapshotFlow { listState.isScrollInProgress }
             .collect { scrolling ->
@@ -213,10 +211,14 @@ fun WenquScreen(
         if (listState.firstVisibleItemIndex > 0) listState.scrollToItem(0)
     }
 
-    // 回到顶部按钮是贴底的悬浮件：它出现时把「提示卡让位」的量垫上，
+    // 回到顶部按钮 / 展开的搜索栏都是贴底的悬浮件：它们出现时把「提示卡让位」的量垫上，
     // 否则 Snackbar 会压在它上面（同底栏那套 `LocalBottomBarClearance` 口径）
     CompositionLocalProvider(
-        LocalBottomBarClearance provides if (showBackToTop) BACK_TO_TOP_CLEARANCE else 0.dp,
+        LocalBottomBarClearance provides when {
+            searchExpanded -> 88.dp
+            showBackToTop -> BACK_TO_TOP_CLEARANCE
+            else -> 0.dp
+        },
     ) {
         AppleEdgePage(
             title = "志愿服务",
@@ -287,68 +289,19 @@ fun WenquScreen(
                             start = 16.dp,
                             end = 16.dp,
                             top = 12.dp + if (apple) padding.calculateTopPadding() else 0.dp,
-                            bottom = 76.dp + if (apple) padding.calculateBottomPadding() else 0.dp,
+                            bottom = 76.dp +
+                                (if (apple) padding.calculateBottomPadding() else 0.dp) +
+                                (if (searchExpanded) 88.dp else 0.dp),
                         ),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                    // 工时行 + 搜索行 + 状态分段 + 条数/排序 +（被限制报名时的）说明，合成**一个** item。
+                    // 工时行 + 状态分段 + 条数/排序 +（被限制报名时的）说明，合成**一个** item。
                     // 合成一个是为了「头部只有一项」这件事稳：以后往头部加一行不会改变列表的
                     // item 计数（页面里若有按 item 下标定位的逻辑，靠这个前提）。
+                    // 搜索入口是右下角的 FloatingSearch，不占头部行。
                     item(key = "header") {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             HoursRow(state = state, onOpenRecords = onOpenRecords)
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                OutlinedTextField(
-                                    value = searchText,
-                                    onValueChange = { searchText = it },
-                                    modifier = Modifier.weight(1f),
-                                    singleLine = true,
-                                    shape = RoundedCornerShape(26.dp),
-                                    placeholder = {
-                                        Text(
-                                            text = "搜索活动 / 单位 / 地点",
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    },
-                                    leadingIcon = { AppIcon(HugeIcons.Search01, contentDescription = null) },
-                                    trailingIcon = {
-                                        if (searchText.isNotEmpty()) {
-                                            IconButton(onClick = {
-                                                // 清空 = 回浏览模式；浏览那串一直留着，不用重新请求
-                                                searchText = ""
-                                                vm.search("")
-                                                focusManager.clearFocus()
-                                            }) { AppIcon(HugeIcons.Cancel01, contentDescription = "清空") }
-                                        }
-                                    },
-                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                    keyboardActions = KeyboardActions(onSearch = {
-                                        keyboard?.hide()
-                                        vm.search(searchText)
-                                        focusManager.clearFocus()
-                                    }),
-                                )
-                                // 低频的两个开关与排序收在弹层里（见 [WenquFilterSheet] 的类注释）；
-                                // 角标 = 弹层里开着几项（状态不在其中——它在页面上就看得见）
-                                val sheetActive = listOf(state.appliedOnly, state.hideFull).count { it }
-                                BadgedBox(
-                                    badge = {
-                                        if (sheetActive > 0) {
-                                            Badge { Text("$sheetActive") }
-                                        }
-                                    },
-                                ) {
-                                    IconButton(onClick = { filterSheetOpen = true }) {
-                                        AppIcon(HugeIcons.Filter, contentDescription = "筛选与排序")
-                                    }
-                                }
-                            }
 
                             StatusSegmented(
                                 status = state.statusFilter,
@@ -383,6 +336,20 @@ fun WenquScreen(
                                         modifier = Modifier.size(16.dp),
                                         size = 16.dp,
                                     )
+                                }
+                                // 低频的两个开关与排序收在弹层里（见 [WenquFilterSheet] 的类注释）；
+                                // 角标 = 弹层里开着几项（状态不在其中——它在页面上就看得见）
+                                val sheetActive = listOf(state.appliedOnly, state.hideFull).count { it }
+                                BadgedBox(
+                                    badge = {
+                                        if (sheetActive > 0) {
+                                            Badge { Text("$sheetActive") }
+                                        }
+                                    },
+                                ) {
+                                    IconButton(onClick = { filterSheetOpen = true }) {
+                                        AppIcon(HugeIcons.Filter, contentDescription = "筛选与排序")
+                                    }
                                 }
                             }
 
@@ -469,7 +436,7 @@ fun WenquScreen(
 
                 // 「回到顶部」：列表是全量快照（上千条），滚下去之后回顶很费劲。
                 // 滚过一屏才出现；按下给一次触感，滚动本身带动画。
-                if (showBackToTop) {
+                if (showBackToTop && !searchExpanded) {
                     SmallFloatingActionButton(
                         onClick = {
                             haptics.tap()
@@ -477,12 +444,23 @@ fun WenquScreen(
                         },
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
-                            .padding(16.dp)
+                            // 让开右下角的悬浮搜索钮（56dp + 12dp 间距）。
+                            .padding(end = 16.dp, bottom = 16.dp + 68.dp)
                             .padding(bottom = if (apple) padding.calculateBottomPadding() else 0.dp),
                     ) {
                         AppIcon(HugeIcons.ArrowUp01, contentDescription = "回到顶部")
                     }
                 }
+
+                FloatingSearch(
+                    query = searchText,
+                    onQueryChange = { searchText = it },
+                    placeholder = "搜索活动 / 单位 / 地点",
+                    expanded = searchExpanded,
+                    onExpandedChange = { searchExpanded = it },
+                    bottomInset = if (apple) padding.calculateBottomPadding() else 0.dp,
+                    onSearch = { vm.search(searchText) },
+                )
             }
         }
     }

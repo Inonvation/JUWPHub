@@ -114,8 +114,10 @@
   都调 `CampusNoticeRepository.clearBodyCache()`——只清 `bodyText/attachments/imageCount`，**保留条目与已读状态**；
   整表删掉会让基线后的条目全部变回未读。`bodyCacheBytes()` 算当前占用（UTF-8 字节），`clearBodyCache()`
   返回清掉的字节数；`AppCacheCleaner.measure` 把这份占用算进去、`Result.freedBytes` 报释放了多少。
-- 搜索框失焦：尾部 × 清空并 `focusManager.clearFocus()`；切页签、列表滚动、点筛选 chip / 卡片也清焦点。
-  别只留输入框不给收起入口（2026-12-30 真机反馈：点开后无法取消聚焦）。
+- 标题搜索走 `FloatingSearch`（右下角悬浮搜索钮 → 点开向左展开成搜索栏，自动聚焦）；
+  收起 = 栏尾「收起」/ 返回键 / 键盘搜索键（清焦点、收键盘）；收起保留关键词（按钮小圆点提示），
+  切走页签自动收起；滚动列表只收键盘。别再改回列表顶部的常驻搜索框（2026-12-30 真机两轮反馈：
+  常驻框点开后点外面不收、键盘一直顶着）。
 - **改了 `htmlToText` 必须把 `CampusNoticeRules.BODY_PARSER_VERSION` +1**：仓库看到偏好
   `campus_notice_body_version` 落后就清掉缓存正文、下次展开重抓。不加版本号 = 用户手机上还是旧排版。
 - 首次抓取基线按来源记账：`campus_notice_baselined_sources` 里没有的来源第一次抓到 → 整批按已读；

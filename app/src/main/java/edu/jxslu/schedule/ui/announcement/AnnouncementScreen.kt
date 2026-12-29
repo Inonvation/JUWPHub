@@ -22,8 +22,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
@@ -40,13 +38,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -67,11 +63,12 @@ import edu.jxslu.schedule.ui.common.AppCardDivider
 import edu.jxslu.schedule.ui.common.AppFilterChip as FilterChip
 import edu.jxslu.schedule.ui.common.AppIcon
 import edu.jxslu.schedule.ui.common.AppNoticeVisuals
-import edu.jxslu.schedule.ui.common.AppOutlinedTextField
 import edu.jxslu.schedule.ui.common.AppOutlinedButton as OutlinedButton
 import edu.jxslu.schedule.ui.common.AppleSegmentedControl
+import edu.jxslu.schedule.ui.common.FloatingSearch
 import edu.jxslu.schedule.ui.common.MarkdownView
 import edu.jxslu.schedule.ui.common.NoticeTone
+import edu.jxslu.schedule.ui.common.PageDefaults
 import edu.jxslu.schedule.ui.common.PageEmpty
 import edu.jxslu.schedule.ui.common.PageScaffold
 import edu.jxslu.schedule.ui.common.appPressable
@@ -85,8 +82,6 @@ import kotlinx.coroutines.launch
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.ArrowDown01
 import me.rerere.hugeicons.stroke.CheckmarkCircle02
-import me.rerere.hugeicons.stroke.Cancel01
-import me.rerere.hugeicons.stroke.Search01
 import me.rerere.hugeicons.stroke.Settings02
 
 private enum class AnnouncementTab(val label: String) {
@@ -143,14 +138,16 @@ fun AnnouncementScreen(
     // 标题搜索 + 只看未读：同样不持久化，每次进页面清空。
     var campusQuery by rememberSaveable { mutableStateOf("") }
     var campusUnreadOnly by rememberSaveable { mutableStateOf(false) }
-    // 搜索框焦点：点 ×、回车（键盘搜索键）、切页签、滚动列表、点来源 chip 都收起键盘并失焦。
-    var searchFocused by remember { mutableStateOf(false) }
+    // 悬浮搜索（2026-12-30）：右下角圆形搜索钮点开向左展开成搜索栏，见 FloatingSearch。
+    var searchExpanded by rememberSaveable { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
     var campusRefreshing by remember { mutableStateOf(false) }
 
-    // 切换页签时收起搜索框焦点（离开校园通知页签再回来不应带着键盘）。
-    LaunchedEffect(currentTab) { if (currentTab != AnnouncementTab.Campus) focusManager.clearFocus() }
-    // 滚动列表即失焦收起键盘——搜索框在列表首项，往下翻就是在看结果了。
+    // 离开校园通知页签时把搜索栏收回去（搜索词保留，回来还能接着看结果）。
+    LaunchedEffect(currentTab) {
+        if (currentTab != AnnouncementTab.Campus) searchExpanded = false
+    }
+    // 滚动列表即失焦收起键盘——往下翻就是在看结果了；搜索栏本身保留。
     LaunchedEffect(listState.isScrollInProgress) {
         if (listState.isScrollInProgress) focusManager.clearFocus()
     }
@@ -282,6 +279,24 @@ fun AnnouncementScreen(
         } else {
             null
         },
+        // 搜索栏展开时列表底部多让 88dp（56dp 栏高 + 上下 16dp），最后一条不被栏压住。
+        contentPadding = if (searchExpanded && currentTab == AnnouncementTab.Campus) {
+            PaddingValues(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 12.dp + 88.dp)
+        } else {
+            PageDefaults.ContentPadding
+        },
+        overlay = { insets ->
+            if (campusVisible && currentTab == AnnouncementTab.Campus && snapshot != null && !isEmpty) {
+                FloatingSearch(
+                    query = campusQuery,
+                    onQueryChange = { campusQuery = it },
+                    placeholder = "搜索通知标题",
+                    expanded = searchExpanded,
+                    onExpandedChange = { searchExpanded = it },
+                    bottomInset = insets.calculateBottomPadding(),
+                )
+            }
+        },
     ) {
         item(key = "announcement-tabs") {
             AnnouncementTabs(
@@ -316,75 +331,20 @@ fun AnnouncementScreen(
                 val selectedSources = CampusNoticeRules.SOURCES.filter { it.id in (campusSnapshot?.sources ?: emptySet()) }
                 // 设置里取消勾选某个来源后，残留的筛选值要自动失效，否则列表会空成「该来源暂无通知」。
                 val effectiveFilter = sourceFilter?.takeIf { id -> selectedSources.any { it.id == id } }
-                if (selectedSources.size > 1) {
-                    item(key = "campus-filter") {
-                        SourceFilterRow(
-                            sources = selectedSources.map { it.id to it.label },
-                            selected = effectiveFilter,
-                            onSelect = {
-                                focusManager.clearFocus()
-                                sourceFilter = it
-                            },
-                        )
-                    }
+                item(key = "campus-filter") {
+                    SourceFilterRow(
+                        sources = selectedSources.map { it.id to it.label },
+                        selected = effectiveFilter,
+                        onSelect = { sourceFilter = it },
+                        unreadOnly = campusUnreadOnly,
+                        onToggleUnread = { campusUnreadOnly = !campusUnreadOnly },
+                    )
                 }
                 val keyword = campusQuery.trim()
                 val filtered = campusNotices.filter { notice ->
                     (effectiveFilter == null || notice.sourceId == effectiveFilter) &&
                         (!campusUnreadOnly || notice.unread) &&
                         (keyword.isEmpty() || notice.title.contains(keyword, ignoreCase = true))
-                }
-                item(key = "campus-search") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        AppOutlinedTextField(
-                            value = campusQuery,
-                            onValueChange = { campusQuery = it },
-                            modifier = Modifier
-                                .weight(1f)
-                                .onFocusChanged { searchFocused = it.isFocused },
-                            singleLine = true,
-                            placeholder = { Text("搜索标题") },
-                            leadingIcon = {
-                                AppIcon(
-                                    imageVector = HugeIcons.Search01,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            },
-                            trailingIcon = if (campusQuery.isNotEmpty() || searchFocused) {
-                                {
-                                    IconButton(
-                                        onClick = {
-                                            campusQuery = ""
-                                            focusManager.clearFocus()
-                                        },
-                                    ) {
-                                        AppIcon(
-                                            imageVector = HugeIcons.Cancel01,
-                                            contentDescription = "清空并收起搜索",
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    }
-                                }
-                            } else {
-                                null
-                            },
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
-                        )
-                        FilterChip(
-                            selected = campusUnreadOnly,
-                            onClick = {
-                                focusManager.clearFocus()
-                                campusUnreadOnly = !campusUnreadOnly
-                            },
-                            label = { Text("只看未读") },
-                        )
-                    }
                 }
                 item(key = "campus-hint") {
                     Text(
@@ -407,10 +367,7 @@ fun AnnouncementScreen(
                         CampusNoticeCard(
                             modifier = Modifier.animateItem(placementSpec = null),
                             notice = notice,
-                            onClick = {
-                                focusManager.clearFocus()
-                                openCampusNotice(notice)
-                            },
+                            onClick = { openCampusNotice(notice) },
                         )
                     }
                 }
@@ -474,12 +431,17 @@ private fun AnnouncementTabs(
     }
 }
 
-/** 来源筛选条：第一枚「全部」，后面是已勾选来源。只影响当前列表，不改抓取与未读。 */
+/**
+ * 来源筛选条：第一枚「全部」，后面是已勾选来源；末尾是「只看未读」。
+ * 只影响当前列表，不改抓取与未读。只剩一个来源时不渲染来源那几枚，只留「只看未读」。
+ */
 @Composable
 private fun SourceFilterRow(
     sources: List<Pair<String, String>>,
     selected: String?,
     onSelect: (String?) -> Unit,
+    unreadOnly: Boolean,
+    onToggleUnread: () -> Unit,
 ) {
     Row(
         modifier = Modifier
@@ -488,18 +450,25 @@ private fun SourceFilterRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        FilterChip(
-            selected = selected == null,
-            onClick = { onSelect(null) },
-            label = { Text("全部") },
-        )
-        sources.forEach { (id, label) ->
+        if (sources.size > 1) {
             FilterChip(
-                selected = selected == id,
-                onClick = { onSelect(id) },
-                label = { Text(label) },
+                selected = selected == null,
+                onClick = { onSelect(null) },
+                label = { Text("全部") },
             )
+            sources.forEach { (id, label) ->
+                FilterChip(
+                    selected = selected == id,
+                    onClick = { onSelect(id) },
+                    label = { Text(label) },
+                )
+            }
         }
+        FilterChip(
+            selected = unreadOnly,
+            onClick = onToggleUnread,
+            label = { Text("只看未读") },
+        )
     }
 }
 

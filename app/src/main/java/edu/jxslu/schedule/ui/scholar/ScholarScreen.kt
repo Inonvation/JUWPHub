@@ -25,17 +25,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import edu.jxslu.schedule.ui.common.AppFilterChip as FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import edu.jxslu.schedule.ui.common.AppOutlinedTextField as OutlinedTextField
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import edu.jxslu.schedule.ui.common.AppTextButton as TextButton
@@ -51,12 +47,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -71,10 +62,12 @@ import edu.jxslu.schedule.domain.ScholarGroup
 import edu.jxslu.schedule.domain.ScholarProgressRules
 import edu.jxslu.schedule.domain.ScholarTotals
 import edu.jxslu.schedule.ui.common.AppCard
+import edu.jxslu.schedule.ui.common.FloatingSearch
 import edu.jxslu.schedule.ui.common.rememberRevealSpacePx
 import edu.jxslu.schedule.ui.common.scrollToReveal
 import edu.jxslu.schedule.ui.common.AppCardDefaults
 import edu.jxslu.schedule.ui.common.LabelValueRow
+import edu.jxslu.schedule.ui.common.PageDefaults
 import edu.jxslu.schedule.ui.common.PageEmpty
 import edu.jxslu.schedule.ui.common.PageScaffold
 import edu.jxslu.schedule.ui.common.ImeAwareModalBottomSheet
@@ -133,13 +126,14 @@ fun ScholarScreen(onBack: () -> Unit) {
     var fullyExpanded by remember { mutableStateOf<Set<String>>(emptySet()) }
     /** 抓取进度 `(正在抓第几个, 共几个)`；null = 没有在抓。四个页面串行要几秒，值得报一下。 */
     var progress by remember { mutableStateOf<Pair<Int, Int>?>(null) }
-    var searchOpen by rememberSaveable { mutableStateOf(false) }
+    // 悬浮搜索（2026-12-30）：右下角圆形搜索钮点开向左展开成搜索栏，见 FloatingSearch。
+    var searchExpanded by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     /** 点了明细行、正在看完整字段的那门课（null = 没开弹层）。 */
     var detailCourse by remember { mutableStateOf<ScholarCourse?>(null) }
     val listState = rememberLazyListState()
     val revealSpacePx = rememberRevealSpacePx()
-    // 搜索框失焦：滚动列表 / 键盘搜索键 / 清空都收起键盘（2026-12-30，同公告页反馈）。
+    // 滚动列表就收键盘（搜索栏本身保留，收起的入口在栏尾 / 返回键，见 FloatingSearch）。
     val focusManager = LocalFocusManager.current
     LaunchedEffect(listState.isScrollInProgress) {
         if (listState.isScrollInProgress) focusManager.clearFocus()
@@ -237,17 +231,6 @@ fun ScholarScreen(onBack: () -> Unit) {
                         strokeWidth = 2.dp,
                     )
                 }
-            } else {
-                IconButton(onClick = {
-                    searchOpen = !searchOpen
-                    if (!searchOpen) query = ""
-                    focusManager.clearFocus()
-                }) {
-                    Icon(
-                        imageVector = if (searchOpen) Icons.Filled.Close else Icons.Filled.Search,
-                        contentDescription = if (searchOpen) "关闭搜索" else "搜索课程",
-                    )
-                }
             }
         },
         refreshing = busy,
@@ -269,6 +252,24 @@ fun ScholarScreen(onBack: () -> Unit) {
                 onAction = { runSync(force = true, silent = false) },
             )
         } else null,
+        // 搜索栏展开时列表底部多让 88dp（56dp 栏高 + 上下 16dp），最后一条不被栏压住。
+        contentPadding = if (searchExpanded) {
+            PaddingValues(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 12.dp + 88.dp)
+        } else {
+            PageDefaults.ContentPadding
+        },
+        overlay = { insets ->
+            if (groups.isNotEmpty()) {
+                FloatingSearch(
+                    query = query,
+                    onQueryChange = { query = it },
+                    placeholder = "搜索课程名或课程编号",
+                    expanded = searchExpanded,
+                    onExpandedChange = { searchExpanded = it },
+                    bottomInset = insets.calculateBottomPadding(),
+                )
+            }
+        },
     ) {
         if (planName.isNotBlank()) {
             item {
@@ -281,16 +282,6 @@ fun ScholarScreen(onBack: () -> Unit) {
         }
 
         item { DimensionChips(dimension = dimension, onPick = { dimensionId = it.id }) }
-
-        if (searchOpen) {
-            item {
-                CourseSearchField(
-                    query = query,
-                    onQueryChange = { query = it },
-                    onDismissFocus = { focusManager.clearFocus() },
-                )
-            }
-        }
 
         item { TotalsCard(totals = totals) }
 
@@ -747,39 +738,6 @@ private fun statusColor(status: String): androidx.compose.ui.graphics.Color =
 /** 状态标签：库里存的是 label，未知值原样显示（脏数据也不至于变成空白）。 */
 private fun StatusLabel(status: String): String =
     ScholarCourseStatus.entries.firstOrNull { it.label == status }?.label ?: status
-
-/**
- * 搜索框。打开搜索就自动聚焦——用户点搜索图标的意思就是要打字，不该再点一次输入框。
- */
-@Composable
-private fun CourseSearchField(
-    query: String,
-    onQueryChange: (String) -> Unit,
-    onDismissFocus: () -> Unit,
-) {
-    val focusRequester = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focusRequester.requestFocus() }
-    OutlinedTextField(
-        value = query,
-        onValueChange = onQueryChange,
-        singleLine = true,
-        placeholder = { Text("搜索课程名或课程编号") },
-        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-        trailingIcon = {
-            if (query.isNotEmpty()) {
-                IconButton(onClick = {
-                    onQueryChange("")
-                    onDismissFocus()
-                }) {
-                    Icon(Icons.Filled.Close, contentDescription = "清空")
-                }
-            }
-        },
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions(onSearch = { onDismissFocus() }),
-        modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
-    )
-}
 
 /** 学分数值展示：整数不带小数点，小数最多两位（79.0 → 79，24.25 → 24.25）。 */
 private fun trimNum(value: Double): String {
