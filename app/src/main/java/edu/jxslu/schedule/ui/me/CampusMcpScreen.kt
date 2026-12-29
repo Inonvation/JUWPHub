@@ -20,11 +20,19 @@ import edu.jxslu.schedule.ui.common.*
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private val CLOCK_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss")
+private val CLOCK_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss", Locale.ROOT)
+
+/** 「记录」行的名称：工具用中文标题，握手与刷新工具用固定文案，其余原样显示。 */
+private fun recordTitle(name: String): String = when (name) {
+    "initialize" -> "握手"
+    "tools/list" -> "刷新工具"
+    else -> CampusTool.entries.firstOrNull { it.key == name }?.title ?: name
+}
 
 @Composable
 internal fun CampusMcpScreen(onBack: () -> Unit) {
@@ -101,14 +109,14 @@ internal fun CampusMcpScreen(onBack: () -> Unit) {
             })
             SettingItem("重置令牌", "原令牌将立即失效", showArrow = false, onClick = { confirmReset = true })
         }
-        SettingsSection(title = "记录", subtitle = "最近 10 次调用，只记时刻、工具与结果，不存参数和返回内容；停服务后清空。") {
+        SettingsSection(title = "记录", subtitle = "最近 10 次请求，只记时刻、名称与结果，不存参数和返回内容；停服务后清空。") {
             if (records.isEmpty()) {
                 SettingItem("暂无记录", "客户端调用后会出现在这里")
             } else {
                 records.forEach { r ->
                     val time = Instant.ofEpochMilli(r.atMillis).atZone(ZoneId.systemDefault()).format(CLOCK_FORMAT)
                     SettingItem(
-                        title = CampusTool.entries.firstOrNull { it.key == r.tool }?.title ?: r.tool,
+                        title = recordTitle(r.tool),
                         subtitle = if (r.ok) "$time · 成功" else "$time · 失败：${r.reason}",
                     )
                 }

@@ -12,6 +12,7 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.LocalDateTime
 import java.time.format.DateTimeParseException
+import java.util.Locale
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.*
 
@@ -114,16 +115,19 @@ internal fun campusSchedule(
     }
 }
 
+private val EXAM_CLOCK_RE = Regex("""^(\d{1,2}):(\d{2})$""")
+
 /**
  * 教务给的时刻可能是 `8:30`（单数字小时，`ExamScheduleParser.TIME_RE` 放行）；
  * `LocalDateTime.parse` 与按字符串排序都要求 `08:30`，这里统一补零。非法返回 null。
  */
 private fun examClock(raw: String): String? {
-    val m = Regex("""^(\d{1,2}):(\d{2})$""").matchEntire(raw.trim()) ?: return null
+    val m = EXAM_CLOCK_RE.matchEntire(raw.trim()) ?: return null
     val hour = m.groupValues[1].toInt()
     val minute = m.groupValues[2].toInt()
     if (hour !in 0..23 || minute !in 0..59) return null
-    return "%02d:%02d".format(hour, minute)
+    // 固定 ASCII 数字：LocalDateTime.parse 不认本地化的数字。
+    return String.format(Locale.ROOT, "%02d:%02d", hour, minute)
 }
 
 private fun ExamMapper.ExamEntry.statusAt(now: LocalDateTime): String {

@@ -125,6 +125,10 @@ internal class CampusRpc(
             return error(JsonNull, -32600, "Invalid Request")
         // 无 id 的通知不读取任何数据，也不发送 JSON-RPC 回复。
         if (id == null) return null
+        // 握手与刷新工具也记一条：客户端点了「同步工具」时，设置页能看出请求确实到了。
+        if (method == "initialize" || method == "tools/list") {
+            record(CampusCallRecord(method, ok = true))
+        }
         val params = request["params"] ?: JsonObject(emptyMap())
         if (params !is JsonObject) return error(id, -32602, "Invalid params")
         val modern = (params["_meta"] as? JsonObject)?.containsKey("io.modelcontextprotocol/protocolVersion") == true

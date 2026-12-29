@@ -86,6 +86,8 @@ class CampusService : Service() {
         scope.cancel()
         server?.close()
         access.listeningPort.value = null
+        // 通知栏「停止」和系统回收都走这里，不经过 access.stop()，记录同样要清空。
+        access.records.value = emptyList()
         access.status.compareAndSet(CampusStatus.Running, CampusStatus.Stopped)
         access.status.compareAndSet(CampusStatus.Starting, CampusStatus.Stopped)
         super.onDestroy()

@@ -175,6 +175,8 @@ class CampusMcpTest {
         rpc.handle(request("get_exams"))
         enabled = emptySet()
         rpc.handle(request("get_exams"))
+        rpc.handle("""{"jsonrpc":"2.0","id":2,"method":"tools/list"}""")
+        rpc.handle("""{"jsonrpc":"2.0","id":3,"method":"initialize","params":{}}""")
         assertEquals(
             listOf(
                 Triple("get_exams", false, "读取失败"),
@@ -183,6 +185,8 @@ class CampusMcpTest {
                 Triple("未知工具", false, "未知工具"),
                 Triple("get_exams", true, ""),
                 Triple("get_exams", false, "未授权"),
+                Triple("tools/list", true, ""),
+                Triple("initialize", true, ""),
             ),
             seen(),
         )
