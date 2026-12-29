@@ -519,7 +519,7 @@ fun SettingSwitchRow(
     subtitle: String? = null,
     /** 标题右侧的作用域 / 生效时机标签（如「重启生效」），见 [SettingsTag]。 */
     titleTag: String? = null,
-    /** false = 整行置灰且不响应（苹果风下由系统色接管的配色项会用到）。 */
+    /** false = 整行置灰且不响应（苹果风下置灰的「动态取色」会用到）。 */
     enabled: Boolean = true,
     /** false 时禁用但仍保持完整对比度（如苹果风固定开启、不可关闭的开关）。 */
     dimWhenDisabled: Boolean = true,

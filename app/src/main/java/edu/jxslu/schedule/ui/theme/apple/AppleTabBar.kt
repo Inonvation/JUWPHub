@@ -101,7 +101,7 @@ private val LocalAppleTabScale = staticCompositionLocalOf { { 1f } }
  * 1. **玻璃胶囊**（宽 = min(屏宽 − 2×54dp, 310dp)，高 56dp）：`drawBackdrop` 常驻
  *    vibrancy + blur(8dp) + lens(24dp, 24dp)，表面叠 40% 的 `#121212`（浅色 `#FAFAFA`）；
  *    内缩 4dp 放一排 48dp 高的图标+标签；
- * 2. **隐藏的强调色副本**：同一排图标文字染成 [AppleStyle.accent] 并录进 `tabsBackdrop`，
+ * 2. **隐藏的强调色副本**：同一排图标文字染成 [AppleColors.tint]（随「主题配色」）并录进 `tabsBackdrop`，
  *    透镜折射时采样它——只有被透镜盖住的那部分图标 / 文字在透镜里是选中色且被放大 1.2×；
  * 3. **选中玻璃透镜**：48dp 高、宽 = 一格，圆角胶囊。它采样「页面捕获 + 上面的强调色副本」，
  *    按下进度从 0→1 时：折射 10dp / 弯折 14dp（带色散）、四周长到 1.393 倍、

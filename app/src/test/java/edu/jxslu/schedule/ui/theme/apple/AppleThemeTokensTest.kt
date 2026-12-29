@@ -1,6 +1,7 @@
 package edu.jxslu.schedule.ui.theme.apple
 
 import androidx.compose.ui.graphics.Color
+import edu.jxslu.schedule.domain.ThemePalette
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -45,7 +46,7 @@ class AppleThemeTokensTest {
             val colors = appleColors(dark)
             assertEquals(0.40f, colors.glassTint.alpha, 0.0001f)
             assertTrue(colors.glassFallback.alpha >= 0.94f)
-            assertEquals(colors.tint, AppleStyle.accent(dark))
+            assertEquals(colors.tint, appleAccent(ThemePalette.SkyBlue, dark))
             assertEquals(colors.switchOn, AppleStyle.positive(dark))
         }
     }

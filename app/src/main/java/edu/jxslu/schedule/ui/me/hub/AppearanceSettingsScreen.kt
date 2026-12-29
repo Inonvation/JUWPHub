@@ -30,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -54,6 +55,9 @@ import edu.jxslu.schedule.ui.common.SettingsSection
 import edu.jxslu.schedule.ui.common.rememberAppHaptics
 import edu.jxslu.schedule.ui.common.showNotice
 import edu.jxslu.schedule.ui.me.MeViewModel
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleColors
+import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
+import edu.jxslu.schedule.ui.theme.apple.appleAccent
 import edu.jxslu.schedule.ui.theme.paletteSwatch
 import io.github.neoruaa.glasmio.glass.render.isRuntimeShaderSupported
 import kotlinx.coroutines.launch
@@ -133,11 +137,15 @@ fun AppearanceSettingsScreen(
                 )
                 SettingItem(
                     title = "主题配色",
-                    subtitle = if (!appleStyle && state.displayPrefs.dynamicColor) "先关闭动态取色" else null,
+                    subtitle = when {
+                        appleStyle -> "只改强调色"
+                        state.displayPrefs.dynamicColor -> "先关闭动态取色"
+                        else -> null
+                    },
                     icon = HugeIcons.SwatchBook,
                     iconTone = SettingIconTone.Purple,
-                    value = if (appleStyle) "系统色" else state.displayPrefs.themePalette.label,
-                    enabled = !state.displayPrefs.dynamicColor && !appleStyle,
+                    value = state.displayPrefs.themePalette.label,
+                    enabled = appleStyle || !state.displayPrefs.dynamicColor,
                     onClick = { showPaletteSheet = true },
                 )
                 SettingSwitchRow(
@@ -265,6 +273,8 @@ private fun PalettePickerSheet(
     selected: ThemePalette,
     onSelect: (ThemePalette) -> Unit,
 ) {
+    val apple = LocalAppleStyle.current
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -287,7 +297,9 @@ private fun PalettePickerSheet(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    paletteSwatch(palette).forEach { color ->
+                    // 苹果风下「主题配色」只换强调色，色卡就只展示这一个色点，不误导成整套底色都会变。
+                    val swatch = if (apple) listOf(appleAccent(palette, dark)) else paletteSwatch(palette)
+                    swatch.forEach { color ->
                         Box(
                             modifier = Modifier
                                 .size(20.dp)
@@ -307,7 +319,7 @@ private fun PalettePickerSheet(
                     Icon(
                         Icons.Filled.Check,
                         contentDescription = "已选中",
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = if (apple) LocalAppleColors.current.tint else MaterialTheme.colorScheme.primary,
                     )
                 }
             }

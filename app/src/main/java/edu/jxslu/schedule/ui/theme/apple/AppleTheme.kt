@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.kyant.capsule.ContinuousRoundedRectangle
+import edu.jxslu.schedule.domain.ThemePalette
 import edu.jxslu.schedule.ui.theme.JuwTypography
 import edu.jxslu.schedule.ui.theme.LocalSemanticColors
 import edu.jxslu.schedule.ui.theme.SemanticColors
@@ -36,7 +37,8 @@ import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
  * 苹果风主题（2026-12-17，现由 JuwRoot 统一包住全部窗口）。
  *
  * 中性色为主：primary / secondary / tertiary 全部是石墨灰阶，正文、图标和按钮不再被染蓝；
- * 系统蓝只通过 [AppleStyle.accent] 留给底栏选中与高亮卡片，开关用 [AppleStyle.positive]。
+ * 强调色只通过 [AppleColors.tint] 留给底栏选中、高亮卡片与主操作（随「主题配色」切换，
+ * 见 [appleAccent]），开关用 [AppleStyle.positive]。
  * 只在 [AppleTheme] 内为 true；全 App 其它页面仍走原有 Material3 规格。
  * 字号直接沿用默认 [JuwTypography]，不引入 Flutter 依赖。
  */
@@ -45,9 +47,6 @@ internal val LocalAppleStyle = staticCompositionLocalOf { false }
 internal object AppleStyle {
     /** 苹果风卡片圆角：22dp 连续圆角（Glasmio / capsule），比原描边卡的 14dp 大一档。 */
     val CardShape = ContinuousRoundedRectangle(22.dp)
-
-    /** iOS 系统蓝：只给选中态和高亮，不作为全局主色。 */
-    fun accent(dark: Boolean): Color = appleColors(dark).tint
 
     /** iOS 开关的开启绿。 */
     fun positive(dark: Boolean): Color = appleColors(dark).switchOn
@@ -78,6 +77,7 @@ internal fun appleGlassPolicy(
 @Composable
 internal fun AppleTheme(
     enabled: Boolean = true,
+    palette: ThemePalette = ThemePalette.SkyBlue,
     content: @Composable () -> Unit,
 ) {
     if (!enabled) {
@@ -86,7 +86,8 @@ internal fun AppleTheme(
     }
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val colorScheme = appleColorScheme(dark)
-    val colors = appleColors(dark)
+    // 「主题配色」在苹果风下只换强调色（tint），底色与中性灰阶不随配色漂移。
+    val colors = appleColors(dark, palette)
     val materialTier = rememberAppleMaterialTier()
     val glassColors = remember(dark, colors.tint) {
         defaultGlassColors(isDark = dark, accent = colors.tint)

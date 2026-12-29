@@ -19,7 +19,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import edu.jxslu.schedule.ui.theme.Motion
 import edu.jxslu.schedule.ui.theme.apple.AppleStyle
@@ -88,7 +87,6 @@ fun AppCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val apple = LocalAppleStyle.current
-    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val shape = if (apple) AppleStyle.CardShape else AppCardDefaults.Shape
     val containerColor by animateColorAsState(
         targetValue = if (highlighted && highlightedFill) {
@@ -101,8 +99,8 @@ fun AppCard(
     )
     val borderColor by animateColorAsState(
         targetValue = if (highlighted) {
-            // 高亮属于“被选中”的状态，苹果风保留系统蓝；普通强调色已全部中性化。
-            if (apple) AppleStyle.accent(dark) else MaterialTheme.colorScheme.primary
+            // 高亮属于“被选中”的状态，苹果风走强调色（随主题配色）；普通强调色已全部中性化。
+            if (apple) LocalAppleColors.current.tint else MaterialTheme.colorScheme.primary
         } else {
             MaterialTheme.colorScheme.outlineVariant
         },

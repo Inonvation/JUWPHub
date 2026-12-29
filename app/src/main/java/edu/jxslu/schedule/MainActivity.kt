@@ -605,7 +605,7 @@ internal fun JuwRoot(content: @Composable () -> Unit) {
         // 苹果风从 JuwRoot 统一包住全部窗口（主界面 / 设置 / 二级页 / 独立 Activity），
         // 避免每个页面各自判断 themeStyle；默认主题直接透传，不改变原 Material3 树。
         CompositionLocalProvider(LocalGlassAppearance provides glassAppearance) {
-            AppleTheme(enabled = themeStyle == ThemeStyle.Apple) {
+            AppleTheme(enabled = themeStyle == ThemeStyle.Apple, palette = palette) {
                 if (showLegacyGlassNotice) {
                     GlasmioAlertDialog(
                         onDismissRequest = dismissLegacyGlassNotice,

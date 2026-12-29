@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import com.kyant.backdrop.backdrops.LayerBackdrop
+import edu.jxslu.schedule.domain.ThemePalette
 
 /**
  * 苹果风的语义颜色。页面只取“角色”：
@@ -54,7 +55,24 @@ internal data class AppleColors(
     val gray: Color,
 )
 
-internal fun appleColors(dark: Boolean): AppleColors = if (dark) AppleDarkColors else AppleLightColors
+/**
+ * 苹果风强调色：外观页「主题配色」在苹果风下只换这一项，底色 / 卡片 / 正文仍是 iOS 中性灰。
+ *
+ * 色值按 iOS 系统色口径微调：浅色在白底、深色在 `1C1C1E` 底上的文字对比度 ≥ 4.5
+ * （晴空蓝沿用原系统蓝 4.02，保持既有观感）；白字实心按钮对比度 ≥ 3.0（与原系统蓝同档）。
+ * 晴空蓝 = iOS 系统蓝，是苹果风默认配色，改色值时不能把默认观感一起改掉。
+ */
+internal fun appleAccent(palette: ThemePalette, dark: Boolean): Color = when (palette) {
+    ThemePalette.SkyBlue -> if (dark) Color(0xFF0A84FF) else Color(0xFF007AFF)
+    ThemePalette.Brand -> if (dark) Color(0xFF16A0A0) else Color(0xFF0F7C7C)
+    ThemePalette.DuskPurple -> if (dark) Color(0xFFBF5AF2) else Color(0xFF7A3FB0)
+    ThemePalette.Sakura -> if (dark) Color(0xFFFF375F) else Color(0xFFD6336C)
+    ThemePalette.Sunset -> if (dark) Color(0xFFD97706) else Color(0xFFB85A00)
+    ThemePalette.Forest -> if (dark) Color(0xFF28A745) else Color(0xFF1F7F37)
+}
+
+internal fun appleColors(dark: Boolean, palette: ThemePalette = ThemePalette.SkyBlue): AppleColors =
+    (if (dark) AppleDarkColors else AppleLightColors).copy(tint = appleAccent(palette, dark))
 
 private val AppleLightColors = AppleColors(
     groupedBackground = Color(0xFFF2F2F7),
