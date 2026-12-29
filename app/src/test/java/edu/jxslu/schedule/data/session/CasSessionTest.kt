@@ -38,7 +38,8 @@ class CasSessionTest {
         SessionStatus.clearAutoLoginThrottle()
     }
 
-    private fun newSession(proxyActive: Boolean = false) = CasSession(
+    private fun newSession(proxyActive: Boolean = false, onLogout: suspend () -> Unit = {}) = CasSession(
+        onLogout = onLogout,
         vault = store,
         http = http,
         webCookies = web,
@@ -534,9 +535,11 @@ class CasSessionTest {
     fun logout_clearsCookieCredentialAndGate() = runBlocking {
         store.cas = SessionCredentials("1", "p")
         http.cookiePresent = true
-        val session = newSession()
+        var revoked = false
+        val session = newSession(onLogout = { revoked = true })
         session.ensureValid()
         session.logout()
+        assertTrue(revoked)
         assertFalse(http.cookiePresent)
         assertEquals(null, store.cas)
         assertEquals(0, store.gate.consecutiveCredentialFailures)
@@ -544,6 +547,18 @@ class CasSessionTest {
             "WebView 的 CookieManager 必须一起清（否则手登会话还在，退出形同虚设）",
             1, web.clearAllCalls,
         )
+    }
+
+    @Test
+    fun logout_clearsCredentialsEvenIfOnLogoutFails() = runBlocking {
+        store.cas = SessionCredentials("1", "p")
+        http.cookiePresent = true
+        val session = newSession(onLogout = { error("回调失败") })
+        session.ensureValid()
+        session.logout()
+        assertFalse(http.cookiePresent)
+        assertEquals(null, store.cas)
+        assertEquals(1, web.clearAllCalls)
     }
 }
 

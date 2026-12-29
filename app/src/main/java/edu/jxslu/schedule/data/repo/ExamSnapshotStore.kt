@@ -12,7 +12,7 @@ import kotlinx.serialization.Serializable
  * 「教务眼里的考试全量」可比对。变动检测需要旧值，就把上次成功抓取的最小字段存一份。
  *
  * 读写都必须在 IO 线程（调用方负责调度）；读写都不抛、坏了等于没有快照（容错在 [JsonFileStore]），
- * 下次按「首跑」重建基线，不影响主链路。**只存考试条目，不存任何凭证**。
+ * 下次按「首跑」重建基线，不影响主链路。只存考试条目与检查状态，不存任何凭证。
  */
 class ExamSnapshotStore(context: Context) {
 
@@ -21,7 +21,14 @@ class ExamSnapshotStore(context: Context) {
         /** 快照对应的学年学期（如 2026-2027-1）；空 = 未记。 */
         val term: String = "",
         val exams: List<ExamEntry> = emptyList(),
-    )
+        val checkedAtMillis: Long = 0,
+        /** 最近一次查空的学期。term/exams 仍供提醒链比对，不代表本次有考试。 */
+        val emptyTerm: String? = null,
+    ) {
+        fun afterCheck(queryTerm: String, rows: List<ExamEntry>, millis: Long): Snapshot =
+            if (rows.isEmpty()) copy(checkedAtMillis = millis, emptyTerm = queryTerm)
+            else Snapshot(queryTerm, rows, millis)
+    }
 
     /**
      * 落盘交给共享实现（2026-11-06 审计 C2）。**用同步版**：本类 `load`/`save` 是同步 API，
@@ -32,17 +39,12 @@ class ExamSnapshotStore(context: Context) {
      */
     private val store = JsonFileStore(context, SNAPSHOT_FILE, Snapshot.serializer())
 
-    fun load(): Snapshot = store.readBlocking() ?: Snapshot()
+    fun loadOrNull(): Snapshot? = store.readBlocking()
 
-    /**
-     * 空条目不写：一次「取到但为空」不该把上次有数的那份基线洗掉，宁旧勿空。
-     * 返回是否真的落盘（空条目返回 true —— 那是有意的「不动」，不算失败）；
-     * 调用方据它决定要不要推进「上次检查时间」，否则写失败会让基线永远停在旧版本。
-     */
-    fun save(snapshot: Snapshot): Boolean {
-        if (snapshot.exams.isEmpty()) return true
-        return store.writeBlocking(snapshot)
-    }
+    fun load(): Snapshot = loadOrNull() ?: Snapshot()
+
+    /** 检查状态与基线一并原子替换，避免读取到不同轮次的结果。 */
+    fun save(snapshot: Snapshot): Boolean = store.writeBlocking(snapshot)
 
     companion object {
         private const val SNAPSHOT_FILE = "exam_snapshot.json"

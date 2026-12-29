@@ -456,6 +456,14 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
+        <service
+            android:name=".data.mcp.CampusService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="用户主动开启的本机 MCP 只读查询服务，可从通知随时停止" />
+        </service>
     </application>
 
 </manifest>
