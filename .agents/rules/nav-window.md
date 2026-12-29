@@ -175,11 +175,19 @@
   动画资源」；静止动画是 0→0 位移，观感与传 0 一致。
 - **App 接管了返回的页面没有系统跟手预览**：AndroidX activity 1.9.3 在 API 34+ 会把
   `OnBackPressedDispatcher` 的回调注册成 `OnBackAnimationCallback`（只要该窗口有启用中的
-  回调），系统就不再代播跟手动画，而 `BackHandler` / `NavController` 的返回栈不给动画。
-  所以：页内浮层想要跟手就自己用 `PredictiveBackHandler` 驱动（`DisplaySettingsOverlay`
-  已改）；笔记·作业详情（未保存时）、教务导入·成绩单（WebView 能后退时）、学工表单、
-  首启引导这些接管返回的页面在接管生效期间没有跟手预览，这是平台行为；底栏 Tab 之间的
-  NavHost 返回栈同理（要跟手就得放弃「返回回启动页」的栈语义，未改）。
+  回调），系统就不再代播跟手动画。所以：页内浮层想要跟手就自己用 `PredictiveBackHandler`
+  驱动（`DisplaySettingsOverlay` 已改）；笔记·作业详情（未保存时）、教务导入·成绩单
+  （WebView 能后退时）、学工表单、首启引导这些接管返回的页面在接管生效期间没有跟手预览，
+  这是平台行为。
+- **底栏 Tab 的 NavHost 自带预测性返回，必须显式传 `predictivePopEnterTransition` /
+  `predictivePopExitTransition`（2026-12-29 真机修）**：navigation-compose 2.10.2 的 `NavHost`
+  用 `SeekableTransitionState` 接系统返回手势的进度，驱动的**不是** `popEnter/popExit`，而是
+  这一对；不传就取 `DefaultNavTransitions` 的默认值——进入 `fadeIn(spring(1600))`、
+  **退出 `scaleOut(targetScale = 0.7)`（绕屏幕中心缩小、不淡出）**。真机现象：在教务 / 课表页
+  按住或滑一下返回，当前页被缩成 0.7 的「悬浮卡」叠在今日页上，底栏还亮着原 Tab
+  （`keyevent 4` 不走手势，所以只有手势路径能复现）。`MainActivity` 的 NavHost 现在四个
+  参数 + 这一对共六个都传 `tabEnter()` / `tabExit()`，手势进度驱动的就是同一套 180ms 交叉
+  淡入淡出。**以后升级 navigation-compose 或新增 NavHost 时先查这两个参数还在不在默认值上。**
 
 ## 二级页里拉起外部应用一律走 startActivityOutsideApp
 

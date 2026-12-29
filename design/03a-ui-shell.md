@@ -267,7 +267,7 @@ launcher：选中车后先收地图，**今日页接住车号再开出码页**�
 
 | 场景 | 规格 |
 |------|------|
-| Tab 间切换 | 180ms 交叉淡入淡出——三个 Tab 平级，横向滑动会误导层级（2026-11-06 复核：仍为现状；`docs/motion-polish-plan.md` 阶段 1.1 的 fade-through 方案**不做**，用户当日决定） |
+| Tab 间切换 | 180ms 交叉淡入淡出——三个 Tab 平级，横向滑动会误导层级（2026-11-06 复核：仍为现状；`docs/motion-polish-plan.md` 阶段 1.1 的 fade-through 方案**不做**，用户当日决定）。**返回手势走的是同一套**：`NavHost`（navigation-compose 2.10）的 `predictivePopEnterTransition` / `predictivePopExitTransition` 必须显式传 `tabEnter()` / `tabExit()`，不传就落回库默认的「进入 fadeIn(spring) + 退出 scaleOut(0.7)」，按住返回时当前页缩成 0.7 悬浮卡（2026-12-29 真机修，见 `.agents/rules/nav-window.md`） |
 | 打开二级页（SubpageActivity / JwImportActivity / TranscriptActivity / Settings 等） | 新窗口从右缘整屏推入（`res/anim/slide_in_right`，100%→0，240ms）；下方主窗口同时左移 30% 作视差（`res/anim/slide_out_left`，0→−30%，240ms）。两侧统一 `res/interpolator/ios_nav_ease.xml`（cubic-bezier(0.32,0.72,0,1)）。2026-12-25 真机反馈「太慢」后由 340ms 收到 240ms |
 | 关闭二级页（页内返回 / 系统返回，统一走 `finish()`） | 顶层窗口向右滑出（`res/anim/slide_out_right`，0→100%，200ms）；下方主窗口从 −30% 回位（`res/anim/slide_in_from_left`，200ms），同曲线。API ≤33 的 `overridePendingTransition` 同样传两侧资源；`SettingsActivity.start` 已补 `applySubpageOpenTransition`。参数依据见 `ios27-glass-theme-plan.md` §11（第三方实测 iOS 27：前景满宽位移、下层约 30% 同向视差、无缩放）。**2026-11-06 试过 App 自驱跟手，当天回退**：二级页在独立不透明窗口里看不到下层页面，整页平移只能读成「错位停在右半边」，整屏 alpha 还导致掉帧。见下方「跟手返回」 |
 
@@ -325,16 +325,17 @@ launcher：选中车后先收地图，**今日页接住车号再开出码页**�
 
 **App 自己接管返回的页面没有系统跟手预览**：AndroidX activity 1.9.3 在 API 34+ 会把
 `OnBackPressedDispatcher` 的回调注册成 `OnBackAnimationCallback`（只要该窗口有启用中的回调），
-等于声明「跟手动画由 App 负责」，系统不再代为播放——而 `BackHandler` / `NavController` 的
-返回栈都不提供动画。因此：
+等于声明「跟手动画由 App 负责」，系统不再代为播放——而 `BackHandler` 不提供动画。因此：
 
 - 页内浮层若希望跟手，得自己用 `PredictiveBackHandler` 驱动动画（`DisplaySettingsOverlay`
   已按此改：面板位移 + 遮罩淡出跟着手势走，撤回弹回、松手才关）；
 - 笔记/作业详情（有未保存修改时）、教务导入与成绩单（WebView 能后退时）、学工表单、
   首启引导这些**接管返回**的页面在接管生效期间没有跟手预览，这是平台行为，不是漏配；
-- 底栏 Tab 之间是 NavHost 的返回栈（`NavController` 兜返回），同样没有跟手预览；
-  要换成系统的跟手动画就得放弃「返回回启动页」的栈语义（回到任何 Tab 上按返回都退到桌面），
-  2026-09-26 未改。
+- 底栏 Tab 之间是 NavHost 的返回栈，**跟手是库自带的**（navigation-compose 2.10 用
+  `SeekableTransitionState` 按手势进度 seek 返回过渡，栈语义不变）。但它的默认过渡与 Tab
+  规格不同：进入 `fadeIn(spring(1600))`、退出 `scaleOut(0.7)`，所以必须显式传
+  `predictivePopEnterTransition = { tabEnter() }` / `predictivePopExitTransition = { tabExit() }`，
+  否则按住返回时当前页缩成 0.7 悬浮卡（2026-12-29 真机修）。
 
 **跟手返回（2026-11-06 更正）**：此前本文与 `WindowTransitions.kt` 都写着「34+ 换成新 API
 后能看到下层页面跟手推入」——**这条在真机上不成立**。Redmi K70 / HyperOS 3 / Android 16 实测：

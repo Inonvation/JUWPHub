@@ -1033,6 +1033,11 @@ private fun FloatingNavBarPill(
 // 时长统一走 `Motion.state()`（2026-11-06）：原先这里是 `TabFadeMillis = 180`，而课表页
 // 背景层的淡入淡出引的是同一个常量、理由写着「两处必须同频」——这就是「一个值在两处
 // 各自记一遍」的典型。归到 Motion 之后，"同频"由同一个 spec 工厂保证，不再靠注释提醒。
+//
+// 四个参数（enter/exit/popEnter/popExit）**不够**：navigation-compose 2.10 的 NavHost 自带
+// 预测性返回，手势进度驱动的是另一对 `predictivePopEnterTransition` / `predictivePopExitTransition`，
+// 不传时取库默认（进入 fadeIn(spring 1600)、退出 scaleOut(0.7)），按住返回就会把当前页缩成
+// 0.7 的悬浮卡叠在上一页上。这两处调用点必须同时传，且与 popEnter/popExit 同一套。
 
 private fun tabEnter(): EnterTransition = fadeIn(Motion.state())
 
@@ -1783,6 +1788,12 @@ internal fun JuwApp(
                     exitTransition = { tabExit() },
                     popEnterTransition = { tabEnter() },
                     popExitTransition = { tabExit() },
+                    // 预测性返回（navigation-compose 2.10 起 NavHost 自己接手势进度）必须显式传：
+                    // 不传时库的默认值是「进入 fadeIn(spring 1600) + 退出 scaleOut(0.7)」，
+                    // 手势一滑就把教务页缩成 0.7 的悬浮卡叠在今日页上（2026-12-29 真机复现）。
+                    // 传同一套交叉淡入淡出，手势进度驱动的结果与普通返回一致。
+                    predictivePopEnterTransition = { tabEnter() },
+                    predictivePopExitTransition = { tabExit() },
                 ) {
                     composable(Routes.TODAY) {
                         CompositionLocalProvider(
