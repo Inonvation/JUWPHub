@@ -106,18 +106,6 @@ internal object WidgetCapabilities {
      */
     const val manualAddHint: String = "当前桌面不支持一键添加，请长按桌面空白处 → 小组件 → JUWPHub"
 
-    /**
-     * 负一屏说明（DESIGN §3.6「负一屏」）。
-     *
-     * 澎湃OS / MIUI 的负一屏只收录「小米小部件」（需接入小米小部件开放平台并通过审核），
-     * 本 App 是安卓原生小组件，系统不保证能拖进负一屏——这是平台限制，不是 App 的缺陷。
-     * 文案给出两条可操作路径，避免用户以为「没做适配」。
-     */
-    const val launcherNote: String =
-        "澎湃OS / MIUI 的负一屏只收录「小米小部件」，本应用是安卓原生小组件，可能搜不到。" +
-            "替代：① 在负一屏右上角「+」搜索里试搜「JUWPHub」；" +
-            "② 打开「我的 → 日历同步」，课程进系统日历后由负一屏的「日历日程」卡片展示。"
-
     private fun tryStart(context: Context, intent: Intent): Boolean =
         runCatching {
             if (intent.resolveActivity(context.packageManager) == null) return@runCatching false

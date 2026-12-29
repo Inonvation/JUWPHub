@@ -53,6 +53,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -135,6 +139,11 @@ fun ScholarScreen(onBack: () -> Unit) {
     var detailCourse by remember { mutableStateOf<ScholarCourse?>(null) }
     val listState = rememberLazyListState()
     val revealSpacePx = rememberRevealSpacePx()
+    // 搜索框失焦：滚动列表 / 键盘搜索键 / 清空都收起键盘（2026-12-30，同公告页反馈）。
+    val focusManager = LocalFocusManager.current
+    LaunchedEffect(listState.isScrollInProgress) {
+        if (listState.isScrollInProgress) focusManager.clearFocus()
+    }
 
     val dimension = ScholarDimension.fromId(dimensionId) ?: ScholarDimension.System
     val dimGroups = remember(groups, dimensionId) { groups.filter { it.dimension == dimensionId } }
@@ -232,6 +241,7 @@ fun ScholarScreen(onBack: () -> Unit) {
                 IconButton(onClick = {
                     searchOpen = !searchOpen
                     if (!searchOpen) query = ""
+                    focusManager.clearFocus()
                 }) {
                     Icon(
                         imageVector = if (searchOpen) Icons.Filled.Close else Icons.Filled.Search,
@@ -273,7 +283,13 @@ fun ScholarScreen(onBack: () -> Unit) {
         item { DimensionChips(dimension = dimension, onPick = { dimensionId = it.id }) }
 
         if (searchOpen) {
-            item { CourseSearchField(query = query, onQueryChange = { query = it }) }
+            item {
+                CourseSearchField(
+                    query = query,
+                    onQueryChange = { query = it },
+                    onDismissFocus = { focusManager.clearFocus() },
+                )
+            }
         }
 
         item { TotalsCard(totals = totals) }
@@ -736,7 +752,11 @@ private fun StatusLabel(status: String): String =
  * 搜索框。打开搜索就自动聚焦——用户点搜索图标的意思就是要打字，不该再点一次输入框。
  */
 @Composable
-private fun CourseSearchField(query: String, onQueryChange: (String) -> Unit) {
+private fun CourseSearchField(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onDismissFocus: () -> Unit,
+) {
     val focusRequester = remember { FocusRequester() }
     LaunchedEffect(Unit) { focusRequester.requestFocus() }
     OutlinedTextField(
@@ -747,11 +767,16 @@ private fun CourseSearchField(query: String, onQueryChange: (String) -> Unit) {
         leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
         trailingIcon = {
             if (query.isNotEmpty()) {
-                IconButton(onClick = { onQueryChange("") }) {
+                IconButton(onClick = {
+                    onQueryChange("")
+                    onDismissFocus()
+                }) {
                     Icon(Icons.Filled.Close, contentDescription = "清空")
                 }
             }
         },
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { onDismissFocus() }),
         modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
     )
 }

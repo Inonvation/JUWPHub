@@ -86,7 +86,7 @@
 3. 历史实现记录在 `docs/devlog.md`（仅本地；12 月前旧段在 `docs/archive/devlog-*.md`），只在排查「当初为什么这么改」时才翻
 4. 只读参考：`F:\light-life-v3.0`（胖乖）、`scripts/README.md`（爬虫脚本）
 
-**改完的收尾顺序**：写代码 → 编译 + 单测 → 按「装机与验证路径」决定装在哪台设备、谁来点验 → 最后同步文档。
+**改完的收尾顺序**：写代码 → 编译 + 单测 → 手机在线就**立刻** `adb install -r` 装 debug 包并启动（用户开始手测）→ 再同步文档（AI 改文档与用户手测并行）→ 按点验反馈修问题。文档不挡装机：装机排在文档之前，用户不必等文档写完才能测；手机不在线时按「装机与验证路径」处理，文档照常同步。
 `DESIGN.md` 对应章节（`design/` 下对应文件，不是 devlog）放在最后一步，用户可以先在真机上并行点验。
 同步时顺手 grep 旧说法，确认没有残留，同一口径只留一份：
 
@@ -103,9 +103,9 @@ Get-ChildItem -Recurse -Include *.md,*.kt | Select-String -Pattern '<旧说法>'
 | Kotlin | **2.5.0**（compose / serialization 同版本；KSP `2.3.16`） |
 | SDK 档位 | minSdk **31** / compileSdk **37.1** / targetSdk **36**（Android 12+）。compileSdk 37.1 是 Glasmio 0.1.7 AAR 的 `minCompileSdk` 下限；本机需装 `platforms/android-37.1`。Android 12/12L 上 Glasmio 强制关闭 Liquid Glass、强制降低透明度并首次启动弹一次兼容提示 |
 | AndroidX core | **1.20.0**（compileSdk 37.1 后可升，旧的 1.18 上限已解除） |
-| Room | **2.8.5**（KSP 2.3.16 / Kotlin 2.5；DB v23） |
+| Room | **2.8.5**（KSP 2.3.16 / Kotlin 2.5；DB v24） |
 | 仿 iOS 主题 | Glasmio 0.1.7（`glasmio-ui`，Apache-2.0）+ capsule 2.1.3；`GlasmioTheme` 接入 `JuwRoot`；苹果风功能图标用 SF Symbols 子集（171 个 HugeIcons → 145 个 SF 符号，约 1.0MB，`scripts/trim-sf-symbols.ps1` 裁剪；不打包 SF Pro 字体）；许可见 `THIRD_PARTY_NOTICES.md` 与 `third_party/` |
-| Room DB | **v23**。表：`courses`（`kind` / `remark` / `timetableId`）· `time_slots` · `semester_config` · `timetables`（`term` 记数据学期）· `scores` · `scholar_groups` / `scholar_courses` · `ykt_turnovers`（`fromAccount` / `accType`）· `notes` · `homework` · `power_readings`（`roomName` 显示房号 / `roomId` 平台数字 id）· `textbooks` · `ride_records` · `course_selections` · `inbox_messages` · `date_overrides` · `curriculum_courses` · `kqcx_orders`（主键是业务键）· `announcement_notices` / `announcement_releases` / `announcement_meta`（只增不删）· `campus_notices`（主键 `<来源>|<文章>`）。逐表版本与口径见各 `design/` §4.x 与 `.agents/rules/README.md`。迁移逐级 `ALTER TABLE` / `CREATE TABLE`，**禁止**改 destructive；实体 `@Index` 必须与迁移 `CREATE INDEX` 对齐；**实体带 Kotlin 默认值的列，迁移建表必须写 `DEFAULT`**（已踩：remark / roomName / 教材展示列） |
+| Room DB | **v24**。表：`courses`（`kind` / `remark` / `timetableId`）· `time_slots` · `semester_config` · `timetables`（`term` 记数据学期）· `scores` · `scholar_groups` / `scholar_courses` · `ykt_turnovers`（`fromAccount` / `accType`）· `notes` · `homework` · `power_readings`（`roomName` 显示房号 / `roomId` 平台数字 id）· `textbooks` · `ride_records` · `course_selections` · `inbox_messages` · `date_overrides` · `curriculum_courses` · `kqcx_orders`（主键是业务键）· `announcement_notices` / `announcement_releases` / `announcement_meta`（只增不删）· `campus_notices`（主键 `<来源>|<文章>`，含附件/图片数列）。逐表版本与口径见各 `design/` §4.x 与 `.agents/rules/README.md`。迁移逐级 `ALTER TABLE` / `CREATE TABLE`，**禁止**改 destructive；实体 `@Index` 必须与迁移 `CREATE INDEX` 对齐；**实体带 Kotlin 默认值的列，迁移建表必须写 `DEFAULT`**（已踩：remark / roomName / 教材展示列） |
 | 作息表 | **11 小节**（每节 40 分钟，大节内 5 分钟、大节之间 20 分钟换教室），见 DESIGN §3.5 |
 | 课表网格 | 行号 = **小节号 1–11**（不是大节号）；`Course.startSection/endSection` 也是小节号 |
 | HugeIcons | `com.github.rikkahub:hugeicons-compose:1.4`（**JitPack**，**`isTransitive = false`**）。**不要**写 `me.rerere:hugeicons-compose:1.0.0`（Maven Central 不存在）；不要打开传递依赖（只用它的图标 AAR，打开会把它那一套 compose / core 版本带进来，与项目的版本边界打架） |
@@ -157,7 +157,7 @@ $r = Get-ChildItem app\build\test-results\testDebugUnitTest\*.xml | ForEach-Obje
 
 | 情况 | 做法 |
 |------|------|
-| 手机在线 | `adb install -r` 装 debug 包 → 告诉用户已装好、装的是哪个包、建议点验的 2–3 处 → 停下等反馈。不要自己接着在设备上反复点 |
+| 手机在线 | 编译/单测通过后**先** `adb install -r` 装 debug 包并启动，再告诉用户已装好、装的是哪个包、建议点验的 2–3 处 → 用户开始手测，AI 同时继续同步文档。不要自己接着在设备上反复点 |
 | 手机不在线，有必要起模拟器验证 | 起模拟器自测，结论落成一句话；起不来就如实说明，交用户点验 |
 | 手机不在线，没必要起模拟器验证 | 确认代码无误、指明用户点验什么，不起模拟器 |
 
@@ -296,7 +296,7 @@ MainActivity
 
 domain/       纯 JVM 逻辑：课程/作息/学期/成绩/考试/调课差异/笔记作业/单车/水控/AI prompt/
               问渠规则/天气/百宝箱/报修/选课（按主题分文件，单测在 app/src/test）
-data/local    Room v23（表清单见「工程实况」；迁移只加不删，实体索引必须与迁移对齐）
+data/local    Room v24（表清单见「工程实况」；迁移只加不删，实体索引必须与迁移对齐）
 data/repo     ScheduleRepository（备份模型在 ScheduleBackup）+ 各业务 Repository / Sync
 data/prefs    DataStore 显示偏好（DisplayPrefsStore + 按功能拆出的扩展文件）
 data/net      共享 OkHttp（AppHttp）+ VPN / 代理闸门（NetworkGuard / VpnGuardInterceptor）
@@ -354,7 +354,7 @@ JuwApplication ensureDefaults（节次/学期；课表不预置）+ 小组件冷
 - 与用户中文交流；少形容词，多可验证结论
 - 完成定义：功能可演示。能跑则跑 `assembleDebug` + `testDebugUnitTest`；装机与点验按「装机与验证路径」
   走，手机在线就装给用户点验，不在线时只在有必要时起模拟器验证（没必要则确认代码后交用户点验），其余写明阻塞；未越权改无关模块
-- 文档同步是收尾动作，排在编译/装机之后。删功能时把引用它的文档、注释、测试一并清掉
+- 文档同步是收尾动作，排在编译/装机之后（手机在线先装 debug 包让用户手测，AI 再同步文档，两件事并行）。删功能时把引用它的文档、注释、测试一并清掉
 - **文档纪律（2026-10-11 起）**：改动记录只写 `docs/devlog.md`，不进本文件；真机验证由用户日常使用覆盖，不维护「待点验」清单（验出问题直接修，修复记 devlog）；本文件只接受「工程实况 / 路由表 / 硬性规则」三类变更，领域细节进 `.agents/rules/`；本文件目标 ≤ 500 行，超了先拆再改；`docs/devlog.md` 跨月时把整月段移入 `docs/archive/` 并在文首补索引
 - **每次改完 / 提交工作区改动后（收尾必做）**：更新受影响的工作区文档（`.agents/rules/`、`design/`、`README.md`、本文件，以及本地 `docs/devlog.md` 与归档索引），并清理本次产生的临时文件（`scripts/out/` 的截图 / dump、`.tmp/`、`__pycache__`、一次性脚本、根目录散落的 APK 等）；提交前用 `git status` 复核无遗留
 - **改动交付的收尾固定一行**：`未验：<没跑到的设备/路径>；风险：<最坏后果>`；全验过写「未验：无」。

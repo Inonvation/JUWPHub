@@ -8,27 +8,19 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -51,25 +43,13 @@ import edu.jxslu.schedule.domain.ThemeStyle
 import edu.jxslu.schedule.effectiveThemeStyleBlocking
 import edu.jxslu.schedule.ui.common.AppNoticeVisuals
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
-import edu.jxslu.schedule.ui.common.AppTopBar
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
-import edu.jxslu.schedule.ui.common.AppleScrollEdgeBlur
-import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
-import edu.jxslu.schedule.ui.theme.apple.rememberAppleTopBarEdgeProgress
-import io.github.neoruaa.glasmio.glass.render.backdrops.layerBackdrop
-import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
-import io.github.neoruaa.glasmio.glass.scrollEdgeContentFade
 import edu.jxslu.schedule.ui.common.ImeAwareModalBottomSheet
 import edu.jxslu.schedule.ui.common.NoticeTone
 import edu.jxslu.schedule.ui.common.SettingChoiceRow
 import edu.jxslu.schedule.ui.common.SettingIconTone
 import edu.jxslu.schedule.ui.common.SettingItem
 import edu.jxslu.schedule.ui.common.SettingSwitchRow
+import edu.jxslu.schedule.ui.common.SettingsScaffold
 import edu.jxslu.schedule.ui.common.SettingsSection
 import edu.jxslu.schedule.ui.common.rememberAppHaptics
 import edu.jxslu.schedule.ui.common.showNotice
@@ -80,6 +60,7 @@ import kotlinx.coroutines.launch
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Blur
 import me.rerere.hugeicons.stroke.ColorPicker
+import me.rerere.hugeicons.stroke.Cloudy
 import me.rerere.hugeicons.stroke.Home01
 import me.rerere.hugeicons.stroke.Palette
 import me.rerere.hugeicons.stroke.Star
@@ -94,7 +75,6 @@ import me.rerere.hugeicons.stroke.Vibrate
  * （天气 / 快捷方式 / 百宝箱），本页只留外观与导航。主题读写仍走 [MeViewModel]，
  * 改完立即生效。
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppearanceSettingsScreen(
     onBack: () -> Unit,
@@ -108,6 +88,8 @@ fun AppearanceSettingsScreen(
     val shaderEffectsSupported = isRuntimeShaderSupported()
     // 「猜你想用」开关（DESIGN §4.51）：单独一条流，不掺进 displayPrefs 合并模型
     val guessEnabled by viewModel.guessYouWantEnabled.collectAsStateWithLifecycle()
+    // 「在今日页显示天气」开关（DESIGN §3.29）：2026-12-29 由设置根页并入本页「今日页」分区
+    val weatherEnabled by viewModel.weatherEnabled.collectAsStateWithLifecycle()
     val haptics = rememberAppHaptics()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -118,60 +100,11 @@ fun AppearanceSettingsScreen(
         }
     }
 
-    val apple = LocalAppleStyle.current
-    val scrollState = rememberScrollState()
-    val glassEdge = rememberAppleTopBarEdgeProgress(scrollState)
-    val pageBackdrop = rememberLayerBackdrop()
-    var barHeightPx by remember { mutableIntStateOf(0) }
-    val barHeight = with(LocalDensity.current) { barHeightPx.toDp() }
-    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-
-    Scaffold(
-        topBar = {
-            if (apple) {
-                Box(Modifier.fillMaxWidth().onSizeChanged { barHeightPx = it.height }) {
-                    AppleScrollEdgeBlur(
-                        backdrop = pageBackdrop,
-                        progress = { glassEdge.value },
-                        barHeight = barHeight,
-                    )
-                    AppTopBar(
-                        title = "外观与交互",
-                        onBack = onBack,
-                        transparent = true,
-                        backdrop = pageBackdrop,
-                    )
-                }
-            } else {
-                AppTopBar(title = "外观与交互", onBack = onBack)
-            }
-        },
+    SettingsScaffold(
+        title = "外观与交互",
+        onBack = onBack,
         snackbarHost = { AppSnackbarHost(snackbar) },
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .then(
-                    if (apple) {
-                        Modifier
-                            .layerBackdrop(pageBackdrop)
-                            // 底色录进捕获层：返回钮采到页面底色 + 背后内容，不会发灰。
-                            .background(MaterialTheme.colorScheme.background)
-                            .scrollEdgeContentFade(
-                                progress = { glassEdge.value },
-                                headerHeight = barHeight,
-                                headerTop = statusTop,
-                                solidBackgroundColor = MaterialTheme.colorScheme.background,
-                            )
-                    } else {
-                        Modifier.padding(padding)
-                    },
-                )
-                .verticalScroll(scrollState)
-                .then(if (apple) Modifier.padding(top = barHeight) else Modifier)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
+    ) {
             SettingsSection(title = "主题与字体") {
                 SettingChoiceRow(
                     title = "外观主题",
@@ -186,7 +119,6 @@ fun AppearanceSettingsScreen(
                 SettingChoiceRow(
                     title = "主题风格",
                     titleTag = "重启生效",
-                    subtitle = "苹果风配色与组件，重启应用后生效",
                     icon = HugeIcons.Blur,
                     iconTone = SettingIconTone.Purple,
                     options = ThemeStyle.entries.map { it.label },
@@ -201,11 +133,7 @@ fun AppearanceSettingsScreen(
                 )
                 SettingItem(
                     title = "主题配色",
-                    subtitle = when {
-                        appleStyle -> "苹果风固定使用 iOS 系统色"
-                        state.displayPrefs.dynamicColor -> "关闭动态取色后生效"
-                        else -> "内置配色，选中即实时生效"
-                    },
+                    subtitle = if (!appleStyle && state.displayPrefs.dynamicColor) "先关闭动态取色" else null,
                     icon = HugeIcons.SwatchBook,
                     iconTone = SettingIconTone.Purple,
                     value = if (appleStyle) "系统色" else state.displayPrefs.themePalette.label,
@@ -221,11 +149,7 @@ fun AppearanceSettingsScreen(
                 )
                 SettingSwitchRow(
                     title = "动态取色",
-                    subtitle = if (appleStyle) {
-                        "苹果风下由 iOS 系统色接管"
-                    } else {
-                        "跟随壁纸配色（Material You）"
-                    },
+                    subtitle = if (appleStyle) null else "跟随壁纸配色",
                     checked = state.displayPrefs.dynamicColor,
                     onCheckedChange = viewModel::setDynamicColor,
                     icon = HugeIcons.ColorPicker,
@@ -234,7 +158,7 @@ fun AppearanceSettingsScreen(
                 )
                 SettingSwitchRow(
                     title = "固定字体大小",
-                    subtitle = "不随系统字体缩放；关闭后跟随系统",
+                    subtitle = "不随系统字体缩放",
                     checked = state.displayPrefs.fontScaleLocked,
                     onCheckedChange = viewModel::setFontScaleLocked,
                     icon = HugeIcons.TextFont,
@@ -246,11 +170,7 @@ fun AppearanceSettingsScreen(
                 SettingsSection(title = "液态玻璃") {
                     SettingSwitchRow(
                         title = "Liquid Glass",
-                        subtitle = if (!shaderEffectsSupported) {
-                            "需要 Android 13 或更高版本"
-                        } else {
-                            "液态玻璃材质与折射效果"
-                        },
+                        subtitle = if (!shaderEffectsSupported) "需 Android 13 及以上" else null,
                         checked = shaderEffectsSupported && state.displayPrefs.liquidGlassEnabled,
                         onCheckedChange = viewModel::setLiquidGlassEnabled,
                         icon = HugeIcons.Blur,
@@ -259,11 +179,7 @@ fun AppearanceSettingsScreen(
                     )
                     SettingSwitchRow(
                         title = "降低透明度",
-                        subtitle = if (!shaderEffectsSupported) {
-                            "Android 12 / 12L 上始终开启"
-                        } else {
-                            "关闭玻璃折射，提升文字可读性"
-                        },
+                        subtitle = if (!shaderEffectsSupported) "Android 12 / 12L 上始终开启" else null,
                         checked = !shaderEffectsSupported || state.displayPrefs.reduceTransparency,
                         onCheckedChange = viewModel::setReduceTransparency,
                         icon = HugeIcons.Blur,
@@ -278,11 +194,7 @@ fun AppearanceSettingsScreen(
                 SettingSwitchRow(
                     title = "悬浮导航栏",
                     titleTag = if (appleStyle) null else "重启生效",
-                    subtitle = if (appleStyle) {
-                        "苹果风固定开启，底栏始终为悬浮玻璃"
-                    } else {
-                        "底栏半透明，背景图透到屏幕底部"
-                    },
+                    subtitle = null,
                     checked = appleStyle || state.displayPrefs.floatingNavBar,
                     onCheckedChange = { value ->
                         viewModel.setFloatingNavBar(value)
@@ -298,7 +210,6 @@ fun AppearanceSettingsScreen(
                 SettingChoiceRow(
                     title = "启动页",
                     titleTag = "重启生效",
-                    subtitle = "打开应用时先显示这一页",
                     icon = HugeIcons.Home01,
                     iconTone = SettingIconTone.Green,
                     options = startPages.map { it.label },
@@ -313,9 +224,9 @@ fun AppearanceSettingsScreen(
             // 首页展示型推荐（DESIGN §3.33 / §4.51）：默认开，关 → 开清空习惯数据。
             // 放「外观与交互」是用户口径（2026-11-17），虽然它不是纯观感项，但同属今日页展示。
             SettingsSection(title = "今日页") {
-        SettingSwitchRow(
-            title = "猜你想用",
-            subtitle = "收件箱上方按时段推荐",
+                SettingSwitchRow(
+                    title = "猜你想用",
+                    subtitle = "收件箱上方按时段推荐",
                     checked = guessEnabled,
                     onCheckedChange = { enabled ->
                         viewModel.setGuessYouWantEnabled(enabled)
@@ -324,8 +235,15 @@ fun AppearanceSettingsScreen(
                     icon = HugeIcons.Star,
                     iconTone = SettingIconTone.Orange,
                 )
+                SettingSwitchRow(
+                    title = "在今日页显示天气",
+                    subtitle = "顶栏日期下一行显示天气",
+                    checked = weatherEnabled,
+                    onCheckedChange = viewModel::setWeatherEnabled,
+                    icon = HugeIcons.Cloudy,
+                    iconTone = SettingIconTone.Orange,
+                )
             }
-        }
     }
 
     if (showPaletteSheet) {

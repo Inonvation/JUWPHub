@@ -37,6 +37,10 @@ data class CampusNoticeEntity(
     /** 详情正文纯文本；null = 还没打开过。 */
     val bodyText: String?,
     val bodyFetchedAt: Long?,
+    /** 附件列表（每行 `名称\t地址`，见 [CampusNoticeRules.encodeAttachments]）；null = 还没抓过详情。 */
+    val attachments: String?,
+    /** 正文图片数量；null = 还没抓过详情。 */
+    val imageCount: Int?,
     /** 今日页提醒的展示时刻；null = 没提醒过。 */
     val promotedAt: Long?,
 ) {
@@ -49,6 +53,8 @@ data class CampusNoticeEntity(
         publishedAt = publishedAt,
         readAt = readAt,
         bodyText = bodyText,
+        attachments = CampusNoticeRules.decodeAttachments(attachments),
+        imageCount = imageCount ?: 0,
         promotedAt = promotedAt,
     )
 }
@@ -73,8 +79,18 @@ interface CampusNoticeDao {
     @Query("UPDATE campus_notices SET readAt = :readAt WHERE readAt IS NULL AND sourceId IN (:sourceIds)")
     suspend fun markAllRead(sourceIds: List<String>, readAt: Long)
 
-    @Query("UPDATE campus_notices SET title = :title, bodyText = :bodyText, bodyFetchedAt = :now WHERE key = :key")
-    suspend fun saveBody(key: String, title: String, bodyText: String, now: Long)
+    @Query(
+        "UPDATE campus_notices SET title = :title, bodyText = :bodyText, bodyFetchedAt = :now, " +
+            "attachments = :attachments, imageCount = :imageCount WHERE key = :key",
+    )
+    suspend fun saveBody(
+        key: String,
+        title: String,
+        bodyText: String,
+        attachments: String,
+        imageCount: Int,
+        now: Long,
+    )
 
     @Query("UPDATE campus_notices SET promotedAt = NULL WHERE promotedAt IS NOT NULL AND key != :key")
     suspend fun clearOtherPromoted(key: String)
@@ -91,6 +107,25 @@ interface CampusNoticeDao {
     @Query("UPDATE campus_notices SET readAt = :now WHERE readAt IS NULL")
     suspend fun markAllExistingRead(now: Long)
 
-    @Query("UPDATE campus_notices SET bodyText = NULL, bodyFetchedAt = NULL WHERE bodyText IS NOT NULL")
+    @Query(
+        "UPDATE campus_notices SET bodyText = NULL, bodyFetchedAt = NULL, " +
+            "attachments = NULL, imageCount = NULL WHERE bodyText IS NOT NULL",
+    )
     suspend fun clearBodies()
+
+    /** 每来源只留最近 [keep] 条（按发布日期倒序），超出的直接删（第三方缓存，可重抓）。 */
+    @Query(
+        "DELETE FROM campus_notices WHERE sourceId = :sourceId AND key NOT IN (" +
+            "SELECT key FROM campus_notices WHERE sourceId = :sourceId " +
+            "ORDER BY publishedAt DESC, key DESC LIMIT :keep)",
+    )
+    suspend fun pruneSource(sourceId: String, keep: Int)
+
+    /** 删掉发布日期早于 [cutoff] 的条目（保留期 90 天）。 */
+    @Query("DELETE FROM campus_notices WHERE publishedAt < :cutoff")
+    suspend fun pruneBefore(cutoff: Long)
+
+    /** 带正文缓存的条目（算「清除缓存」要清掉多少字节用）。 */
+    @Query("SELECT * FROM campus_notices WHERE bodyText IS NOT NULL")
+    suspend fun rowsWithBody(): List<CampusNoticeEntity>
 }

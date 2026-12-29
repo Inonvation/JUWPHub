@@ -1,5 +1,4 @@
 package edu.jxslu.schedule.ui.campus
-import edu.jxslu.schedule.ui.common.AppTopBar
 
 import android.Manifest
 import android.content.pm.PackageManager
@@ -11,18 +10,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import edu.jxslu.schedule.ui.common.AppButton as Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -31,11 +25,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import edu.jxslu.schedule.ui.common.AppOutlinedButton as OutlinedButton
 import edu.jxslu.schedule.ui.common.AppOutlinedTextField as OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.Text
 import edu.jxslu.schedule.ui.common.AppTextButton as TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -76,16 +68,12 @@ import edu.jxslu.schedule.ui.common.SettingsNote
 import edu.jxslu.schedule.ui.common.SettingItem
 import edu.jxslu.schedule.ui.common.SettingSwitchRow
 import edu.jxslu.schedule.ui.common.SettingsSection
+import edu.jxslu.schedule.ui.common.SettingsScaffold
 import edu.jxslu.schedule.ui.common.settingsRow
 import edu.jxslu.schedule.ui.common.WheelValueDialog
 import edu.jxslu.schedule.ui.common.pinnedStatusBars
 import edu.jxslu.schedule.ui.common.rememberAppHaptics
 import edu.jxslu.schedule.ui.common.showNotice
-import edu.jxslu.schedule.ui.common.AppleEdgePage
-import edu.jxslu.schedule.ui.common.appleEdgeInnerPadding
-import edu.jxslu.schedule.ui.common.appleEdgeOuterPadding
-import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
-import edu.jxslu.schedule.ui.theme.apple.rememberAppleTopBarEdgeProgress
 import edu.jxslu.schedule.ui.life.PowerRoomPickerSheet
 import edu.jxslu.schedule.ui.life.PowerRoomPickerViewModel
 import me.rerere.hugeicons.HugeIcons
@@ -241,27 +229,12 @@ fun CampusCardSettingsScreen(
         }
     }
 
-    // 苹果风：内容铺到顶栏下面，顶栏用 Glasmio 渐进模糊采样页面内容（见 AppleEdgePage）。
-    val apple = LocalAppleStyle.current
-    val scrollState = rememberScrollState()
-    val glassEdge = rememberAppleTopBarEdgeProgress(scrollState)
-    // 与其余二级页同口径：M3 默认 inset（本页跑在 SubpageActivity 独立窗口里，无外层垫 inset）
-    AppleEdgePage(
+    SettingsScaffold(
         title = "水宝宝一卡通",
         onBack = onBack,
-        progress = { glassEdge.value },
         windowInsets = pinnedStatusBars(),
         snackbarHost = { AppSnackbarHost(snackbar) },
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .appleEdgeOuterPadding(apple, padding)
-                .verticalScroll(scrollState)
-                .appleEdgeInnerPadding(apple, padding)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
+    ) {
             val profileName by remember { Graph.displayPrefs(context).profileName }
                 .collectAsStateWithLifecycle(initialValue = "")
             val profileStudentId by remember { Graph.displayPrefs(context).profileStudentId }
@@ -281,7 +254,7 @@ fun CampusCardSettingsScreen(
                 subtitle = if (enabled) {
                     "余额 · 付款码 · 电费共用这一份凭证"
                 } else {
-                    "填学号与查询密码，验证通过即开启"
+                    "填学号与查询密码"
                 },
                 badgeText = when (yktState) {
                     LoginState.LoggedIn -> "已开启"
@@ -297,7 +270,7 @@ fun CampusCardSettingsScreen(
                 val watching = arrivalState as? CampusCardViewModel.ArrivalState.Watching
                 SettingsSection(
                     title = "余额",
-                    subtitle = "充值后回到本页，余额与流水会自动刷新",
+                    subtitle = "充值返回后自动刷新",
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
@@ -393,12 +366,11 @@ fun CampusCardSettingsScreen(
                 if (enabled && !editing) {
                     SettingItem(
                         title = "学号",
-                        subtitle = "账号即学号，改学号等于换人",
                         value = savedUsername.orEmpty(),
                     )
                     SettingItem(
                         title = "查询密码",
-                        subtitle = "已保存 · 与统一认证密码不是同一个",
+                        subtitle = "已保存 · 与统一认证密码不同",
                         onClick = { editing = true },
                         showArrow = false,
                         trailing = {
@@ -408,12 +380,6 @@ fun CampusCardSettingsScreen(
                                 color = MaterialTheme.colorScheme.primary,
                             )
                         },
-                    )
-                    Text(
-                        "付款码等同现金，请勿截图或分享。凭证 Keystore 加密只存本机。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
-                        modifier = Modifier.padding(top = 4.dp),
                     )
                     TextButton(
                         onClick = { confirmDisable = true },
@@ -488,7 +454,7 @@ fun CampusCardSettingsScreen(
             // 寝室房间（DESIGN §4.24）：官方要求先在缴费平台确认寝室，电费查询与充值才可用
             SettingsSection(
                 title = "寝室电费",
-                subtitle = "电费查询与充值都以缴费平台确认的房间为准",
+                subtitle = "以缴费平台确认的房间为准",
             ) {
                 SettingValueRow(
                     title = "房间",
@@ -504,7 +470,7 @@ fun CampusCardSettingsScreen(
             // 余额提醒（DESIGN §3.13）：两个来源共用上面那份凭证；参数行只在开关打开时出现
             SettingsSection(
                 title = "余额提醒",
-                subtitle = "低于阈值发通知，共用这份凭证",
+                subtitle = "余额低于阈值时通知",
             ) {
                 SettingSwitchRow(
                     title = "寝室电费",
@@ -533,8 +499,7 @@ fun CampusCardSettingsScreen(
                     onInterval = { showYktIntervalPicker = true },
                 )
                 SettingsNote(
-                    "开关打开后可设置阈值与检查间隔；后台按间隔检查（默认 6 小时），" +
-                        "可能被省电推迟，余额持续偏低只提醒一次。",
+                    "后台按间隔检查，持续偏低只提醒一次",
                 )
             }
 
@@ -542,9 +507,8 @@ fun CampusCardSettingsScreen(
             FooterDisclaimer(
                 body = "**付款码等同现金**，会随时变更，**请勿截图或分享**。" +
                     "学号与密码**只存本机**（Keystore 加密，排除云备份），登录时只发给学校对应接口；" +
-                    "**启用风险自负**。完整条款见「设置 → 条款与声明」。",
+                    "**启用风险自负**。完整条款见「设置 → 关于与更新」。",
             )
-        }
     }
 
     if (showPowerPicker) {

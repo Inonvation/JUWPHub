@@ -24,10 +24,11 @@ import edu.jxslu.schedule.JwImportActivity
 import edu.jxslu.schedule.domain.ScoreAlertDefaults
 import edu.jxslu.schedule.ui.common.AppCardRow
 import edu.jxslu.schedule.ui.common.AppIcon
-import edu.jxslu.schedule.ui.common.PageScaffoldColumn
+import edu.jxslu.schedule.ui.common.AppSnackbarHost
 import edu.jxslu.schedule.ui.common.SettingItem
 import edu.jxslu.schedule.ui.common.SettingSwitchRow
 import edu.jxslu.schedule.ui.common.SettingsNote
+import edu.jxslu.schedule.ui.common.SettingsScaffold
 import edu.jxslu.schedule.ui.common.SettingsSection
 import edu.jxslu.schedule.ui.common.WheelValueDialog
 import edu.jxslu.schedule.ui.common.showNotice
@@ -72,18 +73,18 @@ fun ExamSettingsScreen(onBack: () -> Unit) {
     // 导入窗口从本页打开，finish 后回到这里；结果气泡落在本页。
     JwImportOutcomeEffect(snackbar)
 
-    PageScaffoldColumn(
+    SettingsScaffold(
         title = "考试设置",
         onBack = onBack,
-        snackbar = snackbar,
+        snackbarHost = { AppSnackbarHost(snackbar) },
     ) {
         SettingsSection(
             title = "考试变动提醒",
-            subtitle = "教务发布新考试、或时间/考场调整时通知",
+            subtitle = "新考试或时间、考场变动时通知",
         ) {
             SettingSwitchRow(
                 title = "开启提醒",
-                subtitle = "首次只记基线，之后有变动才通知",
+                subtitle = "有新考试或变动时通知",
                 checked = enabled,
                 onCheckedChange = { want ->
                     scope.launch { prefs.setExamAlertEnabled(want) }
@@ -99,16 +100,16 @@ fun ExamSettingsScreen(onBack: () -> Unit) {
                 enabled = enabled,
                 onClick = { intervalPickerOpen = true },
             )
-            SettingsNote("提醒需要已保存统一认证账号；点通知回到考试安排页。")
+            SettingsNote("需已保存统一认证账号；点通知回到考试页")
         }
 
         SettingsSection(
             title = "考试变动自动合并",
-            subtitle = "检测到新发布或调整的考试时，自动写进当前课表",
+            subtitle = "新考试或变动自动写进课表",
         ) {
             SettingSwitchRow(
                 title = "自动合并到当前课表",
-                subtitle = "只补/改考试条目，不动普通课程；关掉后仍可手动导入",
+                subtitle = "只写考试条目，不动普通课程",
                 checked = autoMerge,
                 onCheckedChange = { want ->
                     scope.launch { prefs.setExamAutoMergeEnabled(want) }
@@ -116,8 +117,6 @@ fun ExamSettingsScreen(onBack: () -> Unit) {
                     scope.launch { ScoreAlertReminder.onSettingsChanged(context) }
                 },
             )
-            SettingsNote("自动合并按教务最新考试列表对账：缺的补、时间/考场变了的原地改，" +
-                "不删已有考试；与当前课表的学期不同时不动它。")
         }
 
         AppCardRow(onClick = { JwImportActivity.start(context, startAtExam = true) }) {
@@ -129,7 +128,7 @@ fun ExamSettingsScreen(onBack: () -> Unit) {
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    "打开导入页自动识别考试；确认后才写进课表",
+                    "打开导入页识别考试，确认后写入",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                 )
@@ -140,8 +139,6 @@ fun ExamSettingsScreen(onBack: () -> Unit) {
                 tint = MaterialTheme.colorScheme.primary,
             )
         }
-
-        SettingsNote("导入动作始终需要你在确认弹窗里点一下；自动合并只写考试条目。")
     }
 
     if (intervalPickerOpen) {

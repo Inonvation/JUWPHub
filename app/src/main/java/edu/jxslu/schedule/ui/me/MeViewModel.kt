@@ -173,9 +173,9 @@ class MeViewModel(private val repo: ScheduleRepository) : ViewModel() {
      *
      * 首帧真值取 [firstFrame]（同一次阻塞读），开关不先按默认值渲染再跳一次。
      *
-     * **不能删**：`ui/weather/WeatherSettingsScreen.kt:54/80` 订的就是本类的这一条与
-     * [setWeatherEnabled]——天气页**没有**自己的 ViewModel。2026-11-06 曾因误判"零引用"
-     * 删掉，`compileDebugKotlin` 立刻报 `Unresolved reference 'weatherEnabled'`。
+     * **不能删**：`ui/me/SettingsScreen.kt`（「在今日页显示天气」开关）订的就是本类的这一条与
+     * [setWeatherEnabled]——天气设置页已并入设置根页（2026-12-29），没有独立的 ViewModel。
+     * 2026-11-06 曾因误判"零引用"删掉，`compileDebugKotlin` 立刻报 `Unresolved reference 'weatherEnabled'`。
      * 删成员前 grep 必须覆盖整个 `app/src/main`，不能只看自己写域。
      */
     val weatherEnabled: StateFlow<Boolean> = repo.weatherEnabled
@@ -494,7 +494,7 @@ class MeViewModel(private val repo: ScheduleRepository) : ViewModel() {
     /**
      * 今日页顶栏天气提示开关（DESIGN §3.29）。关掉即从顶栏撤下，不残留占位。
      *
-     * 入口在 `ui/weather/WeatherSettingsScreen.kt:80`（`viewModel::setWeatherEnabled`），
+     * 入口在 `ui/me/SettingsScreen.kt` 的「在今日页显示天气」开关（`viewModel::setWeatherEnabled`），
      * 与本类的 [weatherEnabled] 是一对，**不能只删其中一个**。
      */
     fun setWeatherEnabled(value: Boolean) = viewModelScope.launch { repo.setWeatherEnabled(value) }

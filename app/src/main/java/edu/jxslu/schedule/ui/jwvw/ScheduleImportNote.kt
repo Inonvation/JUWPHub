@@ -9,7 +9,7 @@ package edu.jxslu.schedule.ui.jwvw
  * **三处共用这一个常量，别在各处另写一份**：
  * - 导入窗口写库成功后落回主界面的气泡（[scheduleOutcomeText]）；
  * - 首启引导后台归档的「同步完成」弹窗课表行（`MainActivity.OnboardingSyncResultDialog`）；
- * - 课表管理页「从教务导入全部学期」的结果提示（`TimetableManageScreen`）。
+ * - 课表页「从教务导入全部学期」的结果提示（`TimetableHubScreen`）。
  *
  * 不带句末标点：调用点自己拼「。」，否则气泡里会出现「。。」。
  */

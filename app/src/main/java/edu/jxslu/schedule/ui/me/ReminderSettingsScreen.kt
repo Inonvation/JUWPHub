@@ -7,29 +7,29 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
@@ -39,22 +39,26 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import edu.jxslu.schedule.Graph
 import edu.jxslu.schedule.data.repo.ScheduleRepository
+import edu.jxslu.schedule.domain.QuietWindow
+import edu.jxslu.schedule.domain.QuietWindows
 import edu.jxslu.schedule.domain.ReminderDefaults
+import edu.jxslu.schedule.ui.common.AppConfirmDialog
+import edu.jxslu.schedule.ui.common.AppIcon
+import edu.jxslu.schedule.ui.common.AppOutlinedTextField as OutlinedTextField
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
-import edu.jxslu.schedule.ui.common.AppTopBar
-import edu.jxslu.schedule.ui.common.AppleEdgePage
+import edu.jxslu.schedule.ui.common.AppSwitch
+import edu.jxslu.schedule.ui.common.AppTextButton as TextButton
+import edu.jxslu.schedule.ui.common.ImeAwareModalBottomSheet
+import edu.jxslu.schedule.ui.common.OneShotNoticeEffect
 import edu.jxslu.schedule.ui.common.SettingItem
 import edu.jxslu.schedule.ui.common.SettingsNote
+import edu.jxslu.schedule.ui.common.SettingsScaffold
 import edu.jxslu.schedule.ui.common.SettingSwitchRow
 import edu.jxslu.schedule.ui.common.SettingsSection
+import edu.jxslu.schedule.ui.common.TimeWheelDialog
 import edu.jxslu.schedule.ui.common.WheelValueDialog
-import edu.jxslu.schedule.ui.common.appleEdgeInnerPadding
-import edu.jxslu.schedule.ui.common.appleEdgeOuterPadding
 import edu.jxslu.schedule.ui.common.showNotice
-import edu.jxslu.schedule.ui.common.OneShotNoticeEffect
 import edu.jxslu.schedule.ui.reminder.ClassReminder
-import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
-import edu.jxslu.schedule.ui.theme.apple.rememberAppleTopBarEdgeProgress
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -63,20 +67,24 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import me.rerere.hugeicons.HugeIcons
+import me.rerere.hugeicons.stroke.Add01
 import me.rerere.hugeicons.stroke.AlarmClock
 import me.rerere.hugeicons.stroke.BellRing
+import me.rerere.hugeicons.stroke.Clock01
+import me.rerere.hugeicons.stroke.Delete02
 import me.rerere.hugeicons.stroke.Notification03
+import me.rerere.hugeicons.stroke.NotificationSnooze02
 import me.rerere.hugeicons.stroke.Task01
 
 /**
- * 提醒子页（DESIGN §3.7 上课提醒 + §3.11 作业截止提醒）：开关 + 提前量 + 通知权限状态 + 说明。
+ * 提醒子页（DESIGN §3.7 上课提醒 + §3.11 作业截止提醒 + 免扰时段）：
+ * 2026-12-29 起「上课提醒」与「免扰时段」两页合并为「提醒」。
  *
  * 默认关：通知是打扰型能力。开启那一刻才请求 `POST_NOTIFICATIONS`（API 33+），
  * 拒绝不阻塞开关——功能在系统设置里授权后自动生效。
  * 调度重排放在本页对 (开关, 提前量) 的观察上；课表数据变化与冷启动由
  * JuwApplication 的数据收集器兜住，这里不重复。
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReminderSettingsScreen(
     onBack: () -> Unit,
@@ -85,6 +93,8 @@ fun ReminderSettingsScreen(
     ),
 ) {
     val context = LocalContext.current
+    val repo = remember { Graph.repository(context) }
+    val scope = rememberCoroutineScope()
     val enabled by viewModel.enabled.collectAsStateWithLifecycle()
     val lead by viewModel.leadMinutes.collectAsStateWithLifecycle()
     val homeworkEnabled by viewModel.homeworkEnabled.collectAsStateWithLifecycle()
@@ -92,6 +102,16 @@ fun ReminderSettingsScreen(
     val message by viewModel.message.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     var showLeadPicker by remember { mutableStateOf(false) }
+
+    // 免扰时段（原 QuietHoursScreen，2026-12-29 并入本页）
+    val quietEnabled by repo.quietHoursEnabled.collectAsStateWithLifecycle(initialValue = true)
+    // null = DataStore 首帧未到（先渲染占位，避免「预置时段闪一下又消失」）
+    val quietWindows by repo.quietHoursWindows.collectAsStateWithLifecycle(initialValue = null)
+    var editingWindow by remember { mutableStateOf<QuietWindow?>(null) }
+    var deletingWindow by remember { mutableStateOf<QuietWindow?>(null) }
+    fun persistWindows(next: List<QuietWindow>) {
+        scope.launch { repo.setQuietHoursWindows(next) }
+    }
 
     OneShotNoticeEffect(
         notice = message,
@@ -128,85 +148,107 @@ fun ReminderSettingsScreen(
         }
     }
 
-    // 通知权限状态与申请入口在「数据与权限 → 权限与存储」，本页只负责提醒开关本身
-
-    val apple = LocalAppleStyle.current
-    val scrollState = rememberScrollState()
-    val glassEdge = rememberAppleTopBarEdgeProgress(scrollState)
-    AppleEdgePage(
-        title = "上课提醒",
+    SettingsScaffold(
+        title = "提醒",
         onBack = onBack,
-        progress = { glassEdge.value },
         snackbarHost = { AppSnackbarHost(snackbar) },
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .appleEdgeOuterPadding(apple, padding)
-                .verticalScroll(scrollState)
-                .appleEdgeInnerPadding(apple, padding)
-                .padding(16.dp),
-            // 与其余设置子页同口径：分区卡之间留 12dp（漏了会三张卡紧贴）
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        // 通知权限并入「上课提醒」节（2026-10-07 收口）：单行节卡没必要单独立卡，
+        // 语义上它是提醒能不能显示的前置条件
+        SettingsSection(
+            title = "上课提醒",
+            subtitle = "按当前课表计算",
         ) {
-            // 通知权限并入「上课提醒」节（2026-10-07 收口）：单行节卡没必要单独立卡，
-            // 语义上它是提醒能不能显示的前置条件
-            SettingsSection(
-                title = "上课提醒",
-                subtitle = "按当前课表计算，换课表后自动跟随",
-            ) {
-                Spacer(Modifier.height(8.dp))
-                SettingSwitchRow(
-                    title = "开启上课提醒",
-                    subtitle = "上课前提醒 + 上课时刻提醒（考试条目会提示带三证），点击直达 App",
-                    checked = enabled,
-                    onCheckedChange = { value ->
-                        viewModel.setEnabled(value)
-                        if (value) requestNotifPermission()
-                    },
-                    icon = HugeIcons.BellRing,
-                )
-                SettingItem(
-                    title = "提前量",
-                    subtitle = "提前多少分钟提醒",
-                    value = ReminderDefaults.leadLabel(lead),
-                    onClick = { showLeadPicker = true },
-                    icon = HugeIcons.AlarmClock,
-                )
-                // 提醒发出时直接震动，可穿透免打扰；原在「提醒与桌面」hub，2026-11-01 并回本页
-                SettingSwitchRow(
-                    title = "通知强提醒",
-                    subtitle = "提醒发出时直接震动，可穿透免打扰；关闭时按系统设置振动",
-                    checked = strongReminderVibration,
-                    onCheckedChange = viewModel::setStrongReminderVibration,
-                    icon = HugeIcons.Notification03,
-                )
-            }
+            SettingSwitchRow(
+                title = "开启上课提醒",
+                subtitle = "按提前量提醒上课与考试",
+                checked = enabled,
+                onCheckedChange = { value ->
+                    viewModel.setEnabled(value)
+                    if (value) requestNotifPermission()
+                },
+                icon = HugeIcons.BellRing,
+            )
+            SettingItem(
+                title = "提前量",
+                subtitle = "提前多少分钟提醒",
+                value = ReminderDefaults.leadLabel(lead),
+                onClick = { showLeadPicker = true },
+                icon = HugeIcons.AlarmClock,
+            )
+            // 提醒发出时直接震动，可穿透免打扰；原在「提醒与桌面」hub，2026-11-01 并回本页
+            SettingSwitchRow(
+                title = "通知强提醒",
+                subtitle = "提醒时震动，可穿透免打扰",
+                checked = strongReminderVibration,
+                onCheckedChange = viewModel::setStrongReminderVibration,
+                icon = HugeIcons.Notification03,
+            )
+            SettingsNote("通知与日历权限在「数据与权限 → 权限与存储」逐项申请")
+        }
 
-            // 作业截止提醒（DESIGN §3.11）：独立于上课提醒的开关，调度共用同一闹钟
-            SettingsSection(
-                title = "作业截止提醒",
-                subtitle = "只提醒未完成、未过期的作业",
-            ) {
-                SettingSwitchRow(
-                    title = "开启作业截止提醒",
-                    subtitle = "截止前一天 20:00 与当天 20:00 提醒未完成的作业",
-                    checked = homeworkEnabled,
-                    onCheckedChange = { value ->
-                        viewModel.setHomeworkEnabled(value)
-                        if (value) requestNotifPermission()
-                    },
-                    icon = HugeIcons.Task01,
-                )
-            }
+        // 作业截止提醒（DESIGN §3.11）：独立于上课提醒的开关，调度共用同一闹钟
+        SettingsSection(
+            title = "作业截止提醒",
+            subtitle = "只提醒未完成、未过期的作业",
+        ) {
+            SettingSwitchRow(
+                title = "开启作业截止提醒",
+                subtitle = "截止前一天与当天 20:00 提醒",
+                checked = homeworkEnabled,
+                onCheckedChange = { value ->
+                    viewModel.setHomeworkEnabled(value)
+                    if (value) requestNotifPermission()
+                },
+                icon = HugeIcons.Task01,
+            )
+        }
 
-            // 说明卡：只留运行行为里用户测得到、且别处没说的两条——省电推迟（对应
-            // 权限设置的改善出口）与重启自动恢复
-            SettingsSection(title = "说明") {
-                SettingsNote("通知与日历权限在「数据与权限 → 权限与存储」逐项申请")
-                SettingsNote("提醒可能被系统省电推迟；在「数据与权限 → 权限与存储」允许忽略电池优化可改善")
-                SettingsNote("手机重启后自动恢复，无需打开 App")
+        // 免扰时段（DESIGN §3.7，2026-10-07）：预置夜间休息 / 午休两个时段，可编辑、可停用、
+        // 可删除、可再加。时段内的系统通知不立即发出，推迟到时段结束后补发
+        // （队列与补发见 ui/reminder/QuietHoursGate）。
+        SettingsSection(
+            title = "免扰时段",
+            subtitle = "应用内所有通知的免扰",
+        ) {
+            SettingSwitchRow(
+                title = "开启免扰",
+                checked = quietEnabled,
+                onCheckedChange = { value -> scope.launch { repo.setQuietHoursEnabled(value) } },
+                icon = HugeIcons.NotificationSnooze02,
+            )
+            val windows = quietWindows
+            if (windows == null) {
+                Text(
+                    "正在读取…",
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(vertical = 8.dp),
+                )
+            } else {
+                windows.forEach { window ->
+                    WindowRow(
+                        window = window,
+                        onToggle = { value ->
+                            persistWindows(windows.map {
+                                if (it.id == window.id) it.copy(enabled = value) else it
+                            })
+                        },
+                        onClick = { editingWindow = window },
+                    )
+                }
             }
+            SettingItem(
+                title = "添加时段",
+                icon = HugeIcons.Add01,
+                enabled = windows != null,
+                onClick = {
+                    editingWindow = QuietWindow(id = "", label = "", startMinute = 9 * 60, endMinute = 12 * 60)
+                },
+            )
+            SettingsNote(
+                "上课、作业、单车、电费、问渠等通知都算在内，不只是上课提醒；" +
+                    "时段内通知推迟到结束后补发，已过点的不补发，收件箱不受影响",
+            )
         }
     }
 
@@ -220,6 +262,45 @@ fun ReminderSettingsScreen(
                 viewModel.setLeadMinutes(ReminderDefaults.LEAD_CHOICES[index])
             },
             onDismiss = { showLeadPicker = false },
+        )
+    }
+
+    editingWindow?.let { current ->
+        WindowEditSheet(
+            initial = current,
+            isNew = current.id.isEmpty(),
+            onSave = { saved ->
+                editingWindow = null
+                val next = if (saved.id.isEmpty()) {
+                    quietWindows.orEmpty() + saved.copy(id = QuietWindows.newId())
+                } else {
+                    quietWindows.orEmpty().map { if (it.id == saved.id) saved else it }
+                }
+                persistWindows(next)
+            },
+            onDismiss = { editingWindow = null },
+            onDelete = if (current.id.isNotEmpty() && quietWindows.orEmpty().size > 1) {
+                {
+                    editingWindow = null
+                    deletingWindow = current
+                }
+            } else {
+                null
+            },
+        )
+    }
+
+    deletingWindow?.let { target ->
+        AppConfirmDialog(
+            title = "删除这个时段？",
+            message = "「${target.label}」将从列表里移除；预置时段删除后也可重新添加。",
+            confirmLabel = "删除",
+            danger = true,
+            onConfirm = {
+                deletingWindow = null
+                persistWindows(quietWindows.orEmpty().filterNot { it.id == target.id })
+            },
+            onDismiss = { deletingWindow = null },
         )
     }
 }
@@ -322,3 +403,175 @@ private data class ReminderPrefs(
     val homeworkEnabled: Boolean,
     val strongVibration: Boolean,
 )
+
+/**
+ * 一个免扰时段行：图标 + 名称 + 时间范围 + 行内启停开关；点行进编辑弹层（删除也在弹层里）。
+ *
+ * 2026-12-29 由嵌套 AppCard 改为设置行：卡片里的卡片在苹果风下拿不到行间分割线，
+ * 与同区「开启免扰」「添加时段」两行也对不齐；现在三者同一套设置行网格。
+ */
+@Composable
+private fun WindowRow(
+    window: QuietWindow,
+    onToggle: (Boolean) -> Unit,
+    onClick: () -> Unit,
+) {
+    SettingItem(
+        title = window.label.ifBlank { "未命名时段" },
+        subtitle = windowText(window),
+        icon = HugeIcons.Clock01,
+        onClick = onClick,
+        showArrow = false,
+        trailing = {
+            AppSwitch(
+                checked = window.enabled,
+                onCheckedChange = onToggle,
+            )
+        },
+    )
+}
+
+/** 「22:00 – 次日 07:00」样式的时间范围（跨零点自动带「次日」）。 */
+private fun windowText(window: QuietWindow): String {
+    val start = QuietWindows.clockText(window.startMinute)
+    val end = QuietWindows.clockText(window.endMinute)
+    val endText = if (window.endMinute <= window.startMinute) "次日 $end" else end
+    return "$start – $endText"
+}
+
+/**
+ * 添加 / 编辑时段：名称 + 起止两个滚轮时间选择（「时:分」双滚轮，滚着点确定取当下值）。
+ *
+ * 走 [ImeAwareModalBottomSheet] 的原因：含输入框，`AlertDialog` 内容槽没有滚动，键盘弹起后
+ * 字段与保存按钮会被挤出可视区；两段退场时序与 `skipPartiallyExpanded` 已由该容器钉死。
+ * 内容里**不要再加 `Modifier.imePadding()`**（M3 已给容器套过一层）。
+ * 「保存 / 取消」走 `pendingDismiss`：先播退场再落状态，避免弹层瞬间被抽掉。
+ */
+@Composable
+private fun WindowEditSheet(
+    initial: QuietWindow,
+    isNew: Boolean,
+    onSave: (QuietWindow) -> Unit,
+    onDismiss: () -> Unit,
+    /** 非空 = 已有且不止一个时段，弹层底部显示「删除」（确认弹窗由调用方兜底）。 */
+    onDelete: (() -> Unit)? = null,
+) {
+    var label by remember { mutableStateOf(initial.label) }
+    var startMinute by remember { mutableStateOf(initial.startMinute) }
+    var endMinute by remember { mutableStateOf(initial.endMinute) }
+    // null = 未在选时间；"start" / "end" = 当前在编辑哪一端
+    var picking by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    // 内容请求的「带动画关闭」：非 null 时弹层先播退场，跑完再执行它
+    var pendingDismiss by remember { mutableStateOf<(() -> Unit)?>(null) }
+
+    ImeAwareModalBottomSheet(onDismiss = onDismiss, pendingDismiss = pendingDismiss) {
+        // 弹窗窗口的 focus manager：必须在弹层内容里取（外面取到的是页面窗口那份）
+        val focusManager = LocalFocusManager.current
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                // 小屏 + 大字号下三个字段 + 按钮会超过弹层可用高度，必须能滚
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .navigationBarsPadding(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = if (isNew) "添加时段" else "编辑时段",
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.padding(bottom = 4.dp),
+            )
+            OutlinedTextField(
+                value = label,
+                onValueChange = { label = it },
+                label = { Text("名称（如 夜间休息）") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            TimeRow(
+                label = "开始",
+                text = QuietWindows.clockText(startMinute),
+                onClick = {
+                    // 先收键盘再开滚轮：键盘会把居中的 dialog 顶起来
+                    focusManager.clearFocus()
+                    picking = "start"
+                },
+            )
+            TimeRow(
+                label = "结束",
+                text = QuietWindows.clockText(endMinute),
+                onClick = {
+                    focusManager.clearFocus()
+                    picking = "end"
+                },
+            )
+            error?.let {
+                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (onDelete != null) {
+                    TextButton(onClick = { pendingDismiss = { onDelete() } }) {
+                        AppIcon(
+                            HugeIcons.Delete02,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                            size = 16.dp,
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text("删除")
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = { pendingDismiss = {} }) { Text("取消") }
+                TextButton(
+                    onClick = {
+                        if (!QuietWindows.validate(startMinute, endMinute)) {
+                            // 校验不过就**不关**弹层：错误行贴在两个时间行下方，用户改完再点保存
+                            error = "开始与结束不能相同"
+                            return@TextButton
+                        }
+                        pendingDismiss = {
+                            onSave(
+                                initial.copy(
+                                    id = if (isNew) "" else initial.id,
+                                    label = label.trim().ifBlank { "自定义时段" },
+                                    startMinute = startMinute,
+                                    endMinute = endMinute,
+                                ),
+                            )
+                        }
+                    },
+                ) { Text("保存") }
+            }
+        }
+    }
+
+    picking?.let { which ->
+        TimeWheelDialog(
+            title = if (which == "start") "开始时间" else "结束时间",
+            initial = QuietWindows.clockText(if (which == "start") startMinute else endMinute),
+            onConfirm = { value ->
+                val minute = QuietWindows.minutesFromClockText(value)
+                if (which == "start") startMinute = minute else endMinute = minute
+                error = null
+                picking = null
+            },
+            onDismiss = { picking = null },
+        )
+    }
+}
+
+@Composable
+private fun TimeRow(label: String, text: String, onClick: () -> Unit) {
+    SettingItem(
+        title = label,
+        subtitle = "点按选择时间",
+        onClick = onClick,
+        showArrow = false,
+        value = text,
+    )
+}

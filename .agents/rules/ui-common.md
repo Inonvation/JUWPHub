@@ -428,14 +428,31 @@
      放不下先精简文案，不要靠省略号藏关键信息；
   4. **分区注记**（`SettingsNote`，`ui/common/SettingsUi.kt`）：每区最多一条，≤ 30 字，
      只放跨行的前提或边界。
-- **「说明」型分区**：整块由短句组成时允许 2~4 条，每条 ≤ 30 字（带项目符号的列表另算，
-  见小组件设置页的 `Bullet`）。
+- **不再有「说明」型分区**（2026-12-29）：整块只有注记的分区删掉，真正需要保留的边界并进
+  所属分区的一条 `SettingsNote`；带项目符号的 `Bullet` 列表与页面私有副本一并删除
+  （桌面小组件页原 8 分区 13 条 Bullet → 5 分区 0 条）。长说明只在首次使用的弹层里出现一次。
 - **禁止**：行副标题重复标题、写日期 / 历史 / 「别…」、写括注补充；分区副标题写实现细节
-  （「两个精确闹钟，不写系统日历」这类）；同一件事在两级里说两遍。
+  （「两个精确闹钟，不写系统日历」这类）；同一件事在两级里说两遍；实现细节（刷新频率、
+  失败保留上次数据、倒计时跳秒）与防御性措辞（「不开也能用」「失败时…」「注意…」）进设置页。
 - 免责 / 计费 / 第三方口径不进副标题，走 `FooterDisclaimer`（`ui/common/AppNotice.kt`）。
 - 注记的颜色与行距只有 `SettingsNote` 一处定义（0.55 透明度），页面别再手写
   `Text(...)` 自己调透明度——旧代码里有 `0.5f` / `onSurfaceVariant` 两套。
-- **苹果风设置项分隔线由 `SettingsSection` / `SettingsRows` 负责**（2026-12-18，2026-12-19 修正）：只有相邻两个「设置行」之间才画 0.5dp `separator`。设置行必须用 `@Composable Modifier.settingsRow(leadingInsetDp)` 标记（`SettingItem` / `SettingSwitchRow` / `SettingChoiceRow` / `PermissionRow` 以及 `InfoRow`、`AddRow`、`HideBalanceSwitch`、`ShortcutRow`、`TimeSlotRow`、`SettingValueRow` 已标）；`leadingInsetDp` = 行首文字缩进（有 30dp 图标 + 12dp 间距 = 42dp，无图标 0），线从文字左缘画到内容右缘。说明、注释（`SettingsNote` / `Bullet`）、`Spacer`、表单、按钮、预览网格**不标记**，因此不会出线，也会断开相邻关系（夹在说明两侧的行各自不出线）。不要用 `ParentDataModifier` 传标记——Row/Column 会用 `DensityWithConverter` 覆盖 parentData；现行实现是 `SettingsRows` 提供 `LocalSettingsRowRegistry`，行用 `onGloballyPositioned` 上报根坐标，容器按「顶边 + 高度」与直接子项对号后绘制。独立行组（如快趣筛选弹层）用 `SettingsRows(verticalSpacing = …)`；`SettingsSection` 的 `content` 仍不能当 `ColumnScope` 用 `weight`。默认主题未启用该装饰，仍走原无分隔线样式。
-- 已按此口径收敛（2026-10-12；2026-11-01 设置重排后更新）：快趣出行设置、设置一组（外观与交互 /
-  功能 / 课表 / 提醒 / 免扰时段 / 桌面与日历 / 数据与权限 / 关于（关于与更新 / 条款与声明 / 支持开发））、
-  成绩设置、天气设置、问渠设置、课表设置、日历设置、小组件设置、校园卡设置、快捷方式、上课提醒。
+- **设置页外壳只有一处**（2026-12-29）：`ui/common/SettingsScaffold.kt` 的 `SettingsScaffold`
+  （滚动 Column）与 `SettingsLazyScaffold`（LazyColumn，如侧栏排序）。内部已含 `AppleEdgePage`、
+  16dp 左右边距、12dp 顶距与分区间距、24dp 底距、`spacedBy(12.dp)`、`windowInsets` 与
+  `snackbarHost` 透传。新设置页不再自己拼 `AppleEdgePage + Column + appleEdge*Padding`，
+  也不用裸 `Scaffold` / `AppTopBar`。
+- **行组件只有一套**：`SettingItem`（跳转 / 动作 / 纯展示，可带 `value`、`titleTag`、
+  `trailing`）、`SettingSwitchRow`（**整行可点**，role=Switch；开关本体触感由 `AppSwitch` 触发，
+  行点击由行自己触发一次）、`SettingChoiceRow`（分段选择）、`SettingsNote`（注记）、
+  `PermissionRow`（权限引导）。不再在页面里手写 `AddRow` / `Bullet` / `HideBalanceSwitch` /
+  `SidebarSectionHeader` 一类私有副本；需要拖拽手柄等特殊行时保留差异部分，其余沿用
+  `settingsRow(leadingInsetDp)` 标记与同一行高网格。
+- **苹果风设置项分隔线由 `SettingsSection` / `SettingsRows` 负责**（2026-12-18，2026-12-19 修正）：只有相邻两个「设置行」之间才画 0.5dp `separator`。设置行必须用 `@Composable Modifier.settingsRow(leadingInsetDp)` 标记（`SettingItem` / `SettingSwitchRow` / `SettingChoiceRow` / `PermissionRow` 以及 `ShortcutRow`、`TimeSlotRow`、`SettingValueRow` 已标）；`leadingInsetDp` = 行首文字缩进（有 30dp 图标 + 12dp 间距 = 42dp，无图标 0），线从文字左缘画到内容右缘。说明、注释（`SettingsNote`）、`Spacer`、表单、按钮、预览网格**不标记**，因此不会出线，也会断开相邻关系（夹在说明两侧的行各自不出线）。不要用 `ParentDataModifier` 传标记——Row/Column 会用 `DensityWithConverter` 覆盖 parentData；现行实现是 `SettingsRows` 提供 `LocalSettingsRowRegistry`，行用 `onGloballyPositioned` 上报根坐标，容器按「顶边 + 高度」与直接子项对号后绘制。独立行组（如快趣筛选弹层）用 `SettingsRows(verticalSpacing = …)`；`SettingsSection` 的 `content` 仍不能当 `ColumnScope` 用 `weight`。默认主题未启用该装饰，仍走原无分隔线样式。
+- 已按此口径收敛（2026-12-29 设置统一改造）：设置根页（6 节：账号 / 外观与功能 / 课表 /
+  提醒与桌面 / 数据与权限 / 关于）、外观与交互、侧栏、课表（合并课表管理）、提醒（合并免扰时段）、
+  桌面小组件、日历同步、课表数据、权限与存储、关于与更新（合并条款与声明，支持开发为页内
+  卡片入口 → 独立页）、成绩设置、考试设置、通知设置、问渠设置、AI 服务、校园卡设置。
+  天气设置页已删（开关并入外观与交互页「今日页」分区）；快捷方式设置已并入「侧栏」设置页
+  （开关 + 条目 + 添加 + 重置四个分区，独立页已删）；免扰时段的时段行也用 `SettingItem`
+  （时钟图标 + 尾部开关），别再用嵌套 `AppCard`——那样拿不到行间分割线。

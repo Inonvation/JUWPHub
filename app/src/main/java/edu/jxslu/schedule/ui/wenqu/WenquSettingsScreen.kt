@@ -1,25 +1,11 @@
 package edu.jxslu.schedule.ui.wenqu
-import edu.jxslu.schedule.ui.common.AppTopBar
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -38,23 +24,18 @@ import edu.jxslu.schedule.domain.WenquRules
 import edu.jxslu.schedule.ui.common.AppConfirmDialog
 import edu.jxslu.schedule.ui.common.AppNoticeVisuals
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
-import edu.jxslu.schedule.ui.common.AppleEdgePage
 import edu.jxslu.schedule.ui.common.FooterDisclaimer
 import edu.jxslu.schedule.ui.common.NoticeTone
 import edu.jxslu.schedule.ui.common.SettingItem
-import edu.jxslu.schedule.ui.common.SettingsNote
 import edu.jxslu.schedule.ui.common.SettingSwitchRow
 import edu.jxslu.schedule.ui.common.SettingsSection
+import edu.jxslu.schedule.ui.common.SettingsScaffold
 import edu.jxslu.schedule.ui.common.WheelValueDialog
-import edu.jxslu.schedule.ui.common.appleEdgeInnerPadding
-import edu.jxslu.schedule.ui.common.appleEdgeOuterPadding
 import edu.jxslu.schedule.ui.common.showNotice
 import edu.jxslu.schedule.ui.reminder.WenquActivityAlertReminder
 import edu.jxslu.schedule.ui.reminder.WenquWeeklyAlertReminder
 import edu.jxslu.schedule.ui.score.maybeRequestNotifPermission
 import edu.jxslu.schedule.ui.score.openPdf
-import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
-import edu.jxslu.schedule.ui.theme.apple.rememberAppleTopBarEdgeProgress
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import me.rerere.hugeicons.HugeIcons
@@ -86,7 +67,6 @@ import edu.jxslu.schedule.data.prefs.wenquWeeklyAlertOffsetMinutes
  * 2. **提醒**——新增志愿活动提醒开关 + 检测间隔（默认 24 小时，档位与成绩/考试那几链同一套）；
  * 3. **登录**——退出登录（二次确认，清本机凭证）。
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WenquSettingsScreen(onBack: () -> Unit, onOpenRecords: () -> Unit) {
     val context = LocalContext.current
@@ -122,161 +102,144 @@ fun WenquSettingsScreen(onBack: () -> Unit, onOpenRecords: () -> Unit) {
         recordsCount = runCatching { Graph.wenqu(context).volunteer().list.size }.getOrNull()
     }
 
-    val apple = LocalAppleStyle.current
-    val scrollState = rememberScrollState()
-    val glassEdge = rememberAppleTopBarEdgeProgress(scrollState)
-    AppleEdgePage(
+    SettingsScaffold(
         title = "问渠设置",
         onBack = onBack,
-        progress = { glassEdge.value },
-        titleStyle = MaterialTheme.typography.titleMedium,
         snackbarHost = { AppSnackbarHost(snackbar) },
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .appleEdgeOuterPadding(apple, padding)
-                .verticalScroll(scrollState)
-                .appleEdgeInnerPadding(apple, padding)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        SettingsSection(
+            title = "账号",
+            subtitle = "第三方平台 · 手机号登录",
         ) {
-            SettingsSection(
-                title = "账号",
-                subtitle = "问渠实践教育平台（第三方系统）· 账号是手机号",
-            ) {
-                SettingItem(
-                    title = "已登录手机号",
-                    subtitle = "本机保存，退出登录即清除",
-                    value = session?.phone?.takeIf { it.isNotBlank() }?.let(WenquRules::maskPhone),
-                )
-                SettingItem(
-                    title = "我的志愿服务记录",
-                    subtitle = "我参加过的活动 · 每条可点开看详情",
-                    icon = HugeIcons.Note01,
-                    value = recordsCount?.let { "共 $it 条" },
-                    onClick = onOpenRecords,
-                )
-                SettingItem(
-                    title = "下载星级证书",
-                    subtitle = "导出志愿星级证书 PDF（随时可重下）",
-                    icon = HugeIcons.Certificate01,
-                    value = if (downloadingCert) "下载中…" else null,
-                    enabled = !downloadingCert,
-                    onClick = {
-                        downloadingCert = true
-                        scope.launch {
-                            try {
-                                val cert = Graph.wenqu(context).downloadCert()
-                                val file = certStore.save(cert.bytes, cert.fileName)
-                                openPdf(context, certStore.uriOf(file)) { msg, tone ->
-                                    scope.launch {
-                                        snackbar.showNotice(AppNoticeVisuals(message = msg, tone = tone))
-                                    }
+            SettingItem(
+                title = "已登录手机号",
+                subtitle = "本机保存，退出登录即清除",
+                value = session?.phone?.takeIf { it.isNotBlank() }?.let(WenquRules::maskPhone),
+            )
+            SettingItem(
+                title = "我的志愿服务记录",
+                subtitle = "我参加过的活动",
+                icon = HugeIcons.Note01,
+                value = recordsCount?.let { "共 $it 条" },
+                onClick = onOpenRecords,
+            )
+            SettingItem(
+                title = "下载星级证书",
+                subtitle = "导出志愿星级证书 PDF",
+                icon = HugeIcons.Certificate01,
+                value = if (downloadingCert) "下载中…" else null,
+                enabled = !downloadingCert,
+                onClick = {
+                    downloadingCert = true
+                    scope.launch {
+                        try {
+                            val cert = Graph.wenqu(context).downloadCert()
+                            val file = certStore.save(cert.bytes, cert.fileName)
+                            openPdf(context, certStore.uriOf(file)) { msg, tone ->
+                                scope.launch {
+                                    snackbar.showNotice(AppNoticeVisuals(message = msg, tone = tone))
                                 }
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (e: Exception) {
-                                snackbar.showNotice(
-                                    AppNoticeVisuals(
-                                        message = e.message ?: "下载失败",
-                                        tone = NoticeTone.Error,
-                                    ),
-                                )
-                            } finally {
-                                downloadingCert = false
                             }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            snackbar.showNotice(
+                                AppNoticeVisuals(
+                                    message = e.message ?: "下载失败",
+                                    tone = NoticeTone.Error,
+                                ),
+                            )
+                        } finally {
+                            downloadingCert = false
                         }
-                    },
-                )
-            }
-
-            SettingsSection(
-                title = "提醒",
-                subtitle = "问渠平台上出现新的可报名志愿活动时通知",
-            ) {
-                SettingSwitchRow(
-                    title = "新增志愿活动提醒",
-                    subtitle = "检测到新的「招募中」活动就发一条通知",
-                    icon = HugeIcons.Notification03,
-                    checked = alertEnabled,
-                    onCheckedChange = { want ->
-                        // 开关变了要重排周期任务（这一路可能是五条链里最勤的那条）+ 立刻评估一次
-                        scope.launch {
-                            prefs.setWenquActivityAlertEnabled(want)
-                            WenquActivityAlertReminder.onSettingsChanged(context)
-                        }
-                        if (want) maybeRequestNotifPermission(context, notifPermissionLauncher)
-                    },
-                )
-                SettingItem(
-                    title = "检测间隔",
-                    subtitle = "多久在后台扫一次新活动",
-                    value = WenquRules.activityIntervalLabel(intervalHours),
-                    enabled = alertEnabled,
-                    onClick = { intervalPickerOpen = true },
-                )
-                SettingsNote("首次开启只记基线、不立刻通知；间隔别调太短")
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-                // 每周日 12:00「抢活动」（2026-10-11，用户口径）：与上面那条是两件事——
-                // 那条是事后发现（周期扫列表），这条是事前蹲点（固定时刻，不扫接口）。
-                SettingSwitchRow(
-                    title = "每周日 12:00 抢活动提醒",
-                    subtitle = "学校常在这时发布新志愿活动，到点前提醒你去蹲",
-                    icon = HugeIcons.AlarmClock,
-                    checked = weeklyEnabled,
-                    onCheckedChange = { want ->
-                        scope.launch {
-                            prefs.setWenquWeeklyAlertEnabled(want)
-                            WenquWeeklyAlertReminder.onSettingsChanged(context)
-                        }
-                        if (want) maybeRequestNotifPermission(context, notifPermissionLauncher)
-                    },
-                )
-                SettingItem(
-                    title = "提前提醒",
-                    subtitle = "到点前多久响一声",
-                    value = WenquRules.weeklyOffsetLabel(weeklyOffsetMinutes),
-                    enabled = weeklyEnabled,
-                    onClick = { weeklyOffsetPickerOpen = true },
-                )
-                SettingsNote("到点前提醒一次，抢活动要自己去问渠")
-            }
-
-            SettingsSection(
-                title = "浏览偏好",
-                subtitle = "列表页也能改，两处同一份",
-            ) {
-                SettingItem(
-                    title = "默认排序",
-                    subtitle = "招募中优先 / 报名截止临近 / 最新发布",
-                    value = WenquRules.coerceSort(sortName).label,
-                    onClick = { sortPickerOpen = true },
-                )
-                SettingSwitchRow(
-                    title = "默认隐藏已满",
-                    subtitle = "招募人数没填的不算满",
-                    checked = hideFull,
-                    onCheckedChange = { want -> scope.launch { prefs.setWenquHideFull(want) } },
-                )
-            }
-
-            SettingsSection(title = "登录", subtitle = "凭证只存本机（加密存储，不进云备份）") {
-                SettingItem(
-                    title = "退出登录",
-                    subtitle = "清除本机保存的问渠手机号、密码与会话",
-                    icon = HugeIcons.Logout03,
-                    onClick = { confirmingLogout = true },
-                )
-            }
-
-            FooterDisclaimer(
-                WENQU_FOOTER,
-                modifier = Modifier.padding(top = 4.dp),
+                    }
+                },
             )
         }
+
+        SettingsSection(
+            title = "提醒",
+            subtitle = "新活动通知 · 每周日抢活动提醒",
+        ) {
+            SettingSwitchRow(
+                title = "新增志愿活动提醒",
+                subtitle = "发现新的招募中活动时通知",
+                icon = HugeIcons.Notification03,
+                checked = alertEnabled,
+                onCheckedChange = { want ->
+                    // 开关变了要重排周期任务（这一路可能是五条链里最勤的那条）+ 立刻评估一次
+                    scope.launch {
+                        prefs.setWenquActivityAlertEnabled(want)
+                        WenquActivityAlertReminder.onSettingsChanged(context)
+                    }
+                    if (want) maybeRequestNotifPermission(context, notifPermissionLauncher)
+                },
+            )
+            SettingItem(
+                title = "检测间隔",
+                subtitle = "多久在后台扫一次新活动",
+                value = WenquRules.activityIntervalLabel(intervalHours),
+                enabled = alertEnabled,
+                onClick = { intervalPickerOpen = true },
+            )
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            // 每周日 12:00「抢活动」（2026-10-11，用户口径）：与上面那条是两件事——
+            // 那条是事后发现（周期扫列表），这条是事前蹲点（固定时刻，不扫接口）。
+            SettingSwitchRow(
+                title = "每周日 12:00 抢活动提醒",
+                subtitle = "到点前提醒你去问渠蹲新活动",
+                icon = HugeIcons.AlarmClock,
+                checked = weeklyEnabled,
+                onCheckedChange = { want ->
+                    scope.launch {
+                        prefs.setWenquWeeklyAlertEnabled(want)
+                        WenquWeeklyAlertReminder.onSettingsChanged(context)
+                    }
+                    if (want) maybeRequestNotifPermission(context, notifPermissionLauncher)
+                },
+            )
+            SettingItem(
+                title = "提前提醒",
+                subtitle = "到点前多久响一声",
+                value = WenquRules.weeklyOffsetLabel(weeklyOffsetMinutes),
+                enabled = weeklyEnabled,
+                onClick = { weeklyOffsetPickerOpen = true },
+            )
+        }
+
+        SettingsSection(
+            title = "浏览偏好",
+            subtitle = "与列表页共用",
+        ) {
+            SettingItem(
+                title = "默认排序",
+                subtitle = "点开选择列表排序方式",
+                value = WenquRules.coerceSort(sortName).label,
+                onClick = { sortPickerOpen = true },
+            )
+            SettingSwitchRow(
+                title = "默认隐藏已满",
+                subtitle = "招募人数没填的不算满",
+                checked = hideFull,
+                onCheckedChange = { want -> scope.launch { prefs.setWenquHideFull(want) } },
+            )
+        }
+
+        SettingsSection(title = "登录", subtitle = "凭证只存本机，加密存储") {
+            SettingItem(
+                title = "退出登录",
+                subtitle = "清除本机保存的手机号、密码与会话",
+                icon = HugeIcons.Logout03,
+                onClick = { confirmingLogout = true },
+            )
+        }
+
+        FooterDisclaimer(
+            WENQU_FOOTER,
+            modifier = Modifier.padding(top = 4.dp),
+        )
     }
 
     if (intervalPickerOpen) {

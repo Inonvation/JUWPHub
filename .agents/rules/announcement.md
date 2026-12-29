@@ -100,6 +100,22 @@
   （`CampusNoticeDetailScreen`，focusItemId = 通知 key）看正文；别再把正文塞回列表展开。
 - 正文首次打开详情才抓（`CampusNoticeRepository.loadBody`），缓存进 `campus_notices.bodyText`；
   已缓存直接读库。不渲染网络图片，图片引导去浏览器；外链只放行 `*.juwp.edu.cn`。
+- 正文里的附件与图片数在 `parseDetail(html, articleUrl)` 里一起解析（附件 = 扩展名白名单
+  或 `/__local/` 下的链接，只留学校域名；`imageCount` = 正文 `<img>` 去重计数），落库到
+  `attachments`（每行 `名称\t地址`）/ `imageCount` 两列；详情页列出附件按钮与「含 N 张图片」提示。
+- **仓库依赖 `CampusNoticePrefs` 接口**（生产实现 `DisplayCampusNoticePrefs` 包 DataStore），
+  `fetchText` 可注入——`CampusNoticeRepositoryTest` 用内存假 DAO / 假偏好 / 假抓取跑基线、提醒、
+  清理、缓存这些分支。别在仓库里直接 new OkHttpClient 或直接用 `DisplayPrefsStore`，那样单测就断了。
+- **保留期**：`refreshNow` 末尾 `pruneSource(每来源 200 条)` + `pruneBefore(90 天)`（`CampusNoticeRepository.MAX_*`）。
+  校园通知是第三方缓存，删掉可重抓；不要把清理扩到别的表。
+- **刷新触发**：`MainActivity.onResume` 调 `refreshIfStale()`（30 分钟节流在仓库里，关闭显示 / 无来源直接返回）；
+  切到校园通知页签也会调一次。别再把触发挂回 `TodayScreen` 的 `LaunchedEffect(Unit)`——后台回来不重跑。
+- **清缓存**：通知设置页「清除校园通知缓存」与 App 设置里的「清理缓存」（`AppCacheCleaner.clearFileCaches`）
+  都调 `CampusNoticeRepository.clearBodyCache()`——只清 `bodyText/attachments/imageCount`，**保留条目与已读状态**；
+  整表删掉会让基线后的条目全部变回未读。`bodyCacheBytes()` 算当前占用（UTF-8 字节），`clearBodyCache()`
+  返回清掉的字节数；`AppCacheCleaner.measure` 把这份占用算进去、`Result.freedBytes` 报释放了多少。
+- 搜索框失焦：尾部 × 清空并 `focusManager.clearFocus()`；切页签、列表滚动、点筛选 chip / 卡片也清焦点。
+  别只留输入框不给收起入口（2026-12-30 真机反馈：点开后无法取消聚焦）。
 - **改了 `htmlToText` 必须把 `CampusNoticeRules.BODY_PARSER_VERSION` +1**：仓库看到偏好
   `campus_notice_body_version` 落后就清掉缓存正文、下次展开重抓。不加版本号 = 用户手机上还是旧排版。
 - 首次抓取基线按来源记账：`campus_notice_baselined_sources` 里没有的来源第一次抓到 → 整批按已读；
@@ -117,5 +133,7 @@
 - 仓库合并：`AnnouncementRepositoryTest`（首次基线 / 新公告未读 / 已读不回退 / IGNORE 保留正文 /
   升级新日志未读 / 弹窗队列 / 全部已读不删行）。
 - 校园通知解析：`CampusNoticeRulesTest`（两个来源的列表 / 详情 / 实体解码 / 外链放行）。
-- 迁移链：`JuwMigrationChainTest`；v23 schema 已导出在 `app/schemas/…/23.json`。
+- 校园通知仓库：`CampusNoticeRepositoryTest`（首抓基线 / 新来源基线 / 存量标已读 / 提醒唯一 /
+  解析版本清缓存 / 正文与附件缓存 / 只拉标题来源不抓正文 / 保留期 / 节流 / 全部已读只清勾选来源）。
+- 迁移链：`JuwMigrationChainTest`；v24 schema 已导出在 `app/schemas/…/24.json`。
 - 改动后跑全量 `:app:testDebugUnitTest` 与 `:app:assembleDebug`（或发版时 assembleRelease）。

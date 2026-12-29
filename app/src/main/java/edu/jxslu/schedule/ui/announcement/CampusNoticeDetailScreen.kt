@@ -20,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import edu.jxslu.schedule.Graph
 import edu.jxslu.schedule.domain.CampusNotice
@@ -143,6 +144,42 @@ fun CampusNoticeDetailScreen(key: String?, onBack: () -> Unit) {
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                    }
+                    if (current.bodyText != null) {
+                        if (current.imageCount > 0) {
+                            Text(
+                                text = "正文含 ${current.imageCount} 张图片，App 内不显示，可在浏览器中查看。",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        if (current.attachments.isNotEmpty()) {
+                            Text(
+                                text = "附件（${current.attachments.size}）",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            current.attachments.forEach { attachment ->
+                                OutlinedButton(
+                                    onClick = {
+                                        if (!openCampusNoticeLink(context, attachment.url)) {
+                                            scope.launch {
+                                                snackbar.showNotice(
+                                                    AppNoticeVisuals("链接无法打开", tone = NoticeTone.Warning),
+                                                )
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text(
+                                        text = attachment.name,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
                     }
                     OutlinedButton(
                         onClick = { openInBrowser(current) },

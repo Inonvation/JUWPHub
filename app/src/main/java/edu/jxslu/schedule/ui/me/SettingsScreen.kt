@@ -53,7 +53,6 @@ import io.github.neoruaa.glasmio.glass.render.backdrops.layerBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
 import io.github.neoruaa.glasmio.glass.scrollEdgeContentFade
 import me.rerere.hugeicons.HugeIcons
-import me.rerere.hugeicons.stroke.Agreement01
 import me.rerere.hugeicons.stroke.AiBrain01
 import me.rerere.hugeicons.stroke.Link01
 import me.rerere.hugeicons.stroke.Alert02
@@ -62,15 +61,12 @@ import me.rerere.hugeicons.stroke.BellRing
 import me.rerere.hugeicons.stroke.CalendarSetting01
 import me.rerere.hugeicons.stroke.CalendarSync
 import me.rerere.hugeicons.stroke.Database
-import me.rerere.hugeicons.stroke.Flash
 import me.rerere.hugeicons.stroke.GridView
-import me.rerere.hugeicons.stroke.Heart
 import me.rerere.hugeicons.stroke.InformationCircle
-import me.rerere.hugeicons.stroke.NotificationSnooze02
 import me.rerere.hugeicons.stroke.Palette
 import me.rerere.hugeicons.stroke.Shield01
 import me.rerere.hugeicons.stroke.SidebarLeft01
-import me.rerere.hugeicons.stroke.SunCloud01
+import me.rerere.hugeicons.stroke.UserAccount
 
 /**
  * 设置根页（DESIGN §3.3）：独立窗口里的入口页。
@@ -177,10 +173,17 @@ fun SettingsScreen(
                 }
             }
 
-            // 2026-11-06 精简：原来「外观与交互」是独立分区，但只有一行、且**行标题与分区
-            // 标题一字不差**——同一屏出现两次「外观与交互」。`SettingsSection` 的 title 是
-            // 必填项（去掉标题就没法保留分区卡），所以并进下一节，标题改成「外观与功能」：
-            // 省一行、去掉一处重复，入口层级不变。
+            // 账号与登录原在侧栏头像下方，2026-12-29 移入设置根页首位（用户口径）
+            SettingsSection(title = "账号") {
+                SettingItem(
+                    title = "账号与登录",
+                    subtitle = "各平台账号状态 · 补登入口",
+                    icon = HugeIcons.UserAccount,
+                    iconTone = SettingIconTone.Blue,
+                    onClick = { onOpen(SubpageScreen.ACCOUNTS) },
+                )
+            }
+
             SettingsSection(title = "外观与功能") {
                 SettingItem(
                     title = "外观与交互",
@@ -195,20 +198,6 @@ fun SettingsScreen(
                     icon = HugeIcons.SidebarLeft01,
                     iconTone = SettingIconTone.Blue,
                     onClick = { onOpen(SubpageScreen.SIDEBAR_SETTINGS) },
-                )
-                SettingItem(
-                    title = "天气",
-                    subtitle = "今日页顶栏天气提示",
-                    icon = HugeIcons.SunCloud01,
-                    iconTone = SettingIconTone.Orange,
-                    onClick = { onOpen(SubpageScreen.WEATHER_SETTINGS) },
-                )
-                SettingItem(
-                    title = "快捷方式",
-                    subtitle = "编辑今日页快捷入口 · 预设与自定义",
-                    icon = HugeIcons.Flash,
-                    iconTone = SettingIconTone.Orange,
-                    onClick = { onOpen(SubpageScreen.SHORTCUTS) },
                 )
                 SettingSwitchRow(
                     title = "VPN / 代理检测",
@@ -231,7 +220,7 @@ fun SettingsScreen(
                 )
                 SettingItem(
                     title = "调课",
-                    subtitle = "把某天的课调到另一天 · 仅本机生效",
+                    subtitle = "把某天的课调到另一天",
                     icon = HugeIcons.CalendarSync,
                     iconTone = SettingIconTone.Blue,
                     onClick = { onOpen(SubpageScreen.COURSE_TWEAK) },
@@ -239,7 +228,7 @@ fun SettingsScreen(
                 SettingItem(
                     title = "变动检测",
                     titleTag = if (pendingCount > 0) "${pendingCount}处差异" else null,
-                    subtitle = "自动比对教务课表 · 差异并入课表",
+                    subtitle = "自动比对教务课表",
                     icon = HugeIcons.Alert02,
                     iconTone = SettingIconTone.Blue,
                     onClick = { onOpen(SubpageScreen.SCHEDULE_CHANGES) },
@@ -253,24 +242,14 @@ fun SettingsScreen(
                 )
             }
 
-            SettingsSection(title = "提醒") {
+            SettingsSection(title = "提醒与桌面") {
                 SettingItem(
                     title = "提醒",
-                    subtitle = "上课 / 作业截止通知 · 可调提前量",
+                    subtitle = "上课 · 作业截止 · 免扰时段",
                     icon = HugeIcons.BellRing,
                     iconTone = SettingIconTone.Orange,
                     onClick = { onOpen(SubpageScreen.REMINDER_SETTINGS) },
                 )
-                SettingItem(
-                    title = "免扰时段",
-                    subtitle = "睡眠与午休时段内通知推迟补发",
-                    icon = HugeIcons.NotificationSnooze02,
-                    iconTone = SettingIconTone.Purple,
-                    onClick = { onOpen(SubpageScreen.QUIET_HOURS) },
-                )
-            }
-
-            SettingsSection(title = "桌面与日历") {
                 SettingItem(
                     title = "桌面小组件",
                     subtitle = "课表 · 校园卡电费 · 开水卡",
@@ -288,26 +267,20 @@ fun SettingsScreen(
             }
 
             SettingsSection(title = "数据与权限") {
-                SettingItem(
-                    title = "课表管理",
-                    subtitle = "新建 · 切换 · 删除课表",
-                    icon = HugeIcons.GridView,
-                    iconTone = SettingIconTone.Gray,
-                    onClick = { onOpen(SubpageScreen.TIMETABLE_MANAGE) },
-                )
-                SettingItem(
-                    title = "导入 / 导出 / 清空",
-                    subtitle = "JSON 备份与恢复 · 清空课程",
-                    icon = HugeIcons.Database,
-                    iconTone = SettingIconTone.Gray,
-                    onClick = { onOpen(SubpageScreen.DATA_SETTINGS) },
-                )
+                // 本机 MCP 置顶（2026-12-29 用户口径）
                 SettingItem(
                     title = "本机 MCP",
                     subtitle = "允许本机客户端查询已授权的校园数据",
                     icon = HugeIcons.Link01,
                     iconTone = SettingIconTone.Blue,
                     onClick = { onOpen(SubpageScreen.MCP_SETTINGS) },
+                )
+                SettingItem(
+                    title = "课表数据",
+                    subtitle = "导入 · 导出 · 清空",
+                    icon = HugeIcons.Database,
+                    iconTone = SettingIconTone.Gray,
+                    onClick = { onOpen(SubpageScreen.DATA_SETTINGS) },
                 )
                 SettingItem(
                     title = "权限与存储",
@@ -321,24 +294,10 @@ fun SettingsScreen(
             SettingsSection(title = "关于") {
                 SettingItem(
                     title = "关于与更新",
-                    subtitle = "当前 v${BuildConfig.VERSION_NAME} · 检查更新",
+                    subtitle = "v${BuildConfig.VERSION_NAME} · 更新 · 开源 · 声明",
                     icon = HugeIcons.InformationCircle,
                     iconTone = SettingIconTone.Gray,
                     onClick = { onOpen(SubpageScreen.ABOUT_UPDATE) },
-                )
-                SettingItem(
-                    title = "条款与声明",
-                    subtitle = "用户须知 · 免责声明 · 充值风险",
-                    icon = HugeIcons.Agreement01,
-                    iconTone = SettingIconTone.Gray,
-                    onClick = { onOpen(SubpageScreen.TERMS_DECLARATIONS) },
-                )
-                SettingItem(
-                    title = "支持开发",
-                    subtitle = "扫码赞赏作者 · 完全自愿",
-                    icon = HugeIcons.Heart,
-                    iconTone = SettingIconTone.Red,
-                    onClick = { onOpen(SubpageScreen.SUPPORT_DEV) },
                 )
             }
         }

@@ -33,6 +33,9 @@ import java.io.File
  * - **实习基地快照**（internship_bases.json）：7 天闸门 / 下次查询时重拉。
  * - **旧版电费流水缓存**（power_history_cache.json，2026-10-22 删除功能后只留清入口）：
  *   老版本留下的孤儿文件，清缓存时一并删掉。
+ * - **校园通知已缓存的正文 / 附件 / 图片数**（`campus_notices.bodyText` 等，2026-12-29）：
+ *   走 [CampusNoticeRepository.clearBodyCache]，只清正文缓存，**保留条目与已读状态**——
+ *   整表删掉会让基线之后的条目全部变回未读、角标一夜爆满。下次打开详情自动重抓。
  *
  * **绝不清（用户数据 / 凭证 / 变动检测基准，动了就是事故）**
  * - Room 数据库与 DataStore、全部凭证 prefs（备份都排除的那批）。
@@ -51,7 +54,7 @@ object AppCacheCleaner {
      * osmdroid（[EbikeMapCache.clear] 的原样返回）。文件块尽力而为不进聚合
      * （单项 `runCatching` 删，失败不影响其余项）。
      */
-    data class Result(val webView: Boolean, val tiles: Boolean) {
+    data class Result(val webView: Boolean, val tiles: Boolean, val freedBytes: Long = 0L) {
         val allOk: Boolean get() = webView && tiles
     }
 
@@ -65,6 +68,8 @@ object AppCacheCleaner {
             DEBUG_DIRS.sumOf { dirBytes(File(app.filesDir, it)) } +
             fileBytes(File(app.filesDir, INTERNSHIP_SNAPSHOT_FILE)) +
             fileBytes(File(app.filesDir, LEGACY_POWER_HISTORY_FILE)) +
+            // 校园通知已缓存的正文 / 附件（Room 表里，见 [CampusNoticeRepository.bodyCacheBytes]）。
+            Graph.campusNoticeRepository(app).bodyCacheBytes() +
             dirBytes(File(app.applicationInfo.dataDir, WEBVIEW_DATA_DIR))
     }
 
@@ -73,10 +78,12 @@ object AppCacheCleaner {
      * UI 据此提示「已清理」或「部分没清干净」。
      */
     suspend fun clear(context: Context): Result {
+        val before = measure(context)
         val webView = clearWebview(context)
         val tiles = EbikeMapCache.clear(context)
         clearFileCaches(context)
-        return Result(webView = webView, tiles = tiles)
+        val after = measure(context)
+        return Result(webView = webView, tiles = tiles, freedBytes = (before - after).coerceAtLeast(0L))
     }
 
     /**
@@ -111,6 +118,7 @@ object AppCacheCleaner {
         DEBUG_DIRS.forEach { clearDir(File(app.filesDir, it)) }
         runCatching { File(app.filesDir, INTERNSHIP_SNAPSHOT_FILE).delete() }
         runCatching { File(app.filesDir, LEGACY_POWER_HISTORY_FILE).delete() }
+        runCatching { Graph.campusNoticeRepository(app).clearBodyCache() }
         Unit
     }
 

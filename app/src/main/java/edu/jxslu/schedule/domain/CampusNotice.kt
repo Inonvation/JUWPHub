@@ -24,11 +24,18 @@ data class CampusNotice(
     val readAt: Long?,
     /** 详情正文（纯文本）；null = 还没打开过详情。 */
     val bodyText: String?,
+    /** 正文里的附件（名称 + 绝对地址）；空 = 没有或还没抓过详情。 */
+    val attachments: List<CampusNoticeAttachment> = emptyList(),
+    /** 正文里的图片数量（App 内不渲染，只提示去浏览器看）。 */
+    val imageCount: Int = 0,
     /** 今日页提醒的展示时刻；null = 没提醒过。 */
     val promotedAt: Long?,
 ) {
     val unread: Boolean get() = readAt == null
 }
+
+/** 校园通知正文里的一个附件（`<a href="/__local/…xlsx">附件名</a>`）。 */
+data class CampusNoticeAttachment(val name: String, val url: String)
 
 /** 校园通知正文的渲染块：段落，或一张表（[Table.rows] 第一行按表头加粗）。 */
 sealed interface CampusNoticeBlock {
@@ -58,7 +65,7 @@ object CampusNoticeRules {
      * 仓库看到本地版本落后会清掉已缓存的 `bodyText`，下次展开重新抓原文解析。
      * 不清的话，用户手机上还是旧解析结果，看起来像「改了没用」。
      */
-    const val BODY_PARSER_VERSION = 3
+    const val BODY_PARSER_VERSION = 4
 
     /**
      * 一个可抓取的来源栏目。
@@ -102,7 +109,12 @@ object CampusNoticeRules {
     data class ListItem(val articleId: String, val title: String, val url: String, val publishedAt: Long)
 
     /** 详情页解析结果；[title] 可能为 null（页面没有可识别的标题节点）。 */
-    data class Detail(val title: String?, val bodyText: String)
+    data class Detail(
+        val title: String?,
+        val bodyText: String,
+        val attachments: List<CampusNoticeAttachment> = emptyList(),
+        val imageCount: Int = 0,
+    )
 
     // 列表条目：<a ...href="…/info/1040/10376.htm"...>标题</a>，日期紧跟在闭合标签之后。
     // 有的栏目（人事处、招标采购）把完整标题放在 title 属性里、锚文本被截成「…」，
@@ -164,14 +176,75 @@ object CampusNoticeRules {
         return out
     }
 
-    /** 解析详情页：标题（有则返回）+ 正文纯文本。正文节点缺失或为空 → null。 */
-    fun parseDetail(html: String): Detail? {
+    /**
+     * 解析详情页：标题（有则返回）+ 正文纯文本 + 附件列表 + 图片数。正文节点缺失或为空 → null。
+     * 附件与图片的地址按 [articleUrl] 解析成绝对地址，只保留学校域名下的。
+     */
+    fun parseDetail(html: String, articleUrl: String): Detail? {
         val bodyHtml = divByClass(html, BODY_MARKER) ?: return null
         val text = htmlToText(bodyHtml)
         if (text.isEmpty()) return null
         val title = (TITLE_H1_RE.find(html) ?: TITLE_DIV_RE.find(html))
             ?.groupValues?.get(1)?.let(::inlineText)?.takeIf { it.isNotEmpty() }
-        return Detail(title, text)
+        return Detail(
+            title = title,
+            bodyText = text,
+            attachments = parseAttachments(bodyHtml, articleUrl),
+            imageCount = parseImageCount(bodyHtml, articleUrl),
+        )
+    }
+
+    private val IMG_SRC_RE = Regex("""(?i)<img[^>]+src\s*=\s*"([^"]+)"""")
+    private val BODY_LINK_RE = Regex("""(?is)<a\s+[^>]*href\s*=\s*"([^"]+)"[^>]*>([\s\S]*?)</a>""")
+    private val ATTACHMENT_EXTS = setOf(
+        "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "zip", "rar", "7z", "txt", "csv",
+    )
+
+    /** 正文里的附件链接：地址是文件扩展名白名单内的、或落在 CMS 附件目录 `__local` 下的。 */
+    private fun parseAttachments(bodyHtml: String, articleUrl: String): List<CampusNoticeAttachment> {
+        val base = articleUrl.toHttpUrlOrNull() ?: return emptyList()
+        val out = ArrayList<CampusNoticeAttachment>()
+        val seen = HashSet<String>()
+        for (m in BODY_LINK_RE.findAll(bodyHtml)) {
+            val url = base.resolve(m.groupValues[1])?.toString() ?: continue
+            if (!isOfficialUrl(url)) continue
+            if (!looksLikeAttachment(url)) continue
+            if (!seen.add(url)) continue
+            val text = inlineText(m.groupValues[2])
+            val name = text.takeIf { it.isNotEmpty() }
+                ?: url.substringAfterLast('/').substringBefore('?').ifEmpty { "附件" }
+            out += CampusNoticeAttachment(name = name, url = url)
+        }
+        return out
+    }
+
+    private fun looksLikeAttachment(url: String): Boolean {
+        val path = url.substringBefore('?').lowercase()
+        val ext = path.substringAfterLast('.', "")
+        return ext in ATTACHMENT_EXTS || path.contains("/__local/")
+    }
+
+    private fun parseImageCount(bodyHtml: String, articleUrl: String): Int {
+        val base = articleUrl.toHttpUrlOrNull() ?: return 0
+        return IMG_SRC_RE.findAll(bodyHtml)
+            .mapNotNull { base.resolve(it.groupValues[1])?.toString() }
+            .filter { isOfficialUrl(it) }
+            .distinct()
+            .count()
+    }
+
+    /** 附件列表落库用：每行 `名称\t地址`（名称里的换行与制表符压成空格）。 */
+    fun encodeAttachments(list: List<CampusNoticeAttachment>): String =
+        list.joinToString("\n") { "${it.name.replace('\n', ' ').replace('\t', ' ')}\t${it.url}" }
+
+    /** 读回附件列表；空串 / null → 空列表；格式不对的行跳过。 */
+    fun decodeAttachments(text: String?): List<CampusNoticeAttachment> {
+        if (text.isNullOrEmpty()) return emptyList()
+        return text.split('\n').mapNotNull { line ->
+            val idx = line.indexOf('\t')
+            if (idx <= 0 || idx >= line.length - 1) return@mapNotNull null
+            CampusNoticeAttachment(line.substring(0, idx), line.substring(idx + 1))
+        }
     }
 
     /** 从文章 URL 取 `<栏目 id>/<文章 id>`，失败返回 null。 */

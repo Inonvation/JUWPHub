@@ -407,8 +407,8 @@ fun TodayScreen(
     val campusNoticeSnapshot by campusNoticeRepo.snapshot.collectAsStateWithLifecycle(initialValue = null)
     val announcementUnread = (announcementSnapshot?.unreadCount ?: 0) +
         (campusNoticeSnapshot?.unreadCount ?: 0)
-    // 打开应用时前台节流刷新一次（30 分钟窗口由仓库自己判），否则角标永远是旧数据。
-    LaunchedEffect(Unit) { campusNoticeRepo.refreshIfStale() }
+    // 刷新触发已挪到 MainActivity.onResume（冷启动与回前台都覆盖，30 分钟节流在仓库里），
+    // 这里只读快照——原来挂在 LaunchedEffect(Unit) 上，后台回来不重跑、角标会停在旧数据。
     var updateDetailsManifest by remember { mutableStateOf<UpdateManifest?>(null) }
     val openUpdateDetails: () -> Unit = {
         availableUpdate?.let { updateDetailsManifest = it }

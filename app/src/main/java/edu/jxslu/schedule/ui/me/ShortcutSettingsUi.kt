@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -28,18 +27,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import edu.jxslu.schedule.ui.common.AppIcon
 import edu.jxslu.schedule.ui.common.AppOutlinedTextField as OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import edu.jxslu.schedule.ui.common.AppTextButton as TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -57,36 +52,23 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.foundation.text.KeyboardOptions
-import edu.jxslu.schedule.Graph
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
 import edu.jxslu.schedule.data.repo.ScheduleRepository
 import edu.jxslu.schedule.domain.ShortcutItem
 import edu.jxslu.schedule.domain.ShortcutOps
 import edu.jxslu.schedule.domain.ShortcutSettings
 import edu.jxslu.schedule.domain.Shortcuts
-import edu.jxslu.schedule.ui.common.AppConfirmDialog
-import edu.jxslu.schedule.ui.common.AppTopBar
-import edu.jxslu.schedule.ui.common.AppleEdgePage
 import edu.jxslu.schedule.ui.common.InlineNoticeRow
 import edu.jxslu.schedule.ui.common.NoticeFeedback
 import edu.jxslu.schedule.ui.common.NoticeTone
-import edu.jxslu.schedule.ui.common.SettingItem
-import edu.jxslu.schedule.ui.common.SettingSwitchRow
-import edu.jxslu.schedule.ui.common.SettingsDivider
-import edu.jxslu.schedule.ui.common.SettingsSection
-import edu.jxslu.schedule.ui.common.appleEdgeInnerPadding
-import edu.jxslu.schedule.ui.common.appleEdgeOuterPadding
 import edu.jxslu.schedule.ui.common.settingsRow
 import edu.jxslu.schedule.ui.common.ShortcutIcon
 import edu.jxslu.schedule.ui.common.ImeAwareModalBottomSheet
-import edu.jxslu.schedule.ui.common.ShortcutLauncher
-import edu.jxslu.schedule.ui.common.pinnedStatusBars
 import edu.jxslu.schedule.ui.common.shortcutIconChoices
-import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
-import edu.jxslu.schedule.ui.theme.apple.rememberAppleTopBarEdgeProgress
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -96,21 +78,23 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import me.rerere.hugeicons.HugeIcons
-import me.rerere.hugeicons.stroke.Add01
 import me.rerere.hugeicons.stroke.AppStore
+import me.rerere.hugeicons.stroke.Cancel01
 import me.rerere.hugeicons.stroke.ArrowDown01
 import me.rerere.hugeicons.stroke.ArrowUp01
 import me.rerere.hugeicons.stroke.Delete02
 import me.rerere.hugeicons.stroke.Edit02
-import me.rerere.hugeicons.stroke.Flash
 import me.rerere.hugeicons.stroke.Play
 import me.rerere.hugeicons.stroke.RefreshCcw
+
+// 快捷方式设置的编辑件（DESIGN §3.8）。2026-12-29 起页面骨架是「侧栏」设置页
+// （SidebarSettingsScreen），本文件只留 ViewModel、条目行、编辑弹层与已安装应用选择器。
 
 /**
  * 编辑表单的临时状态。[id] 为 null 表示新增（保存时生成 id）；[presetIndex] 随条目
  * 带进带出，决定弹层里的「重置为默认」按钮与图标。
  */
-private data class ShortcutDraft(
+internal data class ShortcutDraft(
     val id: String? = null,
     val presetIndex: Int = -1,
     val name: String = "",
@@ -130,7 +114,7 @@ private data class ShortcutDraft(
     )
 }
 
-private fun ShortcutItem.toDraft(): ShortcutDraft = ShortcutDraft(
+internal fun ShortcutItem.toDraft(): ShortcutDraft = ShortcutDraft(
     id = id,
     presetIndex = presetIndex,
     name = name,
@@ -182,195 +166,9 @@ private fun drawableToBitmap(drawable: Drawable): Bitmap {
     return bitmap
 }
 
-/**
- * 快捷方式设置子页（DESIGN §3.8）：开关 + 预设/自定义两组条目 + 编辑弹层。
- *
- * 预设可编辑、可「重置为默认」，不可删除——三条预设是这个功能的底线配置，
- * 删没了用户就得自己重新填 URI。自定义条目可增删，总数上限 [Shortcuts.MAX_COUNT]。
- * 「测试」用当前表单值即时拉起，与今日页共用 [ShortcutLauncher]，错误口径一致。
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun ShortcutSettingsScreen(
-    onBack: () -> Unit,
-    /** Snackbar「去设置」带来的条目 id：落库数据到位后自动展开其编辑弹层（一次性） */
-    focusItemId: String? = null,
-    viewModel: ShortcutSettingsViewModel = viewModel(
-        factory = ShortcutSettingsViewModel.Factory(Graph.repository(LocalContext.current)),
-    ),
-) {
-    val context = LocalContext.current
-    val state by viewModel.settings.collectAsStateWithLifecycle()
-    var editing by remember { mutableStateOf<ShortcutDraft?>(null) }
-    var pendingDelete by remember { mutableStateOf<ShortcutItem?>(null) }
-    var confirmResetAll by remember { mutableStateOf(false) }
-
-    // 就近修正闭环：从今日页 Snackbar 过来时，数据落库后直接展开目标条目；
-    // id 失效（条目已删）就安静落在列表页
-    var focusConsumed by remember { mutableStateOf(false) }
-    LaunchedEffect(focusItemId) {
-        if (focusItemId == null || focusConsumed) return@LaunchedEffect
-        val item = viewModel.findItem(focusItemId) ?: return@LaunchedEffect
-        focusConsumed = true
-        editing = item.toDraft()
-    }
-
-    val apple = LocalAppleStyle.current
-    val scrollState = rememberScrollState()
-    val glassEdge = rememberAppleTopBarEdgeProgress(scrollState)
-    AppleEdgePage(
-        title = "快捷方式",
-        onBack = onBack,
-        progress = { glassEdge.value },
-        windowInsets = pinnedStatusBars(),
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .appleEdgeOuterPadding(apple, padding)
-                .verticalScroll(scrollState)
-                .appleEdgeInnerPadding(apple, padding)
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            SettingsSection(title = "今日页") {
-                Spacer(Modifier.height(8.dp))
-                SettingSwitchRow(
-                    title = "在今日页显示",
-                    subtitle = "关闭后今日页不再展示快捷入口",
-                    checked = state.enabled,
-                    onCheckedChange = viewModel::setEnabled,
-                    icon = HugeIcons.Flash,
-                )
-            }
-
-            val presets = state.items.filter { it.presetIndex >= 0 }
-            val customs = state.items.filter { it.presetIndex < 0 }
-
-            SettingsSection(title = "预设") {
-                presets.forEachIndexed { index, item ->
-                    if (index > 0) SettingsDivider()
-                    ShortcutRow(
-                        item = item,
-                        canMoveUp = index > 0,
-                        canMoveDown = index < presets.lastIndex,
-                        onMove = { delta -> viewModel.move(item.id, delta) },
-                        onEdit = { editing = item.toDraft() },
-                    )
-                }
-            }
-
-            SettingsSection(title = "自定义") {
-                if (customs.isEmpty()) {
-                    Text(
-                        text = "还没有自定义快捷方式，可以放常用网页或 App 内页面",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
-                        modifier = Modifier.padding(vertical = 8.dp),
-                    )
-                }
-                customs.forEachIndexed { index, item ->
-                    if (index > 0) SettingsDivider()
-                    ShortcutRow(
-                        item = item,
-                        canMoveUp = index > 0,
-                        canMoveDown = index < customs.lastIndex,
-                        onMove = { delta -> viewModel.move(item.id, delta) },
-                        onEdit = { editing = item.toDraft() },
-                    )
-                }
-                SettingsDivider()
-                val canAdd = state.items.size < Shortcuts.MAX_COUNT
-                SettingItem(
-                    title = "添加快捷方式",
-                    subtitle = "打开 App · 直达页面 · 打开链接",
-                    icon = HugeIcons.Add01,
-                    enabled = canAdd,
-                    value = if (canAdd) null else "已达上限",
-                    onClick = if (canAdd) {
-                        { editing = ShortcutDraft() }
-                    } else {
-                        null
-                    },
-                )
-            }
-
-            TextButton(
-                onClick = { confirmResetAll = true },
-                modifier = Modifier.padding(vertical = 4.dp),
-            ) {
-                AppIcon(HugeIcons.RefreshCcw, contentDescription = null, modifier = Modifier.size(16.dp), size = 16.dp)
-                Spacer(Modifier.width(6.dp))
-                Text("恢复全部默认")
-            }
-        }
-    }
-
-    editing?.let { draft ->
-        ShortcutEditSheet(
-            draft = draft,
-            onDismiss = { editing = null },
-            onSave = { item ->
-                viewModel.upsert(item)
-                editing = null
-            },
-            onTest = { item ->
-                // 测试不落盘：用当前表单值直接拉起，结果与今日页同一执行层。
-                // 结果作为行内反馈回给弹层（弹层不关，续测下一个配置时旧结果被覆盖）
-                ShortcutLauncher.launch(context, item)?.let {
-                    NoticeFeedback(it, NoticeTone.Error)
-                } ?: NoticeFeedback("已启动「${item.name}」", NoticeTone.Success)
-            },
-            onResetConfirmed = if (draft.presetIndex >= 0 && draft.id != null) {
-                {
-                    viewModel.resetPreset(draft.presetIndex)
-                    editing = null
-                }
-            } else {
-                null
-            },
-            onDelete = if (draft.presetIndex < 0 && draft.id != null) {
-                { pendingDelete = draft.toItem() }
-            } else {
-                null
-            },
-        )
-    }
-
-    pendingDelete?.let { item ->
-        AppConfirmDialog(
-            title = "删除快捷方式",
-            message = "删除「${item.name}」？此操作不可撤销。",
-            confirmLabel = "删除",
-            danger = true,
-            onConfirm = {
-                viewModel.remove(item.id)
-                editing = null
-                pendingDelete = null
-            },
-            onDismiss = { pendingDelete = null },
-        )
-    }
-
-    if (confirmResetAll) {
-        AppConfirmDialog(
-            title = "恢复全部默认",
-            message = "所有快捷方式将恢复为 3 条预设，自定义条目会被移除，今日页开关重新打开。",
-            confirmLabel = "恢复",
-            // 覆盖用户自己排过的整组快捷方式，属「真会丢数据」
-            danger = true,
-            onConfirm = {
-                viewModel.resetAll()
-                confirmResetAll = false
-            },
-            onDismiss = { confirmResetAll = false },
-        )
-    }
-}
-
 /** 条目行：图标 + 名称 + 目标摘要；右侧上移/下移调序，点行进编辑弹层。 */
 @Composable
-private fun ShortcutRow(
+internal fun ShortcutRow(
     item: ShortcutItem,
     canMoveUp: Boolean,
     canMoveDown: Boolean,
@@ -438,7 +236,7 @@ private fun ShortcutRow(
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ShortcutEditSheet(
+internal fun ShortcutEditSheet(
     draft: ShortcutDraft,
     onDismiss: () -> Unit,
     onSave: (ShortcutItem) -> Unit,
@@ -739,6 +537,8 @@ private fun InstalledAppPicker(
     var pendingDismiss by remember { mutableStateOf<(() -> Unit)?>(null) }
 
     ImeAwareModalBottomSheet(onDismiss = onDismiss, pendingDismiss = pendingDismiss) {
+        // 必须取弹层窗口这一份 FocusManager（见 SheetDismissIme 的硬要求）。
+        val focusManager = LocalFocusManager.current
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -756,6 +556,18 @@ private fun InstalledAppPicker(
                 onValueChange = onSearch,
                 placeholder = { Text("搜索应用名或包名") },
                 singleLine = true,
+                trailingIcon = {
+                    if (search.isNotEmpty()) {
+                        IconButton(onClick = {
+                            onSearch("")
+                            focusManager.clearFocus()
+                        }) {
+                            AppIcon(HugeIcons.Cancel01, contentDescription = "清空")
+                        }
+                    }
+                },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(8.dp))

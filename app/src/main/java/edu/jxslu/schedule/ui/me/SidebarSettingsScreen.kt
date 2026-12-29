@@ -6,27 +6,22 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,23 +38,31 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import edu.jxslu.schedule.Graph
 import edu.jxslu.schedule.R
 import edu.jxslu.schedule.data.prefs.setSidebarAppVisible
 import edu.jxslu.schedule.data.prefs.setSidebarOrder
 import edu.jxslu.schedule.data.prefs.sidebarLayout
+import edu.jxslu.schedule.domain.ShortcutItem
+import edu.jxslu.schedule.domain.Shortcuts
 import edu.jxslu.schedule.domain.SidebarApp
 import edu.jxslu.schedule.domain.SidebarLayout
+import edu.jxslu.schedule.ui.common.AppConfirmDialog
 import edu.jxslu.schedule.ui.common.AppIcon
 import edu.jxslu.schedule.ui.common.AppSwitch
-import edu.jxslu.schedule.ui.common.AppTopBar
+import edu.jxslu.schedule.ui.common.NoticeFeedback
+import edu.jxslu.schedule.ui.common.NoticeTone
+import edu.jxslu.schedule.ui.common.SectionHeader
 import edu.jxslu.schedule.ui.common.SettingIconTone
+import edu.jxslu.schedule.ui.common.SettingItem
 import edu.jxslu.schedule.ui.common.SettingSwitchRow
+import edu.jxslu.schedule.ui.common.SettingsLazyScaffold
 import edu.jxslu.schedule.ui.common.SettingsSection
+import edu.jxslu.schedule.ui.common.ShortcutLauncher
 import edu.jxslu.schedule.ui.common.rememberAppHaptics
 import edu.jxslu.schedule.ui.theme.Motion
 import edu.jxslu.schedule.ui.theme.apple.AppleStyle
@@ -68,27 +71,39 @@ import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import me.rerere.hugeicons.HugeIcons
+import me.rerere.hugeicons.stroke.Add01
+import me.rerere.hugeicons.stroke.Flash
 import me.rerere.hugeicons.stroke.GripVertical
+import me.rerere.hugeicons.stroke.RefreshCcw
 import me.rerere.hugeicons.stroke.Toolbox
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 
 /**
- * 设置 → 侧栏（DESIGN §3.1）：侧栏「江水生活」段里第三方应用的顺序与显示开关。
+ * 设置 → 外观与功能 → 侧栏（DESIGN §3.1）：侧栏「江水生活」段里第三方应用的顺序与显示开关，
+ * 以及快捷方式的全部设置（2026-12-29 由独立设置页并入本页，不再嵌套一层入口）。
  *
  * - 「显示在侧栏」：每张卡片左侧的拖动柄可拖动排序，松手落盘一次（一次拖动一个事务）；
  *   开关关掉 → 卡片落入「隐藏的功能」区；重新打开 → 追加到可见区最底部并滚到新位置。
  * - 可见区是本地状态优先（拖动过程即时跟手），落盘后由 `sidebarLayout` 流回流覆盖；
  *   侧栏本身订阅同一条流，返回时已是新顺序，无需刷新或重启。
  * - 「其他」：百宝箱的显示开关从设置根页挪到这里，侧栏显示开关只留本页一个入口。
+ * - 「快捷方式」：今日页开关 + 条目（上移/下移、点行进编辑弹层）+ 添加快捷方式；
+ *   「重置」只有一条恢复全部默认。编辑弹层 / 删除 / 重置确认弹窗挂在本页外层。
  *
  * 视觉：默认主题卡片用设置分区同款底色（surfaceVariant 40%）；苹果风走 iOS inset grouped
  * （secondaryGroupedBackground + 22dp 连续圆角），拖动中卡片抬高并缩放，其余卡片用
  * `animateItem` 让位。每张卡是独立 Card——整块容器里做不了逐张的提升 / 让位动画。
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SidebarSettingsScreen(onBack: () -> Unit) {
+fun SidebarSettingsScreen(
+    onBack: () -> Unit,
+    /** Snackbar「去设置」带来的快捷方式条目 id：落库数据到位后自动展开其编辑弹层（一次性） */
+    focusShortcutId: String? = null,
+    shortcutViewModel: ShortcutSettingsViewModel = viewModel(
+        factory = ShortcutSettingsViewModel.Factory(Graph.repository(LocalContext.current)),
+    ),
+) {
     val context = LocalContext.current
     val prefs = remember { Graph.displayPrefs(context) }
     val scope = rememberCoroutineScope()
@@ -111,21 +126,33 @@ fun SidebarSettingsScreen(onBack: () -> Unit) {
         }
     }
 
-    Scaffold(
-        topBar = { AppTopBar(title = "侧栏", onBack = onBack) },
-    ) { padding ->
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
+    // 快捷方式（2026-12-29 并入本页）：条目状态在 VM，弹层 / 确认弹窗状态挂在本页
+    val shortcutState by shortcutViewModel.settings.collectAsStateWithLifecycle()
+    var editingShortcut by remember { mutableStateOf<ShortcutDraft?>(null) }
+    var pendingDeleteShortcut by remember { mutableStateOf<ShortcutItem?>(null) }
+    var confirmResetShortcuts by remember { mutableStateOf(false) }
+    // 就近修正闭环：从今日页 Snackbar 过来时，数据落库后直接展开目标条目；
+    // id 失效（条目已删）就安静落在列表页
+    var focusConsumed by remember { mutableStateOf(false) }
+    LaunchedEffect(focusShortcutId) {
+        if (focusShortcutId == null || focusConsumed) return@LaunchedEffect
+        val item = shortcutViewModel.findItem(focusShortcutId) ?: return@LaunchedEffect
+        focusConsumed = true
+        editingShortcut = item.toDraft()
+    }
+
+    SettingsLazyScaffold(
+        title = "侧栏",
+        onBack = onBack,
+        state = listState,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
             item(key = "header-visible") {
-                SidebarSectionHeader(
+                SectionHeader(
                     title = "显示在侧栏",
-                    subtitle = "拖动左侧手柄调整顺序，改动立即生效",
+                    topPadding = 4.dp,
+                    bottomPadding = 0.dp,
+                    horizontalPadding = 4.dp,
                     modifier = Modifier.animateItem(),
                 )
             }
@@ -183,12 +210,13 @@ fun SidebarSettingsScreen(onBack: () -> Unit) {
             }
             if (layout.hidden.isNotEmpty()) {
                 item(key = "header-hidden") {
-                    SidebarSectionHeader(
+                    SectionHeader(
                         title = "隐藏的功能",
-                        subtitle = "打开后会排到列表最底部",
+                        topPadding = 12.dp,
+                        bottomPadding = 0.dp,
+                        horizontalPadding = 4.dp,
                         modifier = Modifier
                             .animateItem()
-                            .padding(top = 8.dp),
                     )
                 }
                 items(layout.hidden, key = { "hidden:${it.id}" }) { app ->
@@ -231,32 +259,130 @@ fun SidebarSettingsScreen(onBack: () -> Unit) {
                     )
                 }
             }
-        }
+            item(key = "shortcuts") {
+                val presets = shortcutState.items.filter { it.presetIndex >= 0 }
+                val customs = shortcutState.items.filter { it.presetIndex < 0 }
+                val canAdd = shortcutState.items.size < Shortcuts.MAX_COUNT
+                SettingsSection(
+                    title = "快捷方式",
+                    modifier = Modifier
+                        .animateItem()
+                        .padding(top = 8.dp),
+                ) {
+                    SettingSwitchRow(
+                        title = "在今日页显示",
+                        checked = shortcutState.enabled,
+                        onCheckedChange = shortcutViewModel::setEnabled,
+                        icon = HugeIcons.Flash,
+                        iconTone = SettingIconTone.Orange,
+                    )
+                    presets.forEachIndexed { index, item ->
+                        ShortcutRow(
+                            item = item,
+                            canMoveUp = index > 0,
+                            canMoveDown = index < presets.lastIndex,
+                            onMove = { delta -> shortcutViewModel.move(item.id, delta) },
+                            onEdit = { editingShortcut = item.toDraft() },
+                        )
+                    }
+                    customs.forEachIndexed { index, item ->
+                        ShortcutRow(
+                            item = item,
+                            canMoveUp = index > 0,
+                            canMoveDown = index < customs.lastIndex,
+                            onMove = { delta -> shortcutViewModel.move(item.id, delta) },
+                            onEdit = { editingShortcut = item.toDraft() },
+                        )
+                    }
+                    SettingItem(
+                        title = "添加快捷方式",
+                        subtitle = "打开 App · 直达页面 · 打开链接",
+                        icon = HugeIcons.Add01,
+                        enabled = canAdd,
+                        value = if (canAdd) null else "已达上限",
+                        onClick = if (canAdd) {
+                            { editingShortcut = ShortcutDraft() }
+                        } else {
+                            null
+                        },
+                    )
+                }
+            }
+            item(key = "shortcuts-reset") {
+                SettingsSection(
+                    title = "重置",
+                    modifier = Modifier
+                        .animateItem()
+                        .padding(top = 8.dp),
+                ) {
+                    SettingItem(
+                        title = "恢复全部默认",
+                        icon = HugeIcons.RefreshCcw,
+                        onClick = { confirmResetShortcuts = true },
+                    )
+                }
+            }
     }
-}
 
-/** 分区标题：默认主题与 [SettingsSection] 的标题同口径；苹果风用小号半粗的 secondaryLabel。 */
-@Composable
-private fun SidebarSectionHeader(title: String, subtitle: String?, modifier: Modifier = Modifier) {
-    val apple = LocalAppleStyle.current
-    Column(modifier.padding(horizontal = 4.dp)) {
-        Text(
-            text = title,
-            style = if (apple) {
-                MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
-            } else {
-                MaterialTheme.typography.bodyLarge
+    editingShortcut?.let { draft ->
+        ShortcutEditSheet(
+            draft = draft,
+            onDismiss = { editingShortcut = null },
+            onSave = { item ->
+                shortcutViewModel.upsert(item)
+                editingShortcut = null
             },
-            color = if (apple) LocalAppleColors.current.labelSecondary else MaterialTheme.colorScheme.onSurface,
+            onTest = { item ->
+                // 测试不落盘：用当前表单值直接拉起，结果与今日页同一执行层。
+                // 结果作为行内反馈回给弹层（弹层不关，续测下一个配置时旧结果被覆盖）
+                ShortcutLauncher.launch(context, item)?.let {
+                    NoticeFeedback(it, NoticeTone.Error)
+                } ?: NoticeFeedback("已启动「${item.name}」", NoticeTone.Success)
+            },
+            onResetConfirmed = if (draft.presetIndex >= 0 && draft.id != null) {
+                {
+                    shortcutViewModel.resetPreset(draft.presetIndex)
+                    editingShortcut = null
+                }
+            } else {
+                null
+            },
+            onDelete = if (draft.presetIndex < 0 && draft.id != null) {
+                { pendingDeleteShortcut = draft.toItem() }
+            } else {
+                null
+            },
         )
-        if (subtitle != null) {
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = secondaryTextColor(),
-                modifier = Modifier.padding(top = 2.dp),
-            )
-        }
+    }
+
+    pendingDeleteShortcut?.let { item ->
+        AppConfirmDialog(
+            title = "删除快捷方式",
+            message = "删除「${item.name}」？此操作不可撤销。",
+            confirmLabel = "删除",
+            danger = true,
+            onConfirm = {
+                shortcutViewModel.remove(item.id)
+                editingShortcut = null
+                pendingDeleteShortcut = null
+            },
+            onDismiss = { pendingDeleteShortcut = null },
+        )
+    }
+
+    if (confirmResetShortcuts) {
+        AppConfirmDialog(
+            title = "恢复全部默认",
+            message = "所有快捷方式将恢复为 3 条预设，自定义条目会被移除，今日页开关重新打开。",
+            confirmLabel = "恢复",
+            // 覆盖用户自己排过的整组快捷方式，属「真会丢数据」
+            danger = true,
+            onConfirm = {
+                shortcutViewModel.resetAll()
+                confirmResetShortcuts = false
+            },
+            onDismiss = { confirmResetShortcuts = false },
+        )
     }
 }
 

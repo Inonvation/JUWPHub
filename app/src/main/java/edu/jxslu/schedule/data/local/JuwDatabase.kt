@@ -15,7 +15,7 @@ import edu.jxslu.schedule.domain.TimetablePrefs
  * [JuwDatabase.ALL_MIGRATIONS]；③ 把这里 +1。`JuwMigrationChainTest` 会挡住「只改版本不写迁移」——
  * 那种错在开发机的全新安装上永远不报，只在**升级设备**上开库即崩。
  */
-internal const val DB_VERSION = 23
+internal const val DB_VERSION = 24
 
 @Database(
     entities = [
@@ -725,6 +725,17 @@ abstract class JuwDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v23 → v24（2026-12-29）：`campus_notices` 加两列 `attachments` / `imageCount`
+         * （正文里的附件列表与图片数）。可空列，实体没有 Kotlin 默认值 → 迁移照写裸 `TEXT` / `INTEGER`。
+         */
+        private val MIGRATION_23_24 = object : Migration(23, 24) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE campus_notices ADD COLUMN attachments TEXT")
+                db.execSQL("ALTER TABLE campus_notices ADD COLUMN imageCount INTEGER")
+            }
+        }
+
         @Volatile
         private var instance: JuwDatabase? = null
 
@@ -756,6 +767,7 @@ abstract class JuwDatabase : RoomDatabase() {
             MIGRATION_20_21,
             MIGRATION_21_22,
             MIGRATION_22_23,
+            MIGRATION_23_24,
         )
 
         fun get(context: Context): JuwDatabase =

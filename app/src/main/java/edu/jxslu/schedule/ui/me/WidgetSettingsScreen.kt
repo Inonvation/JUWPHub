@@ -11,26 +11,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import edu.jxslu.schedule.ui.common.AppIcon
 import edu.jxslu.schedule.ui.common.AppTextButton as TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -62,21 +52,15 @@ import edu.jxslu.schedule.domain.buildTodayState
 import edu.jxslu.schedule.ui.common.AppConfirmDialog
 import edu.jxslu.schedule.ui.common.AppNoticeVisuals
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
-import edu.jxslu.schedule.ui.common.AppSwitch
-import edu.jxslu.schedule.ui.common.AppTopBar
-import edu.jxslu.schedule.ui.common.AppleEdgePage
 import edu.jxslu.schedule.ui.common.NoticeTone
 import edu.jxslu.schedule.ui.common.PermissionRow
+import edu.jxslu.schedule.ui.common.SettingItem
+import edu.jxslu.schedule.ui.common.SettingSwitchRow
+import edu.jxslu.schedule.ui.common.SettingsScaffold
 import edu.jxslu.schedule.ui.common.SettingsSection
-import edu.jxslu.schedule.ui.common.appleEdgeInnerPadding
-import edu.jxslu.schedule.ui.common.appleEdgeOuterPadding
 import edu.jxslu.schedule.ui.common.courseColor
 import edu.jxslu.schedule.ui.common.rememberAppHaptics
-import edu.jxslu.schedule.ui.common.settingsRow
 import edu.jxslu.schedule.ui.common.showNotice
-import edu.jxslu.schedule.ui.theme.apple.LocalAppleColors
-import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
-import edu.jxslu.schedule.ui.theme.apple.rememberAppleTopBarEdgeProgress
 import edu.jxslu.schedule.ui.tile.PayCodeTileService
 import edu.jxslu.schedule.ui.tile.QiekjWaterTileService
 import edu.jxslu.schedule.ui.tile.QzxyWaterTileService
@@ -113,22 +97,21 @@ import java.time.LocalDate
  * 两条固定 2×2 卡（DESIGN §3.6「开水两卡」）。条目仍是**按内容拆**，不是按尺寸拆。页面结构：
  *
  * 1. 添加到桌面：四行添加条目，各自 `requestPinAppWidget`、各自计数徽标；
- * 2. 课表尺寸形态：四张预览（同一份快照按四档裁剪，只作说明用）收进 2×2 网格省纵向空间；
- * 3. 校园卡（主区）：口径 / 点击行为 bullets + 「在小组件中隐藏余额」开关（默认关）；
- * 4. 电费（副行）：口径 / 点击行为 bullets；
- * 5. 开水卡（胖乖 · 趣智）：口径 / 胶囊直达与「点其余位置只进页面」bullets；
- * 6. 后台及时性（可选）/ 说明（更新时机在此各条目共用）：各条目共用。
+ * 2. 快捷设置磁贴：三行磁贴条目，API 33+ 可应用内添加；
+ * 3. 课表尺寸形态：四张预览（同一份快照按四档裁剪）收进 2×2 网格；
+ * 4. 校园卡：「在小组件中隐藏余额」开关（默认关）；
+ * 5. 后台刷新：忽略电池优化 / 允许自启动两行权限引导。
  *
- * 2026-11-01 **文案精简**：更新时机合并进「说明」一次说清，各条 bullet 压到一行；
- * 只删说明文字，分区结构与交互规则不动。
+ * 2026-12-29 **精简**：删掉「说明」「电费」「开水卡」三个文字分区与 13 条 Bullet，
+ * 行为说明只留在条目副标题与首次进入的说明弹层；行统一走 `SettingItem` / `SettingSwitchRow`。
  *
  * 交互规则不变（用户已拍板「自动检测 + 逐项申请」）：进页只读检测；**首次进入**自动弹
  * 一次说明弹层（含一键添加课表条目），此后不再自动弹；不主动拉任何系统框。
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WidgetSettingsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
+    val haptics = rememberAppHaptics()
 
     // 快捷设置磁贴（DESIGN §3.32）：应用内添加要 API 33+ 的 StatusBarManager；
     // 低版本没有这个 API，只能走系统「编辑快捷设置」。
@@ -186,83 +169,68 @@ fun WidgetSettingsScreen(onBack: () -> Unit) {
         }
     }
 
-    val apple = LocalAppleStyle.current
-    val scrollState = rememberScrollState()
-    val glassEdge = rememberAppleTopBarEdgeProgress(scrollState)
-    AppleEdgePage(
+    SettingsScaffold(
         title = "桌面小组件",
         onBack = onBack,
-        progress = { glassEdge.value },
         snackbarHost = { AppSnackbarHost(snackbar) },
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .appleEdgeOuterPadding(apple, padding)
-                .verticalScroll(scrollState)
-                .appleEdgeInnerPadding(apple, padding)
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
+    ) {
             SettingsSection(
                 title = "添加到桌面",
-                subtitle = if (caps.canPin) {
-                    "点「添加」后在系统确认框里一键放到桌面"
-                } else {
-                    "当前桌面不支持应用内添加，请长按桌面空白处 → 小组件 → JUWPHub"
-                },
+                subtitle = if (caps.canPin) null else "长按桌面空白处 → 小组件 → JUWPHub",
             ) {
-                Spacer(Modifier.height(4.dp))
                 entries.forEach { entry ->
-                    AddRow(
-                        label = entry.label,
-                        description = entry.description,
+                    val added = entry.countOf(caps)
+                    SettingItem(
+                        title = entry.label,
+                        subtitle = entry.description,
                         icon = entry.icon,
-                        iconTint = entry.iconTint,
-                        added = entry.countOf(caps),
-                        canPin = caps.canPin,
-                        onAdd = {
-                            onAddClicked(context, entry.receiver)?.let(showNotice)
+                        showArrow = false,
+                        value = when {
+                            added > 1 -> "已添加 $added 个"
+                            added == 1 -> "已添加"
+                            else -> null
+                        },
+                        trailing = if (caps.canPin) {
+                            {
+                                TextButton(onClick = {
+                                    haptics.tap()
+                                    onAddClicked(context, entry.receiver)?.let(showNotice)
+                                }) { Text("添加") }
+                            }
+                        } else {
+                            null
                         },
                     )
                 }
-                Spacer(Modifier.height(6.dp))
             }
 
             SettingsSection(
                 title = "快捷设置磁贴",
-                subtitle = if (canAddTile) {
-                    "下拉通知栏 → 编辑，把磁贴拖出来；也可以在这里直接添加"
-                } else {
-                    "下拉通知栏 → 编辑快捷设置，把 JUWPHub 的磁贴拖出来"
-                },
+                subtitle = if (canAddTile) "下拉通知栏编辑，也可在这里直接添加" else "下拉通知栏 → 编辑快捷设置，拖出磁贴",
             ) {
-                Spacer(Modifier.height(4.dp))
                 tileEntries.forEach { entry ->
-                    AddRow(
-                        label = entry.label,
-                        description = entry.description,
+                    SettingItem(
+                        title = entry.label,
+                        subtitle = entry.description,
                         icon = entry.icon,
-                        iconTint = entry.iconTint,
-                        added = 0,
-                        canPin = canAddTile,
-                        onAdd = {
-                            requestTile(context, entry) { message, tone ->
-                                showTileNotice(message, tone)
+                        showArrow = false,
+                        trailing = if (canAddTile) {
+                            {
+                                TextButton(onClick = {
+                                    haptics.tap()
+                                    requestTile(context, entry) { message, tone ->
+                                        showTileNotice(message, tone)
+                                    }
+                                }) { Text("添加") }
                             }
+                        } else {
+                            null
                         },
                     )
                 }
-                Spacer(Modifier.height(2.dp))
-                Bullet("磁贴固定灰色，只做动作入口；灰色也能点。")
-                Spacer(Modifier.height(6.dp))
             }
 
-            SettingsSection(
-                title = "课表尺寸形态",
-                subtitle = "拖到以下大致尺寸时的样子；中间尺寸会自动落在最合适的一档",
-            ) {
-                Spacer(Modifier.height(6.dp))
+            SettingsSection(title = "课表尺寸形态") {
                 Row {
                     FormGridItem(
                         modifier = Modifier.weight(1f),
@@ -298,14 +266,11 @@ fun WidgetSettingsScreen(onBack: () -> Unit) {
                         snapshot = previewSnapshot,
                     )
                 }
-                Spacer(Modifier.height(6.dp))
             }
 
-            SettingsSection(title = "校园卡", subtitle = "数据与点击") {
-                Spacer(Modifier.height(4.dp))
-                Bullet("只显示食堂 / 门禁的正式卡余额，电子账户不上卡片。")
-                Bullet("点卡片出示全屏付款码；没配置凭证时进校园卡设置。")
-                HideBalanceSwitch(
+            SettingsSection(title = "校园卡") {
+                SettingSwitchRow(
+                    title = "在小组件中隐藏余额",
                     checked = hideBalance,
                     onCheckedChange = { checked ->
                         hideBalance = checked
@@ -314,60 +279,26 @@ fun WidgetSettingsScreen(onBack: () -> Unit) {
                         }
                     },
                 )
-                Spacer(Modifier.height(2.dp))
             }
 
-            SettingsSection(title = "电费（卡片副行）", subtitle = "数据与点击") {
-                Spacer(Modifier.height(4.dp))
-                Bullet("副行显示最近读数：剩余电量与折合金额。")
-                Bullet("点电费行进用电统计，点其余位置出示付款码。")
-                Spacer(Modifier.height(2.dp))
-            }
-
-            SettingsSection(title = "开水卡（胖乖 · 趣智）", subtitle = "固定 2×2，不可拖动；数据与点击") {
-                Spacer(Modifier.height(4.dp))
-                Bullet("胖乖显示小票余额 + 积分；趣智显示余额，用水中时整卡切换。")
-                Bullet("趣智「用水中」即时上桌面，超过 1 小时未结算自动隐藏。")
-                Bullet("点「去开水」直达开水 / 开阀（趣智需在水器旁连蓝牙），点其余位置只进页面。")
-                Spacer(Modifier.height(2.dp))
-            }
-
-            SettingsSection(
-                title = "后台及时性（可选）",
-                subtitle = "小组件在上下课时刻自动更新；不开也能用，开启后刷新更及时",
-            ) {
-                Spacer(Modifier.height(4.dp))
+            SettingsSection(title = "后台刷新") {
                 PermissionRow(
                     title = "忽略电池优化",
-                    detail = "防止系统冻结后台刷新；不同手机叫「电池优化白名单 / 省电策略无限制」",
+                    detail = "防止系统冻结后台刷新",
                     granted = caps.batteryWhitelisted,
                     icon = HugeIcons.BatteryCharging01,
                     actionText = if (caps.batteryWhitelisted) "查看" else "去开启",
                     onClick = { WidgetCapabilities.jumpBatteryOptimization(context) },
                 )
-                WidgetEntryDivider()
                 PermissionRow(
                     title = "允许自启动",
-                    detail = "开机与被杀后能自行恢复刷新；在厂商设置里找「自启动 / 允许后台运行」",
+                    detail = "被杀后可自动恢复刷新",
                     granted = null,
                     icon = HugeIcons.Energy,
                     actionText = "去设置",
                     onClick = { WidgetCapabilities.jumpAutoStart(context) },
                 )
-                Spacer(Modifier.height(4.dp))
             }
-
-            SettingsSection(title = "说明") {
-                Spacer(Modifier.height(6.dp))
-                Bullet("卡片自身不联网，数据在打开对应页面时即时更新。")
-                Bullet("后台约每 2 小时补一次，失败时保留上次数据。")
-                Bullet("四个条目可同时上桌面，内容与 App 内一致，跟随系统深浅色。")
-                Bullet("课表卡倒计时每秒跳动，上下课 / 课间自动切换。")
-                Spacer(Modifier.height(6.dp))
-                LauncherNoteRow()
-                Spacer(Modifier.height(6.dp))
-            }
-        }
     }
 
     if (showIntro) {
@@ -391,41 +322,36 @@ private data class WidgetEntry(
     val description: String,
     val receiver: Class<*>,
     val icon: ImageVector,
-    val iconTint: Color,
     val countOf: (WidgetCaps) -> Int,
 )
 
 private val entries = listOf(
     WidgetEntry(
         label = "JUWPHub · 课表",
-        description = "小尺寸看正在上 / 下一节，拖到 4×4 变本周课表",
+        description = "小尺寸看下一节，4×4 看本周",
         receiver = ScheduleWidgetReceiver::class.java,
         icon = HugeIcons.Calendar01,
-        iconTint = Color(0xFF0F7C7C),
         countOf = { it.scheduleAdded },
     ),
     WidgetEntry(
         label = "JUWPHub · 校园卡 · 电费",
-        description = "余额大字 + 电费小字；点卡片出示付款码，点电费行进用电统计",
+        description = "余额与电费，点卡片出示付款码",
         receiver = CampusCardWidgetReceiver::class.java,
         icon = HugeIcons.Wallet03,
-        iconTint = Color(0xFF1F7A4D),
         countOf = { it.campusAdded },
     ),
     WidgetEntry(
         label = "JUWPHub · 胖乖开水",
-        description = "固定 2×2；小票余额大字 + 积分，点「去开水」直达开水",
+        description = "小票余额与积分，点「去开水」直达",
         receiver = QiekjWaterWidgetReceiver::class.java,
         icon = HugeIcons.Droplet,
-        iconTint = Color(0xFF0F7C7C),
         countOf = { it.qiekjAdded },
     ),
     WidgetEntry(
         label = "JUWPHub · 趣智开水",
-        description = "固定 2×2；余额 / 用水中 + 设备，点「去开水」直达开阀",
+        description = "余额与用水中状态，点「去开水」直达",
         receiver = QzxyWaterWidgetReceiver::class.java,
         icon = HugeIcons.GlassWater,
-        iconTint = Color(0xFF2A6489),
         countOf = { it.qzxyAdded },
     ),
 )
@@ -436,33 +362,29 @@ private data class TileEntry(
     val description: String,
     val service: Class<*>,
     val icon: ImageVector,
-    val iconTint: Color,
     val drawableRes: Int,
 )
 
 private val tileEntries = listOf(
     TileEntry(
         label = "付款码",
-        description = "点磁贴直达一卡通付款码；未配置凭证时进校园卡设置",
+        description = "直达一卡通付款码",
         service = PayCodeTileService::class.java,
         icon = HugeIcons.Wallet03,
-        iconTint = Color(0xFF1F7A4D),
         drawableRes = R.drawable.ic_tile_pay_code,
     ),
     TileEntry(
         label = "胖乖开水",
-        description = "点磁贴进胖乖生活并自动开水；未登录时停在登录页",
+        description = "进入胖乖并自动开水",
         service = QiekjWaterTileService::class.java,
         icon = HugeIcons.Droplet,
-        iconTint = Color(0xFF0F7C7C),
         drawableRes = R.drawable.ic_tile_qiekj_water,
     ),
     TileEntry(
         label = "趣智开水",
-        description = "点磁贴进趣智校园并自动开阀；未登录 / 没设备时停在页面引导",
+        description = "进入趣智并自动开阀",
         service = QzxyWaterTileService::class.java,
         icon = HugeIcons.GlassWater,
-        iconTint = Color(0xFF2A6489),
         drawableRes = R.drawable.ic_tile_qzxy_water,
     ),
 )
@@ -530,164 +452,6 @@ private data class WidgetCaps(
  */
 private fun onAddClicked(context: Context, receiver: Class<*>): String? =
     if (WidgetCapabilities.requestPinOf(context, receiver)) null else WidgetCapabilities.manualAddHint
-
-/** 卡内两行之间的换气线（与分区卡的克制风格一致）。 */
-@Composable
-private fun WidgetEntryDivider() {
-    if (LocalAppleStyle.current) {
-        androidx.compose.material3.HorizontalDivider(
-            thickness = 0.5.dp,
-            color = LocalAppleColors.current.separator,
-        )
-    } else {
-        androidx.compose.material3.HorizontalDivider(
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-        )
-    }
-}
-
-/**
- * 一条添加行：图标徽标 + 名称 + 摘要 + 已添加徽标 + 「添加」。
- *
- * 三条各指向自己的 receiver；「已添加 N 个」按各自 receiver 计数，互不相干。
- */
-@Composable
-private fun AddRow(
-    label: String,
-    description: String,
-    icon: ImageVector,
-    iconTint: Color,
-    added: Int,
-    canPin: Boolean,
-    onAdd: () -> Unit,
-) {
-    val haptics = rememberAppHaptics()
-    Row(
-        modifier = Modifier
-            .settingsRow(48)
-            .fillMaxWidth()
-            .padding(vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(38.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(iconTint.copy(alpha = 0.13f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            AppIcon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(19.dp), size = 19.dp)
-        }
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                if (added > 0) {
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = if (added > 1) "已添加 $added 个" else "已添加",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier
-                            .background(
-                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                                shape = MaterialTheme.shapes.small,
-                            )
-                            .padding(horizontal = 6.dp, vertical = 2.dp),
-                    )
-                }
-            }
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = description,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        if (canPin) {
-            Spacer(Modifier.width(8.dp))
-            TextButton(
-                onClick = {
-                    haptics.tap()
-                    onAdd()
-                },
-            ) { Text("添加") }
-        }
-        // 桌面不支持应用内 pin（DESIGN §3.6）：按钮隐藏，只留分区副标题里的手动引导
-    }
-}
-
-/** 「在小组件中隐藏余额」开关行（校园卡节内）：状态在 DataStore，写完桌面立即重渲染。 */
-@Composable
-private fun HideBalanceSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
-    Row(
-        modifier = Modifier
-            .settingsRow()
-            .fillMaxWidth()
-            .padding(top = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = "在小组件中隐藏余额",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = "隐藏后桌面显示 ¥ ••••，点击仍可出示付款码",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-            )
-        }
-        AppSwitch(checked = checked, onCheckedChange = onCheckedChange)
-    }
-}
-
-@Composable
-private fun Bullet(text: String) {
-    Text(
-        text = "· $text",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-        modifier = Modifier.padding(vertical = 2.dp),
-    )
-}
-
-/**
- * 负一屏说明行（DESIGN §3.6「负一屏」）。
- *
- * 单独成块而不是混在 Bullet 里：这是用户明确问过的点，值得给一句能照着做的话
- * （去哪儿搜、搜不到怎么办），而不是一句「不支持」。
- */
-@Composable
-private fun LauncherNoteRow() {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-    ) {
-        Text(
-            text = "负一屏",
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.SemiBold,
-        )
-        Spacer(Modifier.height(2.dp))
-        Text(
-            text = WidgetCapabilities.launcherNote,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-        )
-    }
-}
 
 // ---------- 预览缩略图：用真实课表数据画一个迷你 widget ----------
 
@@ -968,8 +732,7 @@ private fun IntroDialog(
     AppConfirmDialog(
         title = "把 JUWPHub 放上桌面",
         message = "课表：小到 2×2 看下一节，拖到 4×4 变本周课表。\n\n" +
-            "校园卡 · 电费：桌面看余额与电费，点卡片出示付款码。\n\n" +
-            "小组件上下课自动更新；页面下方可开启更及时的后台刷新（可选）。",
+            "校园卡 · 电费：桌面看余额与电费，点卡片出示付款码。",
         // 桌面不允许直接加小组件时（启动器不支持 pin 请求）主键退化成「知道了」，
         // 与「稍后」同义——宁可两键都关窗，也不留一个点了没反应的主键
         confirmLabel = if (canPin) "现在添加" else "知道了",

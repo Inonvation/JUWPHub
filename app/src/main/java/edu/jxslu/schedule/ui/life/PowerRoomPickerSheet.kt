@@ -14,9 +14,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import edu.jxslu.schedule.ui.common.AppButton as Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import edu.jxslu.schedule.ui.common.AppOutlinedTextField as OutlinedTextField
 import androidx.compose.material3.Text
@@ -29,14 +32,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import edu.jxslu.schedule.data.power.PowerSceneOption
 import edu.jxslu.schedule.ui.common.AppConfirmDialog
+import edu.jxslu.schedule.ui.common.AppIcon
 import edu.jxslu.schedule.ui.common.ImeAwareModalBottomSheet
 import edu.jxslu.schedule.ui.common.rememberAppHaptics
+import me.rerere.hugeicons.HugeIcons
+import me.rerere.hugeicons.stroke.Cancel01
 
 /**
  * 「选择寝室」弹层（DESIGN §4.24「未设置寝室」，2026-10-08）。
@@ -69,6 +77,8 @@ fun PowerRoomPickerSheet(
     }
 
     ImeAwareModalBottomSheet(onDismiss = onDismiss) {
+        // 必须取弹层窗口这一份 FocusManager（见 SheetDismissIme 的硬要求）。
+        val focusManager = LocalFocusManager.current
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -159,6 +169,18 @@ fun PowerRoomPickerSheet(
                                 onValueChange = { search = it },
                                 placeholder = { Text("搜索$levelName") },
                                 singleLine = true,
+                                trailingIcon = {
+                                    if (search.isNotEmpty()) {
+                                        IconButton(onClick = {
+                                            search = ""
+                                            focusManager.clearFocus()
+                                        }) {
+                                            AppIcon(HugeIcons.Cancel01, contentDescription = "清空")
+                                        }
+                                    }
+                                },
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         }
@@ -179,6 +201,7 @@ fun PowerRoomPickerSheet(
                                 OptionRow(option = option, onClick = {
                                     haptics.tap()
                                     search = ""
+                                    focusManager.clearFocus()
                                     viewModel.selectOption(option)
                                 })
                             }

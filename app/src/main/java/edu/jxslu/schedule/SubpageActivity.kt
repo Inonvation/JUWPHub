@@ -11,17 +11,14 @@ import edu.jxslu.schedule.ui.me.CalendarSettingsScreen
 import edu.jxslu.schedule.ui.me.DataSettingsScreen
 import edu.jxslu.schedule.ui.me.JwAccountScreen
 import edu.jxslu.schedule.ui.me.ReminderSettingsScreen
-import edu.jxslu.schedule.ui.me.ShortcutSettingsScreen
 import edu.jxslu.schedule.ui.me.SidebarSettingsScreen
 import edu.jxslu.schedule.ui.me.WidgetSettingsScreen
 import edu.jxslu.schedule.ui.me.hub.AboutUpdateScreen
 import edu.jxslu.schedule.ui.me.hub.AccountsHubScreen
 import edu.jxslu.schedule.ui.me.hub.AppearanceSettingsScreen
 import edu.jxslu.schedule.ui.me.hub.PermissionsStorageScreen
-import edu.jxslu.schedule.ui.me.hub.QuietHoursScreen
-import edu.jxslu.schedule.ui.me.hub.SupportDevScreen
-import edu.jxslu.schedule.ui.me.hub.TermsDeclarationsScreen
 import edu.jxslu.schedule.ui.me.hub.TimetableHubScreen
+import edu.jxslu.schedule.ui.me.hub.SupportDevScreen
 import edu.jxslu.schedule.ui.campus.CampusCalendarScreen
 import edu.jxslu.schedule.ui.campus.CampusCardSettingsScreen
 import edu.jxslu.schedule.ui.campus.DormRepairScreen
@@ -64,14 +61,12 @@ import edu.jxslu.schedule.ui.ai.AiChatScreen
 import edu.jxslu.schedule.ui.ai.AiHistoryScreen
 import edu.jxslu.schedule.ui.ai.AiSettingsScreen
 import edu.jxslu.schedule.ui.timetable.ScheduleChangesScreen
-import edu.jxslu.schedule.ui.timetable.TimetableManageScreen
 import edu.jxslu.schedule.ui.tweak.CourseTweakScreen
 import edu.jxslu.schedule.ui.ujing.UjingHistoryScreen
 import edu.jxslu.schedule.ui.ujing.UjingOrderScreen
 import edu.jxslu.schedule.ui.ujing.UjingScreen
 import edu.jxslu.schedule.ui.water.WaterScreen
 import edu.jxslu.schedule.ui.weather.WeatherScreen
-import edu.jxslu.schedule.ui.weather.WeatherSettingsScreen
 import edu.jxslu.schedule.ui.toolbox.CainiaoQueryScreen
 import edu.jxslu.schedule.ui.toolbox.StitchScreen
 import edu.jxslu.schedule.ui.toolbox.ToolboxScreen
@@ -106,9 +101,9 @@ enum class SubpageScreen {
     WIDGET_SETTINGS,
     /** 设置 → 桌面与日历 → 日历同步（提醒时长 · 一键删除，DESIGN §4.12） */
     CALENDAR_SETTINGS,
-    /** 设置 → 提醒 → 提醒（DESIGN §3.7） */
+    /** 设置 → 提醒（上课提醒 + 作业截止提醒 + 免扰时段，DESIGN §3.7，2026-12-29 合并） */
     REMINDER_SETTINGS,
-    /** 设置 → 功能 → 快捷方式（DESIGN §3.8） */
+    /** 旧路由：快捷方式设置已并入「侧栏」设置页，仍指到 SIDEBAR_SETTINGS 同一页（2026-12-29） */
     SHORTCUTS,
     /** 我的 → 成绩查询（按学期存储，DESIGN §4.15） */
     SCORES,
@@ -159,11 +154,11 @@ enum class SubpageScreen {
     JW_ACCOUNT,
     /** 设置 → 外观与交互（主题 · 字体 · 导航，DESIGN §3.3） */
     APPEARANCE_SETTINGS,
-    /** 设置 → 外观与功能 → 侧栏（第三方应用顺序与显示开关，DESIGN §3.1） */
+    /** 设置 → 外观与功能 → 侧栏（第三方应用顺序与显示开关 + 快捷方式，DESIGN §3.1） */
     SIDEBAR_SETTINGS,
     /** 设置 → 课表（学期 · 作息，DESIGN §3.3） */
     TIMETABLE_HUB,
-    /** 设置 → 提醒 → 免扰时段（预置夜间/午休 · 可编辑，时段内通知推迟补发，DESIGN §3.7，2026-10-07） */
+    /** 旧路由：免扰时段已并入提醒页，仍指到 REMINDER_SETTINGS 同一页（2026-12-29） */
     QUIET_HOURS,
     /** 我的 → 账号与登录（全量账号状态 · 补登入口，2026-10-20，DESIGN §3.3） */
     ACCOUNTS,
@@ -172,9 +167,9 @@ enum class SubpageScreen {
     MCP_SETTINGS,
     /** 设置 → 关于 → 关于与更新（版本 · 更新 · 开源，DESIGN §3.3） */
     ABOUT_UPDATE,
-    /** 设置 → 关于 → 条款与声明（用户须知 · 免责 · 充值风险，DESIGN §3.3） */
+    /** 旧路由：条款与声明已并入关于与更新页，仍指到 ABOUT_UPDATE 同一页（2026-12-29） */
     TERMS_DECLARATIONS,
-    /** 设置 → 关于 → 支持开发（说明文案 + 赞赏码，完全自愿，2026-11-01） */
+    /** 设置 → 关于与更新 → 支持开发（独立页，2026-12-29 由关于页卡片行进入） */
     SUPPORT_DEV,
     /** 今日 → 校园卡付款码展示页（DESIGN §3.10；FLAG_SECURE 独立窗口） */
     PAY_CODE,
@@ -251,8 +246,6 @@ enum class SubpageScreen {
     SCHEDULE_SHARE,
     /** 天气详情（实时 · 今天/明天提醒 · 未来 7 天与 24 小时，DESIGN §3.29，2026-10-11） */
     WEATHER,
-    /** 天气设置（今日页顶栏提示开关，DESIGN §3.29，2026-10-11） */
-    WEATHER_SETTINGS,
     /** 今日页「+」→ 百宝箱（小工具集合，DESIGN §4.47，2026-10-12） */
     TOOLBOX,
     /** 百宝箱 → 图片水印（文字平铺满图，DESIGN §4.47） */
@@ -360,7 +353,8 @@ class SubpageActivity : ComponentActivity() {
         ujingScanRaw: String? = null,
     ) {
         when (screen) {
-            SubpageScreen.TIMETABLE_MANAGE -> TimetableManageScreen(onBack = onBack)
+            // 课表管理已并入「课表」页（2026-12-29）：旧路由仍指到同一页，通知与小组件跳转不变
+            SubpageScreen.TIMETABLE_MANAGE -> TimetableHubScreen(onBack = onBack)
             SubpageScreen.DATA_SETTINGS -> DataSettingsScreen(onBack = onBack)
             SubpageScreen.COURSE_TWEAK -> CourseTweakScreen(onBack = onBack)
             SubpageScreen.WATER -> WaterScreen(onBack = onBack, autoStart = autoStart)
@@ -414,8 +408,10 @@ class SubpageActivity : ComponentActivity() {
             SubpageScreen.WIDGET_SETTINGS -> WidgetSettingsScreen(onBack = onBack)
             SubpageScreen.CALENDAR_SETTINGS -> CalendarSettingsScreen(onBack = onBack)
             SubpageScreen.REMINDER_SETTINGS -> ReminderSettingsScreen(onBack = onBack)
+            // 快捷方式设置已并入「侧栏」设置页（2026-12-29）：旧路由仍指到同一页，
+            // focusItemId 照旧表示「进页即展开该条目的编辑弹层」
             SubpageScreen.SHORTCUTS ->
-                ShortcutSettingsScreen(onBack = onBack, focusItemId = focusItemId)
+                SidebarSettingsScreen(onBack = onBack, focusShortcutId = focusItemId)
             SubpageScreen.SCORES -> ScoreScreen(onBack = onBack)
             SubpageScreen.SCORE_SETTINGS -> ScoreSettingsScreen(onBack = onBack)
             SubpageScreen.EXAMS -> ExamScreen(onBack = onBack)
@@ -482,10 +478,6 @@ class SubpageActivity : ComponentActivity() {
             )
             // 天气（DESIGN §3.29）：详情与设置各自独立窗口，与其它二级页同规格
             SubpageScreen.WEATHER -> WeatherScreen(onBack = onBack)
-            SubpageScreen.WEATHER_SETTINGS -> WeatherSettingsScreen(
-                onBack = onBack,
-                onOpenWeather = { SubpageActivity.start(this, SubpageScreen.WEATHER) },
-            )
             // 百宝箱（DESIGN §4.47）：工具列表页 → 各工具独立窗口，与其它二级页同规格。
             // 菜鸟批量查 2026-10-13 移出百宝箱（入口改在侧栏「取快递」弹窗），
             // 但 TOOLBOX_CAINIAO 路由保留（仍从那里进）
@@ -501,7 +493,8 @@ class SubpageActivity : ComponentActivity() {
             SubpageScreen.TOOLBOX_WATERMARK -> WatermarkScreen(onBack = onBack)
             SubpageScreen.TOOLBOX_STITCH -> StitchScreen(onBack = onBack)
             SubpageScreen.TOOLBOX_CAINIAO -> CainiaoQueryScreen(onBack = onBack)
-            SubpageScreen.QUIET_HOURS -> QuietHoursScreen(onBack = onBack)
+            // 免扰时段已并入「提醒」页（2026-12-29）：旧路由仍指到同一页
+            SubpageScreen.QUIET_HOURS -> ReminderSettingsScreen(onBack = onBack)
             SubpageScreen.ACCOUNTS -> AccountsHubScreen(
                 onBack = onBack,
                 onOpenJw = { SubpageActivity.start(this, SubpageScreen.JW_ACCOUNT) },
@@ -520,7 +513,9 @@ class SubpageActivity : ComponentActivity() {
             SubpageScreen.MCP_SETTINGS -> edu.jxslu.schedule.ui.me.CampusMcpScreen(onBack)
             SubpageScreen.PERMISSIONS_STORAGE -> PermissionsStorageScreen(onBack = onBack)
             SubpageScreen.ABOUT_UPDATE -> AboutUpdateScreen(onBack = onBack)
-            SubpageScreen.TERMS_DECLARATIONS -> TermsDeclarationsScreen(onBack = onBack)
+            // 条款与声明已并入「关于与更新」（2026-12-29）：旧路由仍指到同一页
+            SubpageScreen.TERMS_DECLARATIONS -> AboutUpdateScreen(onBack = onBack)
+            // 支持开发独立成页，入口在「关于与更新」页的卡片行（2026-12-29）
             SubpageScreen.SUPPORT_DEV -> SupportDevScreen(onBack = onBack)
             SubpageScreen.PAY_CODE -> PayCodeScreen(
                 onBack = onBack,

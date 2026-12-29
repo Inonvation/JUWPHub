@@ -4,6 +4,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -54,6 +59,7 @@ import edu.jxslu.schedule.ui.common.InlineNoticeRow
 import edu.jxslu.schedule.ui.common.NoticeTone
 import edu.jxslu.schedule.ui.common.SettingSwitchRow
 import edu.jxslu.schedule.ui.common.rememberAppHaptics
+import edu.jxslu.schedule.ui.theme.Motion
 import edu.jxslu.schedule.ui.week.ScheduleBackgroundThumb
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
@@ -424,6 +430,12 @@ private fun CollapsibleSection(
     val haptics = rememberAppHaptics()
     // 初值只在首次组合时取一次：用户拖动滑块会让「是否动过」翻转，但那不该把组收起来
     var expanded by rememberSaveable { mutableStateOf(initiallyExpanded) }
+    // 箭头随展开状态旋转（Motion.state 档），收起/展开走 Motion 档的伸缩 + 淡入淡出
+    val arrowRotation by animateFloatAsState(
+        targetValue = if (expanded) 0f else 180f,
+        animationSpec = Motion.state(),
+        label = "collapsibleArrow",
+    )
     Column {
         Row(
             modifier = Modifier
@@ -449,10 +461,14 @@ private fun CollapsibleSection(
                 tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
                 modifier = Modifier
                     .size(18.dp)
-                    .graphicsLayer { rotationZ = if (expanded) 0f else 180f },
+                    .graphicsLayer { rotationZ = arrowRotation },
             )
         }
-        AnimatedVisibility(visible = expanded) {
+        AnimatedVisibility(
+            visible = expanded,
+            enter = expandVertically(Motion.state()) + fadeIn(Motion.reveal()),
+            exit = shrinkVertically(Motion.state()) + fadeOut(Motion.exit()),
+        ) {
             Column(Modifier.padding(bottom = 6.dp)) { content() }
         }
     }

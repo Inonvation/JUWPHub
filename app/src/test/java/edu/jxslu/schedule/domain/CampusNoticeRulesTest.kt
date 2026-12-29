@@ -89,20 +89,25 @@ class CampusNoticeRulesTest {
 
     @Test
     fun `detail parses title and body text with nested divs`() {
-        val jw = CampusNoticeRules.parseDetail(jwDetail)!!
+        val jw = CampusNoticeRules.parseDetail(jwDetail, "https://jw.juwp.edu.cn/info/1040/11106.htm")!!
         assertEquals("关于公布2026-2027学年外语水平考试安排的通知", jw.title)
         assertTrue(jw.bodyText.startsWith("各教学单位、各班级："))
         assertTrue(jw.bodyText.contains("英语水平考试安排在2027年1月5日"))
         assertFalse(jw.bodyText.contains("版权所有"))
 
-        val cxcy = CampusNoticeRules.parseDetail(cxcyDetail)!!
+        val cxcy = CampusNoticeRules.parseDetail(cxcyDetail, "https://cxcy.juwp.edu.cn/info/1104/5277.htm")!!
         assertEquals("关于举办我校第二十二届测量大赛的通知", cxcy.title)
         assertEquals("全体在校学生：\n一、活动主题\n精准测量，筑梦工程", cxcy.bodyText)
     }
 
     @Test
     fun `detail without body container returns null`() {
-        assertNull(CampusNoticeRules.parseDetail("<div class=\"other\"><p>正文</p></div>"))
+        assertNull(
+            CampusNoticeRules.parseDetail(
+                "<div class=\"other\"><p>正文</p></div>",
+                "https://jw.juwp.edu.cn/info/1040/1.htm",
+            ),
+        )
     }
 
     @Test
@@ -310,5 +315,44 @@ class CampusNoticeRulesTest {
         val blocks = CampusNoticeRules.bodyBlocks("请各单位按时报送。\n特此通知。")
         assertEquals(1, blocks.size)
         assertTrue(blocks[0] is CampusNoticeBlock.Paragraph)
+    }
+
+    @Test
+    fun `detail extracts attachments and image count from official urls only`() {
+        val html = """
+            <h1 class="c-title">关于××的通知</h1>
+            <div class="v_news_content">
+            <p>正文</p>
+            <p><img src="/__local/1/2/a.jpg"><img src="/__local/3/4/b.png"><img src="/__local/1/2/a.jpg"></p>
+            <p><a href="/__local/5/6/list.xlsx">附件：名单</a></p>
+            <p><a href="/__local/7/8/form.pdf"></a></p>
+            <p><a href="/info/1040/1.htm">相关通知</a></p>
+            <p><a href="https://evil.com/x.xlsx">外部附件</a></p>
+            </div>
+        """.trimIndent()
+        val detail = CampusNoticeRules.parseDetail(html, "https://jw.juwp.edu.cn/info/1040/11006.htm")!!
+        assertEquals(2, detail.imageCount)
+        assertEquals(2, detail.attachments.size)
+        assertEquals("附件：名单", detail.attachments[0].name)
+        assertEquals("https://jw.juwp.edu.cn/__local/5/6/list.xlsx", detail.attachments[0].url)
+        // 空锚文本回退到文件名
+        assertEquals("form.pdf", detail.attachments[1].name)
+    }
+
+    @Test
+    fun `attachment encode and decode round trip`() {
+        val list = listOf(
+            CampusNoticeAttachment("附件\t一\n名单", "https://jw.juwp.edu.cn/__local/a.xlsx"),
+            CampusNoticeAttachment("form.pdf", "https://jw.juwp.edu.cn/__local/form.pdf"),
+        )
+        val encoded = CampusNoticeRules.encodeAttachments(list)
+        val decoded = CampusNoticeRules.decodeAttachments(encoded)
+        assertEquals(2, decoded.size)
+        assertEquals("附件 一 名单", decoded[0].name)
+        assertEquals("https://jw.juwp.edu.cn/__local/a.xlsx", decoded[0].url)
+        assertTrue(CampusNoticeRules.decodeAttachments(null).isEmpty())
+        assertTrue(CampusNoticeRules.decodeAttachments("").isEmpty())
+        // 坏行跳过
+        assertEquals(1, CampusNoticeRules.decodeAttachments("no-tab-line\nform.pdf\thttps://x/y").size)
     }
 }

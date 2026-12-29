@@ -6,23 +6,21 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.Scaffold
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -31,8 +29,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -43,6 +46,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import edu.jxslu.schedule.BuildConfig
 import edu.jxslu.schedule.Graph
+import edu.jxslu.schedule.R
+import edu.jxslu.schedule.SubpageActivity
+import edu.jxslu.schedule.SubpageScreen
 import edu.jxslu.schedule.data.prefs.NoticeConsentRecord
 import edu.jxslu.schedule.data.repo.AppCacheCleaner
 import edu.jxslu.schedule.data.repo.CrashReporter
@@ -56,9 +62,7 @@ import edu.jxslu.schedule.startActivityOutsideApp
 import edu.jxslu.schedule.ui.common.AppConfirmDialog
 import edu.jxslu.schedule.ui.common.AppNoticeVisuals
 import edu.jxslu.schedule.ui.common.AppPermissions
-import edu.jxslu.schedule.ui.common.AppTopBar
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
-import edu.jxslu.schedule.ui.common.AppleEdgePage
 import edu.jxslu.schedule.ui.common.DisclaimerDialog
 import edu.jxslu.schedule.ui.common.LicensesDialog
 import edu.jxslu.schedule.ui.common.NoticeDialog
@@ -66,15 +70,12 @@ import edu.jxslu.schedule.ui.common.NoticeTone
 import edu.jxslu.schedule.ui.common.PermissionRow
 import edu.jxslu.schedule.ui.common.SettingItem
 import edu.jxslu.schedule.ui.common.SettingSwitchRow
+import edu.jxslu.schedule.ui.common.SettingsScaffold
 import edu.jxslu.schedule.ui.common.SettingsSection
-import edu.jxslu.schedule.ui.common.appleEdgeInnerPadding
-import edu.jxslu.schedule.ui.common.appleEdgeOuterPadding
 import edu.jxslu.schedule.ui.common.pinnedStatusBars
 import edu.jxslu.schedule.ui.common.showNotice
 import edu.jxslu.schedule.ui.ebike.EbikeMapCache
 import edu.jxslu.schedule.ui.me.WidgetCapabilities
-import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
-import edu.jxslu.schedule.ui.theme.apple.rememberAppleTopBarEdgeProgress
 import kotlinx.coroutines.launch
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Agreement01
@@ -93,6 +94,8 @@ import me.rerere.hugeicons.stroke.Notification01
 import me.rerere.hugeicons.stroke.Refresh
 import me.rerere.hugeicons.stroke.SoftwareLicense
 import me.rerere.hugeicons.stroke.SystemUpdate01
+import me.rerere.hugeicons.stroke.Heart
+import edu.jxslu.schedule.ui.common.SettingIconTone
 
 /** 公开仓库地址（GPL-3.0）；「开源仓库」点击后经系统浏览器打开。 */
 private const val REPO_URL = "https://github.com/Inonvation/JUWPHub"
@@ -100,7 +103,6 @@ private const val REPO_URL = "https://github.com/Inonvation/JUWPHub"
 /**
  * 设置 → 关于 → 关于与更新：版本、手动 / 自动检查更新、开源仓库与许可。
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AboutUpdateScreen(
     onBack: () -> Unit,
@@ -115,12 +117,20 @@ fun AboutUpdateScreen(
     val autoUpdateCheck by remember { repo.autoUpdateCheckEnabled }
         .collectAsStateWithLifecycle(initialValue = null)
     var showLicenses by remember { mutableStateOf(false) }
+    var showDisclaimer by remember { mutableStateOf(false) }
+    var showUserNotice by remember { mutableStateOf(false) }
+    var showRechargeNotice by remember { mutableStateOf(false) }
+    val prefs = remember { Graph.displayPrefs(context) }
+    val userNoticeConsent by remember {
+        prefs.noticeConsent(FirstRunNotice.UserNotice)
+    }.collectAsStateWithLifecycle(initialValue = NoticeConsentRecord(version = 0, atMs = 0L))
+    val userNoticeConfirmed =
+        NoticeConsent.isConsented(userNoticeConsent.version, FirstRunNotices.VERSION)
     val showNotice: (String) -> Unit = { message ->
         scope.launch {
             snackbar.showNotice(AppNoticeVisuals(message, tone = NoticeTone.Warning))
         }
     }
-
     val updateCenter = remember { Graph.updateCenter(context) }
     var updateChecking by remember { mutableStateOf(false) }
     var updateAvailable by remember { mutableStateOf<UpdateManifest?>(null) }
@@ -150,40 +160,22 @@ fun AboutUpdateScreen(
         }
     }
 
-    val apple = LocalAppleStyle.current
-    val scrollState = rememberScrollState()
-    val glassEdge = rememberAppleTopBarEdgeProgress(scrollState)
-    AppleEdgePage(
+    SettingsScaffold(
         title = "关于与更新",
         onBack = onBack,
-        progress = { glassEdge.value },
         windowInsets = WindowInsets.statusBars,
         snackbarHost = { AppSnackbarHost(snackbar) },
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .appleEdgeOuterPadding(apple, padding)
-                .verticalScroll(scrollState)
-                .appleEdgeInnerPadding(apple, padding)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            SettingsSection(title = "应用") {
-                SettingItem(
-                    title = "关于 JUWPHub",
-                    subtitle = "非学校官方应用 · 教务与第三方接口风险自负",
-                    icon = HugeIcons.InformationCircle,
-                    value = "v${BuildConfig.VERSION_NAME}",
-                    showArrow = false,
-                )
+    ) {
+            AboutHeader()
+
+            SettingsSection(title = "更新") {
                 SettingItem(
                     title = "检查更新",
                     subtitle = when {
                         updateChecking -> "正在检查…"
                         updateAvailable != null ->
-                            "发现新版本 v${updateAvailable!!.version} · 点此查看"
-                        else -> "从发布仓库检查新版本 · 可选国内镜像下载"
+                            "发现新版本 v${updateAvailable!!.version}"
+                        else -> "当前 v${BuildConfig.VERSION_NAME}"
                     },
                     icon = HugeIcons.Refresh,
                     enabled = !updateChecking,
@@ -196,7 +188,7 @@ fun AboutUpdateScreen(
                 autoUpdateCheck?.let { checked ->
                     SettingSwitchRow(
                         title = "自动检查更新",
-                        subtitle = "回到前台时静默检查；发现更新在今日页顶部显示",
+                        subtitle = "发现更新在今日页提示",
                         checked = checked,
                         onCheckedChange = { value ->
                             scope.launch { repo.setAutoUpdateCheckEnabled(value) }
@@ -215,12 +207,40 @@ fun AboutUpdateScreen(
                 )
                 SettingItem(
                     title = "开源许可",
-                    subtitle = "本应用 GPL-3.0 · 第三方组件与参考项目",
+                    subtitle = "GPL-3.0 · 第三方组件",
                     icon = HugeIcons.SoftwareLicense,
                     onClick = { showLicenses = true },
                 )
             }
-        }
+
+            SettingsSection(title = "条款与声明") {
+                SettingItem(
+                    title = "用户须知",
+                    value = if (userNoticeConfirmed) "已确认" else "未确认",
+                    icon = HugeIcons.Megaphone01,
+                    onClick = { showUserNotice = true },
+                )
+                SettingItem(
+                    title = "免责声明",
+                    icon = HugeIcons.Agreement01,
+                    onClick = { showDisclaimer = true },
+                )
+                SettingItem(
+                    title = "充值风险提醒",
+                    icon = HugeIcons.Alert02,
+                    onClick = { showRechargeNotice = true },
+                )
+            }
+
+            SettingsSection(title = "支持") {
+                SettingItem(
+                    title = "支持开发",
+                    subtitle = "扫码赞赏作者",
+                    icon = HugeIcons.Heart,
+                    iconTone = SettingIconTone.Red,
+                    onClick = { SubpageActivity.start(context, SubpageScreen.SUPPORT_DEV) },
+                )
+            }
     }
 
     if (showLicenses) {
@@ -245,7 +265,80 @@ fun AboutUpdateScreen(
             )
         }
     }
+    if (showDisclaimer) {
+        DisclaimerDialog(onDismiss = { showDisclaimer = false })
+    }
+    if (showUserNotice) {
+        NoticeDialog(
+            title = FirstRunNotices.title(FirstRunNotice.UserNotice),
+            intro = FirstRunNotices.intro(FirstRunNotice.UserNotice),
+            items = FirstRunNotices.items(FirstRunNotice.UserNotice),
+            onDismiss = {
+                showUserNotice = false
+                scope.launch {
+                    prefs.markNoticeConsented(FirstRunNotice.UserNotice, FirstRunNotices.VERSION)
+                }
+            },
+        )
+    }
+    if (showRechargeNotice) {
+        NoticeDialog(
+            title = "充值风险提醒",
+            intro = "以下三条在每个充值入口都会再提醒一次；这里是随时可查的全文。",
+            items = RechargeDisclaimer.ITEMS,
+            onDismiss = { showRechargeNotice = false },
+        )
+    }
 }
+
+/**
+ * 关于页顶部（GitHub 风格）：应用图标 + 应用名 + 版本号 + 一句身份说明。
+ * 版本与检查更新状态不再单列一行，统一收在下方「更新」分区。
+ */
+@Composable
+private fun AboutHeader() {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp, bottom = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(72.dp)
+                .clip(RoundedCornerShape(18.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            // 前景位图是 108dp 画布、图形占中间 51dp：放大到 100dp 裁掉外圈留白，
+            // 72dp 的圆角方框里才看得出图形（直接 72dp 缩进去图形只剩三分之一）。
+            Image(
+                painter = painterResource(R.drawable.ic_launcher_foreground),
+                contentDescription = "JUWPHub 图标",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.size(100.dp),
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            "JUWPHub",
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            "v${BuildConfig.VERSION_NAME}",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "江西水利电力大学校园服务 · 非官方",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+        )
+    }
+}
+
 
 /**
  * 设置 → 数据与权限 → 权限与存储（DESIGN §3.12 / §3.3，2026-11-01 合并）。
@@ -254,7 +347,6 @@ fun AboutUpdateScreen(
  * 存储部分保留缓存清理与诊断日志。通知 / 日历 / 定位 / 相册都从这里申请，
  * 提醒页不再重复放「系统通知权限」行。
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PermissionsStorageScreen(
     onBack: () -> Unit,
@@ -384,7 +476,15 @@ fun PermissionsStorageScreen(
             scope.launch {
                 snackbar.showNotice(
                     AppNoticeVisuals(
-                        if (result.allOk) "已清理缓存" else "部分缓存没清干净，可稍后重试",
+                        if (result.allOk) {
+                            if (result.freedBytes > 0) {
+                                "已清理缓存，释放 ${edu.jxslu.schedule.domain.SizeText.format(result.freedBytes)}"
+                            } else {
+                                "已清理缓存，当前没有可释放的空间"
+                            }
+                        } else {
+                            "部分缓存没清干净，可稍后重试"
+                        },
                         tone = if (result.allOk) NoticeTone.Success else NoticeTone.Warning,
                     ),
                 )
@@ -416,32 +516,16 @@ fun PermissionsStorageScreen(
         }.onFailure { showNotice("无法发起分享") }
     }
 
-    val apple = LocalAppleStyle.current
-    val scrollState = rememberScrollState()
-    val glassEdge = rememberAppleTopBarEdgeProgress(scrollState)
-    AppleEdgePage(
+    SettingsScaffold(
         title = "权限与存储",
         onBack = onBack,
-        progress = { glassEdge.value },
         windowInsets = pinnedStatusBars(),
         snackbarHost = { AppSnackbarHost(snackbar) },
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .appleEdgeOuterPadding(apple, padding)
-                .verticalScroll(scrollState)
-                .appleEdgeInnerPadding(apple, padding)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            SettingsSection(
-                title = "保持后台可用",
-                subtitle = "不开也能用；开启后提醒与小组件更及时",
-            ) {
+    ) {
+            SettingsSection(title = "保持后台可用") {
                 PermissionRow(
                     title = "忽略电池优化",
-                    detail = "防止系统冻结后台刷新；不同手机叫「电池优化白名单 / 省电策略无限制」",
+                    detail = "防止系统冻结后台刷新",
                     granted = batteryWhitelisted,
                     icon = HugeIcons.BatteryCharging01,
                     actionText = if (batteryWhitelisted) "查看" else "去开启",
@@ -449,23 +533,20 @@ fun PermissionsStorageScreen(
                 )
                 PermissionRow(
                     title = "允许自启动 / 锁后台",
-                    detail = "开机与被杀后能自行恢复；在厂商设置里找「自启动 / 允许后台运行 / 锁后台」",
+                    detail = "被杀后可自动恢复",
                     granted = null,
                     icon = HugeIcons.Energy,
                     actionText = "去设置",
                     onClick = { WidgetCapabilities.jumpAutoStart(context) },
                 )
             }
-            SettingsSection(
-                title = "通知",
-                subtitle = "上课提醒、作业截止与免费骑行提醒都要通知权限",
-            ) {
+            SettingsSection(title = "通知") {
                 PermissionRow(
                     title = "允许通知",
                     detail = if (notifEnabled) {
-                        "已开启；在系统设置里可按渠道细分"
+                        "已开启"
                     } else {
-                        "关闭时提醒不会弹出；点「去开启」授权"
+                        "未开启"
                     },
                     granted = notifEnabled,
                     icon = HugeIcons.Notification01,
@@ -473,16 +554,13 @@ fun PermissionsStorageScreen(
                     onClick = { requestNotif() },
                 )
             }
-            SettingsSection(
-                title = "日历",
-                subtitle = "把课表同步进手机日历要用这一对权限",
-            ) {
+            SettingsSection(title = "日历") {
                 PermissionRow(
                     title = "日历读写",
                     detail = if (calendarGranted) {
-                        "已开启；课表能同步进系统日历"
+                        "已开启"
                     } else {
-                        "未开启时日历同步会停在提示上；点「去开启」授权"
+                        "未开启"
                     },
                     granted = calendarGranted,
                     icon = HugeIcons.CalendarSetting01,
@@ -490,16 +568,13 @@ fun PermissionsStorageScreen(
                     onClick = { requestCalendar() },
                 )
             }
-            SettingsSection(
-                title = "定位",
-                subtitle = "只给「附近单车」看车在哪用；不给也能手动拖地图找车",
-            ) {
+            SettingsSection(title = "定位") {
                 PermissionRow(
                     title = "位置信息",
                     detail = when {
-                        !locationGranted -> "未开启时「附近单车」定位不动；点「去开启」授权，选「大致位置」也够用"
-                        !locationServiceOn -> "App 已授权，但系统的「位置信息」总开关关着，定位仍会失败"
-                        else -> "已开启；只在单车地图页取一次坐标，不做后台跟踪"
+                        !locationGranted -> "未开启"
+                        !locationServiceOn -> "系统位置信息总开关已关"
+                        else -> "已开启"
                     },
                     granted = locationGranted && locationServiceOn,
                     icon = HugeIcons.MapsLocation02,
@@ -512,16 +587,13 @@ fun PermissionsStorageScreen(
             }
             // Android 10 起系统相册走 MediaStore，不需要权限；这一段只服务老系统的设备
             if (AppPermissions.albumWriteNeeded) {
-                SettingsSection(
-                    title = "相册",
-                    subtitle = "把共享单车二维码存进系统相册；Android 10 起系统相册不再需要权限",
-                ) {
+                SettingsSection(title = "相册") {
                     PermissionRow(
                         title = "相册写入",
                         detail = if (albumWriteGranted) {
-                            "已开启；保存二维码能落到相册目录"
+                            "已开启"
                         } else {
-                            "未开启时「保存到相册」会提示没有相册写入权限，二维码出得来但存不下"
+                            "未开启"
                         },
                         granted = albumWriteGranted,
                         icon = HugeIcons.Image01,
@@ -548,14 +620,13 @@ fun PermissionsStorageScreen(
                 )
                 SettingItem(
                     title = "导出诊断日志",
-                    subtitle = crashFileCount.takeIf { it > 0 }?.let { "$it 份崩溃记录 · 经系统分享发送" }
+                    subtitle = crashFileCount.takeIf { it > 0 }?.let { "$it 份崩溃记录" }
                         ?: "没有崩溃记录",
                     icon = HugeIcons.Bug01,
                     showArrow = crashFileCount > 0,
                     onClick = { shareLatestCrash = crashFileCount > 0 },
                 )
             }
-        }
     }
 
     if (showClearCache) {
@@ -574,94 +645,6 @@ fun PermissionsStorageScreen(
             danger = true,
             onConfirm = { runClearCache() },
             onDismiss = { showClearCache = false },
-        )
-    }
-}
-
-/**
- * 设置 → 关于 → 条款与声明：用户须知、免责声明与充值风险。
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun TermsDeclarationsScreen(
-    onBack: () -> Unit,
-) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val prefs = remember { Graph.displayPrefs(context) }
-    val userNoticeConsent by remember {
-        prefs.noticeConsent(FirstRunNotice.UserNotice)
-    }.collectAsStateWithLifecycle(initialValue = NoticeConsentRecord(version = 0, atMs = 0L))
-    val userNoticeConfirmed =
-        NoticeConsent.isConsented(userNoticeConsent.version, FirstRunNotices.VERSION)
-    var showDisclaimer by remember { mutableStateOf(false) }
-    var showUserNotice by remember { mutableStateOf(false) }
-    var showRechargeNotice by remember { mutableStateOf(false) }
-
-    val apple = LocalAppleStyle.current
-    val scrollState = rememberScrollState()
-    val glassEdge = rememberAppleTopBarEdgeProgress(scrollState)
-    AppleEdgePage(
-        title = "条款与声明",
-        onBack = onBack,
-        progress = { glassEdge.value },
-        windowInsets = WindowInsets.statusBars,
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .appleEdgeOuterPadding(apple, padding)
-                .verticalScroll(scrollState)
-                .appleEdgeInnerPadding(apple, padding)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            SettingsSection(title = "条款") {
-                SettingItem(
-                    title = "用户须知",
-                    subtitle = "非官方 · 数据只存本机 · 第三方接口可能随时失效",
-                    icon = HugeIcons.Megaphone01,
-                    value = if (userNoticeConfirmed) "已确认" else "未确认",
-                    onClick = { showUserNotice = true },
-                )
-                SettingItem(
-                    title = "免责声明",
-                    subtitle = "非学校官方应用 · 第三方接口风险 · 仅供学习",
-                    icon = HugeIcons.Agreement01,
-                    onClick = { showDisclaimer = true },
-                )
-                SettingItem(
-                    title = "充值风险提醒",
-                    subtitle = "电费与校园卡充值的风险提示全文",
-                    icon = HugeIcons.Alert02,
-                    onClick = { showRechargeNotice = true },
-                )
-            }
-        }
-    }
-
-    if (showDisclaimer) {
-        DisclaimerDialog(onDismiss = { showDisclaimer = false })
-    }
-    if (showUserNotice) {
-        NoticeDialog(
-            title = FirstRunNotices.title(FirstRunNotice.UserNotice),
-            intro = FirstRunNotices.intro(FirstRunNotice.UserNotice),
-            items = FirstRunNotices.items(FirstRunNotice.UserNotice),
-            onDismiss = {
-                showUserNotice = false
-                scope.launch {
-                    prefs.markNoticeConsented(FirstRunNotice.UserNotice, FirstRunNotices.VERSION)
-                }
-            },
-        )
-    }
-    if (showRechargeNotice) {
-        NoticeDialog(
-            title = "充值风险提醒",
-            intro = "以下三条在每个充值入口都会再提醒一次；这里是随时可查的全文。",
-            items = RechargeDisclaimer.ITEMS,
-            onDismiss = { showRechargeNotice = false },
         )
     }
 }

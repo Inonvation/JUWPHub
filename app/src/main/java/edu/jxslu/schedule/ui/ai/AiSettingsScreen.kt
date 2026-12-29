@@ -1,30 +1,19 @@
 package edu.jxslu.schedule.ui.ai
-import edu.jxslu.schedule.ui.common.AppTopBar
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import edu.jxslu.schedule.ui.common.AppButton as Button
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import edu.jxslu.schedule.ui.common.AppOutlinedTextField as OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import edu.jxslu.schedule.ui.common.AppTextButton as TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -50,12 +39,8 @@ import edu.jxslu.schedule.ui.common.SettingChoiceRow
 import edu.jxslu.schedule.ui.common.SettingItem
 import edu.jxslu.schedule.ui.common.SettingSwitchRow
 import edu.jxslu.schedule.ui.common.SettingsSection
+import edu.jxslu.schedule.ui.common.SettingsScaffold
 import edu.jxslu.schedule.ui.common.showNotice
-import edu.jxslu.schedule.ui.common.AppleEdgePage
-import edu.jxslu.schedule.ui.common.appleEdgeInnerPadding
-import edu.jxslu.schedule.ui.common.appleEdgeOuterPadding
-import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
-import edu.jxslu.schedule.ui.theme.apple.rememberAppleTopBarEdgeProgress
 import kotlinx.coroutines.launch
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.AiBrain01
@@ -78,7 +63,6 @@ import me.rerere.hugeicons.stroke.Refresh
  * 语义顺序：先选模型、再声明能力）；挂在节尾的两条「模型名看着像…」说明 Text 删除
  * （说教式文案，判断依据已由「从上游获取」的模型列表替代）；隐私节说明收进节副标题。
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AiSettingsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
@@ -104,115 +88,100 @@ fun AiSettingsScreen(onBack: () -> Unit) {
     var editingModel by remember { mutableStateOf(false) }
     var editingKey by remember { mutableStateOf(false) }
 
-    // 苹果风：内容铺到顶栏下面，顶栏用 Glasmio 渐进模糊采样页面内容（见 AppleEdgePage）。
-    val apple = LocalAppleStyle.current
-    val scrollState = rememberScrollState()
-    val glassEdge = rememberAppleTopBarEdgeProgress(scrollState)
-    AppleEdgePage(
+    SettingsScaffold(
         title = "智能调课 · AI 服务",
         onBack = onBack,
-        progress = { glassEdge.value },
         snackbarHost = { AppSnackbarHost(snackbar) },
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .appleEdgeOuterPadding(apple, padding)
-                .verticalScroll(scrollState)
-                .appleEdgeInnerPadding(apple, padding)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        SettingsSection(
+            title = "服务",
+            subtitle = "默认 DeepSeek，通常只需填 Key",
         ) {
-            SettingsSection(
-                title = "服务",
-                subtitle = "默认 DeepSeek；通常只需填 API Key",
-            ) {
-                SettingItem(
-                    title = "服务地址",
-                    subtitle = baseUrl.ifBlank { "未填写" },
-                    icon = HugeIcons.Link01,
-                    onClick = { editingUrl = true },
-                )
-                SettingItem(
-                    title = "模型",
-                    subtitle = model.ifBlank { AiScheduleConfig.DEFAULT_MODEL },
-                    icon = HugeIcons.Cpu,
-                    onClick = { editingModel = true },
-                )
-                SettingSwitchRow(
-                    title = "支持图片识别",
-                    subtitle = "开启后可以在「AI 分析」里发通知截图",
-                    checked = supportsImage,
-                    onCheckedChange = viewModel::setSupportsImage,
-                    icon = HugeIcons.Image01,
-                )
-                SettingItem(
-                    title = "API Key",
-                    subtitle = if (apiKey.isNullOrBlank()) "未配置" else "已配置",
-                    icon = HugeIcons.LockPassword,
-                    onClick = { editingKey = true },
-                )
-                SettingItem(
-                    title = "测试连接",
-                    subtitle = "验证地址与 Key",
-                    icon = HugeIcons.Refresh,
-                    enabled = !busy,
-                    onClick = {
-                        scope.launch {
-                            val result = viewModel.probe()
-                            val message = result.fold(
-                                onSuccess = { list ->
-                                    if (list.isEmpty()) "连接成功，但上游没有返回模型列表"
-                                    else "连接成功，可用模型 ${list.size} 个"
-                                },
-                                onFailure = { aiErrorText(it) },
-                            )
-                            snackbar.showNotice(
-                                AppNoticeVisuals(
-                                    message,
-                                    tone = if (result.isSuccess) NoticeTone.Success else NoticeTone.Error,
-                                ),
-                            )
-                        }
-                    },
-                )
-            }
+            SettingItem(
+                title = "服务地址",
+                subtitle = baseUrl.ifBlank { "未填写" },
+                icon = HugeIcons.Link01,
+                onClick = { editingUrl = true },
+            )
+            SettingItem(
+                title = "模型",
+                subtitle = model.ifBlank { AiScheduleConfig.DEFAULT_MODEL },
+                icon = HugeIcons.Cpu,
+                onClick = { editingModel = true },
+            )
+            SettingSwitchRow(
+                title = "支持图片识别",
+                subtitle = "可在 AI 分析里发通知截图",
+                checked = supportsImage,
+                onCheckedChange = viewModel::setSupportsImage,
+                icon = HugeIcons.Image01,
+            )
+            SettingItem(
+                title = "API Key",
+                subtitle = if (apiKey.isNullOrBlank()) "未配置" else "已配置",
+                icon = HugeIcons.LockPassword,
+                onClick = { editingKey = true },
+            )
+            SettingItem(
+                title = "测试连接",
+                subtitle = "验证地址与 Key",
+                icon = HugeIcons.Refresh,
+                enabled = !busy,
+                onClick = {
+                    scope.launch {
+                        val result = viewModel.probe()
+                        val message = result.fold(
+                            onSuccess = { list ->
+                                if (list.isEmpty()) "连接成功，但上游没有返回模型列表"
+                                else "连接成功，可用模型 ${list.size} 个"
+                            },
+                            onFailure = { aiErrorText(it) },
+                        )
+                        snackbar.showNotice(
+                            AppNoticeVisuals(
+                                message,
+                                tone = if (result.isSuccess) NoticeTone.Success else NoticeTone.Error,
+                            ),
+                        )
+                    }
+                },
+            )
+        }
 
-            SettingsSection(
-                title = "思考",
-                subtitle = "档位越高越慢越贵；开启后结构化结果可能降级",
-            ) {
-                val efforts = AiScheduleClient.Effort.entries
-                SettingChoiceRow(
-                    title = "思考档位",
-                    options = efforts.map { it.label },
-                    selectedIndex = efforts.indexOf(
-                        AiScheduleClient.Effort.fromWire(thinkingEffort),
-                    ),
-                    onSelect = { index -> viewModel.setThinkingEffort(efforts[index].wire) },
-                    icon = HugeIcons.AiBrain01,
-                )
-                SettingSwitchRow(
-                    title = "显示思考过程",
-                    subtitle = "实时显示推理文本（默认收起）",
-                    checked = showReasoning,
-                    onCheckedChange = viewModel::setShowReasoning,
-                    icon = HugeIcons.AiBrain01,
-                )
-            }
+        SettingsSection(
+            title = "思考",
+            subtitle = "档位越高越慢越贵",
+        ) {
+            val efforts = AiScheduleClient.Effort.entries
+            SettingChoiceRow(
+                title = "思考档位",
+                options = efforts.map { it.label },
+                selectedIndex = efforts.indexOf(
+                    AiScheduleClient.Effort.fromWire(thinkingEffort),
+                ),
+                onSelect = { index -> viewModel.setThinkingEffort(efforts[index].wire) },
+                icon = HugeIcons.AiBrain01,
+            )
+            SettingSwitchRow(
+                title = "显示思考过程",
+                subtitle = "实时显示推理文本",
+                checked = showReasoning,
+                onCheckedChange = viewModel::setShowReasoning,
+                icon = HugeIcons.AiBrain01,
+            )
+        }
 
-            SettingsSection(
-                title = "隐私",
-                subtitle = "发送课表与通知内容，不含学号姓名",
-            ) {
-                SettingSwitchRow(
-                    title = "教师名脱敏",
-                    subtitle = "教师姓名替换成「教师1 / 教师2 …」",
-                    checked = maskTeacher,
-                    onCheckedChange = viewModel::setMaskTeacher,
-                    icon = HugeIcons.AiBrain01,
-                )
-            }
+        SettingsSection(
+            title = "隐私",
+            subtitle = "发送课表与通知内容，不含学号姓名",
+        ) {
+            SettingSwitchRow(
+                title = "教师名脱敏",
+                subtitle = "教师姓名替换成「教师1 / 教师2 …」",
+                checked = maskTeacher,
+                onCheckedChange = viewModel::setMaskTeacher,
+                icon = HugeIcons.AiBrain01,
+            )
         }
     }
 
@@ -253,7 +222,7 @@ fun AiSettingsScreen(onBack: () -> Unit) {
                 title = "API Key",
                 initial = "",
                 placeholder = if (apiKey.isNullOrBlank()) "粘贴 API Key" else "已配置，留空则不改动",
-                hint = "仅保存在本机加密存储，不上传、不进备份",
+                hint = "仅存本机加密存储，不上传、不进备份",
                 isSecret = true,
                 confirmEnabled = { it.isNotBlank() || !apiKey.isNullOrBlank() },
                 onConfirm = { value ->

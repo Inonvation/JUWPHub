@@ -104,6 +104,12 @@
   `onMove` 只改本地顺序，松手才 `setSidebarOrder` 落盘一次（一次拖动一个事务）。开关走
   `setSidebarAppVisible`：关 → 隐藏区；开 → 追加到可见区最底部并滚到新位置。百宝箱开关也从
   设置根页挪进本页「其他」——侧栏显示开关只有这一个入口，别在根页加回来。
+  **快捷方式设置也在这页**（2026-12-29 由独立设置页并入，不再嵌套入口）：`其他` 之后是
+  「快捷方式」分区（在今日页显示开关 + 预设 / 自定义条目 + 添加快捷方式）与「重置」分区
+  （恢复全部默认），编辑弹层 / 删除 / 重置确认弹窗挂在 `SidebarSettingsScreen` 外层；
+  编辑件（`ShortcutRow` / `ShortcutEditSheet` / `ShortcutSettingsViewModel`）在
+  `ui/me/ShortcutSettingsUi.kt`。`SubpageScreen.SHORTCUTS` 旧路由指到本页并传 `focusItemId`
+  （进页即展开该条目的编辑弹层）。
 - **点普通入口不收侧栏**（2026-10-21 用户口径）：二级页 / 设置是独立窗口，直接盖在侧栏上，
   返回后侧栏仍展开（与设置同一姿势）。`openFromDrawer` 里**不要再调用 `drawer.close()`**：
   先收侧栏再推窗口的叠层动画观感别扭。只有「动作」类出口仍先收：扫一扫、

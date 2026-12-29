@@ -2,6 +2,7 @@ package edu.jxslu.schedule.ui.common
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,6 +39,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -384,7 +386,7 @@ private fun TaggedTitle(
 @Composable
 fun SettingItem(
     title: String,
-    subtitle: String = "",
+    subtitle: String? = null,
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
     showArrow: Boolean = onClick != null,
@@ -421,7 +423,7 @@ fun SettingItem(
         }
         Column(Modifier.weight(1f)) {
             TaggedTitle(title = title, tag = titleTag)
-            if (subtitle.isNotEmpty()) {
+            if (!subtitle.isNullOrBlank()) {
                 Text(
                     subtitle,
                     style = MaterialTheme.typography.bodySmall,
@@ -522,11 +524,28 @@ fun SettingSwitchRow(
     /** false 时禁用但仍保持完整对比度（如苹果风固定开启、不可关闭的开关）。 */
     dimWhenDisabled: Boolean = true,
 ) {
+    val haptics = rememberAppHaptics()
     Row(
         modifier = modifier
             .settingsRow(if (icon != null) 42 else 0)
             .fillMaxWidth()
             .heightIn(min = SettingsRowMinHeight)
+            // 整行可点（2026-12-29）：此前只有开关本体响应，点标题无反应。
+            // 开关本体仍走 AppSwitch 自己的触感；这里只处理点在文字/空白处的情况，两者不会同时触发。
+            .then(
+                if (enabled) {
+                    Modifier.toggleable(
+                        value = checked,
+                        role = Role.Switch,
+                        onValueChange = { value ->
+                            haptics.toggle()
+                            onCheckedChange(value)
+                        },
+                    )
+                } else {
+                    Modifier
+                },
+            )
             .padding(vertical = SettingsRowVerticalPadding)
             .then(if (enabled || !dimWhenDisabled) Modifier else Modifier.alpha(0.45f)),
         verticalAlignment = Alignment.CenterVertically,
@@ -537,7 +556,9 @@ fun SettingSwitchRow(
         }
         Column(Modifier.weight(1f)) {
             TaggedTitle(title = title, tag = titleTag)
-            if (subtitle != null) {
+            // 空串等于没有说明（2026-12-29）：只判 != null 会给空串渲染一行空 Text，
+            // 标题块被顶高，行内文字不居中。SettingItem 已是 isNotEmpty 口径，这里对齐。
+            if (!subtitle.isNullOrBlank()) {
                 Text(
                     subtitle,
                     style = MaterialTheme.typography.bodySmall,
@@ -601,7 +622,7 @@ fun SettingChoiceRow(
             }
             Column(Modifier.weight(1f)) {
                 TaggedTitle(title = title, tag = titleTag)
-                if (subtitle != null) {
+                if (!subtitle.isNullOrBlank()) {
                     Text(
                         subtitle,
                         style = MaterialTheme.typography.bodySmall,

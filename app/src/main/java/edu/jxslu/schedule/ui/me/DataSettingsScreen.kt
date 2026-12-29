@@ -2,28 +2,9 @@ package edu.jxslu.schedule.ui.me
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import edu.jxslu.schedule.ui.common.AppOutlinedButton as OutlinedButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -32,30 +13,25 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import edu.jxslu.schedule.Graph
 import edu.jxslu.schedule.ui.common.AppConfirmDialog
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
 import edu.jxslu.schedule.ui.common.ImportTargetDialogHost
-import edu.jxslu.schedule.ui.common.AppTopBar
-import edu.jxslu.schedule.ui.common.AppleEdgePage
+import edu.jxslu.schedule.ui.common.SettingItem
+import edu.jxslu.schedule.ui.common.SettingsScaffold
 import edu.jxslu.schedule.ui.common.SettingsSection
-import edu.jxslu.schedule.ui.common.appleEdgeInnerPadding
-import edu.jxslu.schedule.ui.common.appleEdgeOuterPadding
+import edu.jxslu.schedule.ui.common.SettingsNote
 import edu.jxslu.schedule.ui.common.importPreviewNote
 import edu.jxslu.schedule.ui.common.showNotice
 import edu.jxslu.schedule.ui.common.OneShotNoticeEffect
-import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
-import edu.jxslu.schedule.ui.theme.apple.rememberAppleTopBarEdgeProgress
 
 /**
  * 课表数据子页：导出 / 导入 JSON、剪贴板导入、清空。
  *
  * 从「我的 → 课表数据」进入（DESIGN §3.3），不再摊在设置主页上。
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DataSettingsScreen(
     onBack: () -> Unit,
@@ -93,72 +69,45 @@ fun DataSettingsScreen(
         if (uri != null) viewModel.importFromUri(context, uri)
     }
 
-    // 根因：迁到 SubpageActivity 独立窗口后没有外层 Scaffold 垫状态栏，
-    // windowInsets 归零（嵌 NavHost 时期防双倍空白的老规避）会让顶栏顶进状态栏；
-    // 现走 M3 默认——TopAppBar 自行消费状态栏，contentWindowInsets 管住手势条。
-    val apple = LocalAppleStyle.current
-    val scrollState = rememberScrollState()
-    val glassEdge = rememberAppleTopBarEdgeProgress(scrollState)
-    AppleEdgePage(
+    SettingsScaffold(
         title = "课表数据",
         onBack = onBack,
-        progress = { glassEdge.value },
         snackbarHost = { AppSnackbarHost(snackbar) },
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .appleEdgeOuterPadding(apple, padding)
-                .verticalScroll(scrollState)
-                .appleEdgeInnerPadding(apple, padding)
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        SettingsSection(
+            title = "备份与恢复",
+            subtitle = "导出当前课表「${state.timetableName.ifBlank { "—" }}」，含成绩、笔记、作业",
         ) {
-            SettingsSection(
-                title = "导入 / 导出",
-                // 笔记/作业是用户自写数据，必须说清它们跟着备份走；图片附件不并进 JSON，
-                // 不提前讲清楚，换机后用户会以为「备份坏了」（2026-11-06 审计 D2）。
-                subtitle = "导出当前课表「${state.timetableName.ifBlank { "—" }}」，" +
-                    "成绩、笔记、作业随文件一起备份（笔记里的图片不随备份）；导入时整体替换",
-            ) {
-                Spacer(Modifier.height(8.dp))
-                OutlinedButton(
-                    onClick = { exportLauncher.launch("juw_courses.json") },
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text("导出 JSON…") }
-                Spacer(Modifier.height(8.dp))
-                OutlinedButton(
-                    onClick = {
-                        importLauncher.launch(
-                            arrayOf(
-                                "application/json",
-                                "text/plain",
-                                "application/octet-stream",
-                                "*/*",
-                            ),
-                        )
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text("从文件导入 JSON…") }
-                Spacer(Modifier.height(8.dp))
-                OutlinedButton(
-                    onClick = { viewModel.importFromClipboard(context) },
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text("从剪贴板导入") }
-            }
+            SettingItem(
+                title = "导出 JSON",
+                onClick = { exportLauncher.launch("juw_courses.json") },
+            )
+            SettingItem(
+                title = "从文件导入",
+                onClick = {
+                    importLauncher.launch(
+                        arrayOf(
+                            "application/json",
+                            "text/plain",
+                            "application/octet-stream",
+                            "*/*",
+                        ),
+                    )
+                },
+            )
+            SettingItem(
+                title = "从剪贴板导入",
+                onClick = { viewModel.importFromClipboard(context) },
+            )
+            SettingsNote("笔记图片不随备份")
+        }
 
-            SettingsSection(
-                title = "危险操作",
-                subtitle = "清空当前课表全部课程；提示条消失前可点「撤销」恢复。",
-            ) {
-                Spacer(Modifier.height(8.dp))
-                OutlinedButton(
-                    onClick = { showClearConfirm = true },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text("清空全部课程", color = MaterialTheme.colorScheme.error)
-                }
-            }
+        SettingsSection(title = "清空") {
+            SettingItem(
+                title = "清空全部课程",
+                subtitle = "可撤销",
+                onClick = { showClearConfirm = true },
+            )
         }
     }
 
@@ -182,8 +131,7 @@ fun DataSettingsScreen(
     if (showClearConfirm) {
         AppConfirmDialog(
             title = "确认清空全部课程？",
-            message = "将删除当前课表「${state.timetableName.ifBlank { "—" }}」中的全部课程。\n" +
-                "清空后提示条消失前可撤销；请重新从教务导入或从 JSON 恢复。",
+            message = "将删除当前课表「${state.timetableName.ifBlank { "—" }}」中的全部课程，可撤销。",
             confirmLabel = "清空",
             danger = true,
             onConfirm = {

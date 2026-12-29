@@ -392,7 +392,7 @@ object Graph {
                 val app = context.applicationContext
                 CampusNoticeRepository(
                     dao = JuwDatabase.get(app).campusNoticeDao(),
-                    prefs = displayPrefs(app),
+                    prefs = edu.jxslu.schedule.data.prefs.DisplayCampusNoticePrefs(displayPrefs(app)),
                 ).also { campusNoticeRepositoryCache = it }
             }
         }

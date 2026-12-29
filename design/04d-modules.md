@@ -1829,14 +1829,23 @@ blocked 时也不武装开水胶囊的一次性令牌（`WaterAutoStart`），�
   `parseDetail` 按 div 深度配对取 `v_news_content` 正文 → `htmlToText` 纯文本
   （块级标签换行、去标签、解实体、压空行）；`isOfficialUrl` 只放行 `juwp.edu.cn` 及其子域。
   正文不渲染网络图片（仓库没有图片加载库），图片与表格引导去浏览器。
-- **存储**（Room v23，迁移 `MIGRATION_22_23`，只加表 + 索引 `index_campus_notices_publishedAt`）：
+  `parseDetail(html, articleUrl)` 同时解析附件（扩展名白名单 pdf/doc/docx/xls/xlsx/ppt/pptx/zip/rar/7z/txt/csv
+  或路径含 `/__local/`，只留学校域名）与图片数（正文 `<img>` 去重计数）。
+- **存储**（Room v24：`MIGRATION_22_23` 建表 + 索引 `index_campus_notices_publishedAt`；
+  `MIGRATION_23_24` 加 `attachments TEXT` / `imageCount INTEGER` 两列）：
   表 `campus_notices`，主键是业务键 `<sourceId>|<articleId>`；列 `sourceId` `articleId` `title`
-  `url` `publishedAt` `fetchedAt` `readAt` `bodyText` `bodyFetchedAt` `promotedAt`。
+  `url` `publishedAt` `fetchedAt` `readAt` `bodyText` `bodyFetchedAt` `attachments`（每行 `名称\t地址`）
+  `imageCount` `promotedAt`。
   `INSERT ... IGNORE`：重复抓到不覆盖正文、不改已读与提醒时刻。正文首次展开才抓并缓存，
   已缓存直接读库（离线可看打开过的条目）。
 - **抓取**（`data/repo/CampusNoticeRepository.kt`）：只抓每个已勾选来源列表第一页；
-  `refreshIfStale` 前台 30 分钟节流（今日页进入时调一次、切到校园通知页签调一次），
+  `refreshIfStale` 前台 30 分钟节流（`MainActivity.onResume` 调一次、切到校园通知页签调一次），
   下拉刷新 `refreshNow` 绕过节流；不做后台轮询。任一来源成功即算成功，单来源失败静默跳过。
+  仓库依赖 `CampusNoticePrefs` 接口（生产 `DisplayCampusNoticePrefs`），`fetchText` 可注入，
+  便于 JVM 单测（`CampusNoticeRepositoryTest`）。
+- **保留期**：每次刷新末尾 `pruneSource(sourceId, 200)` + `pruneBefore(now - 90 天)`；校园通知是
+  第三方缓存，删掉可重抓，不扩到别的表。**清缓存**（通知设置页 / App 的「清理缓存」）走
+  `clearBodyCache()`：只清正文 / 附件 / 图片数，保留条目与已读状态。
 - **首次基线（按来源记账）**：偏好 `campus_notice_baseline_done`（全局，新装首抓）+ 
   `campus_notice_baselined_sources`（来源集合，一个来源第一次抓到时这批历史存量全部按已读写入，
   之后新出现的才未读）。新加的来源（学工处 / 研究生院 / 财务处）首次抓取同样算基线，

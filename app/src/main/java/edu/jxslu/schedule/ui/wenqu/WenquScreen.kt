@@ -55,6 +55,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -158,6 +159,9 @@ fun WenquScreen(
     // 检索框的文字放页面层：放 LazyColumn 的 item 里会随滚动被回收，滚回来就空了
     var searchText by rememberSaveable { mutableStateOf("") }
     val keyboard = LocalSoftwareKeyboardController.current
+    // 搜索框收起：清空按钮、键盘搜索键、滚动列表都收起键盘并失焦——
+    // 只 hide 键盘不清焦点的话，输入框还亮着，点它又会弹出来（2026-12-30 公告页同款反馈）。
+    val focusManager = LocalFocusManager.current
     val listState = rememberLazyListState()
     var filterSheetOpen by remember { mutableStateOf(false) }
     var blockedExpanded by rememberSaveable { mutableStateOf(false) }
@@ -189,7 +193,12 @@ fun WenquScreen(
     // 一滚列表就收键盘：搜索完还顶着键盘看列表是多余的（键盘会一直占着半屏）
     LaunchedEffect(listState) {
         snapshotFlow { listState.isScrollInProgress }
-            .collect { scrolling -> if (scrolling) keyboard?.hide() }
+            .collect { scrolling ->
+                if (scrolling) {
+                    keyboard?.hide()
+                    focusManager.clearFocus()
+                }
+            }
     }
 
     // 换了筛选 / 排序 / 检索词就**把列表拉回顶部**：列表是全量快照，换条件后内容整批换掉，
@@ -314,6 +323,7 @@ fun WenquScreen(
                                                 // 清空 = 回浏览模式；浏览那串一直留着，不用重新请求
                                                 searchText = ""
                                                 vm.search("")
+                                                focusManager.clearFocus()
                                             }) { AppIcon(HugeIcons.Cancel01, contentDescription = "清空") }
                                         }
                                     },
@@ -321,6 +331,7 @@ fun WenquScreen(
                                     keyboardActions = KeyboardActions(onSearch = {
                                         keyboard?.hide()
                                         vm.search(searchText)
+                                        focusManager.clearFocus()
                                     }),
                                 )
                                 // 低频的两个开关与排序收在弹层里（见 [WenquFilterSheet] 的类注释）；

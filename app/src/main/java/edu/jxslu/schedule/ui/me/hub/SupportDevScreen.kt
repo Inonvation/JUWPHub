@@ -16,8 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import edu.jxslu.schedule.ui.common.AppIcon
-import edu.jxslu.schedule.ui.common.AppButton as Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -36,7 +34,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import edu.jxslu.schedule.R
-import edu.jxslu.schedule.ui.common.AppCard
+import edu.jxslu.schedule.ui.common.AppButton as Button
+import edu.jxslu.schedule.ui.common.AppIcon
 import edu.jxslu.schedule.ui.common.AppNoticeVisuals
 import edu.jxslu.schedule.ui.common.GallerySaveResult
 import edu.jxslu.schedule.ui.common.NoticeTone
@@ -60,7 +59,8 @@ private const val REWARD_QR_RATIO = 1f
 private const val REWARD_FILE_NAME = "JUWPHub-赞赏码.png"
 
 /**
- * 设置 → 关于 → 支持开发（2026-11-01）：赞赏码 + 保存后拉起微信扫一扫。
+ * 设置 → 关于 → 支持开发（2026-11-01；2026-12-29 起从「关于与更新」页的卡片入口进入）：
+ * 赞赏码 + 保存后拉起微信扫一扫。
  *
  * 三段式布局：顶部 hero（爱心圆底 + 「感谢支持」）→ 赞赏码大图 → 说明文案卡，
  * 依次错峰入场（StaggeredReveal）。底部主操作「保存赞赏码并去微信扫码」：
@@ -154,16 +154,13 @@ fun SupportDevScreen(
             )
         }
         StaggeredReveal(index = 2) {
-            AppCard {
-                Text(
-                    text = emphasizedText(
-                        "JUWPHub **完全免费开源**，所有功能**无需捐赠即可正常使用**。" +
-                            "如果你觉得它帮到了你，愿意的话可以扫码表达一下心意，" +
-                            "你的支持会成为持续维护与更新的动力~",
-                    ),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
+            Text(
+                text = emphasizedText(
+                    "JUWPHub **完全免费开源**，无需捐赠即可使用全部功能。愿意的话可以扫码支持。",
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
         }
         StaggeredReveal(index = 3) {
             Column {
@@ -185,7 +182,7 @@ fun SupportDevScreen(
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "若未直达扫一扫，在微信「发现 → 扫一扫 → 相册」里选刚保存的图识别",
+                    "未自动打开扫码时，用微信扫一扫 → 相册选这张图",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,

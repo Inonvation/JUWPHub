@@ -325,6 +325,12 @@ class MainActivity : ComponentActivity() {
             if (NetworkGuard.isBlocked()) return@launch
             DormRepairReminder.checkOnAppOpen(applicationContext)
         }
+        // 校园通知（DESIGN §4.53.1）：回前台补一次抓取，角标才是新的；30 分钟节流在仓库里，
+        // 显示开关关着 / 没有勾选来源内部直接返回。不做后台轮询。
+        Graph.appScope.launch {
+            if (NetworkGuard.isBlocked()) return@launch
+            Graph.campusNoticeRepository(applicationContext).refreshIfStale()
+        }
         // 胖乖每日签到（默认关）：开关开着时每天首次回到前台检查一次；
         // 已签到 / 未登录 / 开关关都内部跳过，失败不写日期，下次打开还能重试。
         // 本次真签到成功经 QiekjSignInNoticeBus 落到壳层底部提示卡（组合内才有
@@ -1611,7 +1617,6 @@ internal fun JuwApp(
             }
             if (drawerEverOpened) {
             SideDrawerContent(
-                onOpenAccounts = { openFromDrawer(SubpageScreen.ACCOUNTS, null) },
                 onOpenStudentInfo = { openFromDrawer(SubpageScreen.STUDENT_INFO, null) },
                 onOpenPayCode = { openFromDrawer(SubpageScreen.PAY_CODE, null) },
                 onOpenShortcuts = { itemId -> openFromDrawer(SubpageScreen.SHORTCUTS, itemId) },

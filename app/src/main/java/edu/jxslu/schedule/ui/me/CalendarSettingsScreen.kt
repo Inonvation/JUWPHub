@@ -3,25 +3,11 @@ package edu.jxslu.schedule.ui.me
 import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -48,17 +34,12 @@ import edu.jxslu.schedule.domain.ScheduleExporter
 import edu.jxslu.schedule.ui.common.AppConfirmDialog
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
 import edu.jxslu.schedule.ui.common.AppPermissions
-import edu.jxslu.schedule.ui.common.AppTopBar
-import edu.jxslu.schedule.ui.common.AppleEdgePage
 import edu.jxslu.schedule.ui.common.SettingItem
+import edu.jxslu.schedule.ui.common.SettingsScaffold
 import edu.jxslu.schedule.ui.common.SettingsSection
 import edu.jxslu.schedule.ui.common.WheelValueDialog
-import edu.jxslu.schedule.ui.common.appleEdgeInnerPadding
-import edu.jxslu.schedule.ui.common.appleEdgeOuterPadding
 import edu.jxslu.schedule.ui.common.showNotice
 import edu.jxslu.schedule.ui.common.OneShotNoticeEffect
-import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
-import edu.jxslu.schedule.ui.theme.apple.rememberAppleTopBarEdgeProgress
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -95,7 +76,6 @@ sealed interface SyncReadiness {
  * 页面进阶反馈：进页即展示就绪状态（学期/课程/事件数）；同步与删除期间整页忙碌
  * （进度条 + 动作禁用），防止重复触发——写整学期事件在低端机上要好几秒。
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CalendarSettingsScreen(
     onBack: () -> Unit,
@@ -181,31 +161,12 @@ fun CalendarSettingsScreen(
     // 未授权不禁用同步行：点「同步」本身就是授权入口（运行时申请后续跑）
     val syncEnabled = readiness is SyncReadiness.Ready && !busy
 
-    val apple = LocalAppleStyle.current
-    val scrollState = rememberScrollState()
-    val glassEdge = rememberAppleTopBarEdgeProgress(scrollState)
-    AppleEdgePage(
+    SettingsScaffold(
         title = "日历同步",
         onBack = onBack,
-        progress = { glassEdge.value },
         snackbarHost = { AppSnackbarHost(snackbar) },
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .appleEdgeOuterPadding(apple, padding)
-                .verticalScroll(scrollState)
-                .appleEdgeInnerPadding(apple, padding)
-                .padding(16.dp),
-            // 分区卡之间的 12dp 换气：漏了这行三张卡会上下紧贴（其余设置页统一口径）
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            // 三节并两节（2026-10-07 收口）：提前提醒并入同步节（它只对同步事件生效）；
-            // 日历权限是单行节，行副标题已把授权出路说清，节卡没有增量信息
-            SettingsSection(
-                title = "同步到手机日历",
-                subtitle = "把当前课表写入系统日历（课程名 / 教室 / 教师）",
-            ) {
+    ) {
+        SettingsSection(title = "同步到手机日历") {
                 if (busy) {
                     Spacer(Modifier.height(4.dp))
                     LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -216,8 +177,8 @@ fun CalendarSettingsScreen(
                     subtitle = when {
                         busy -> "正在写入日历…"
                         readiness is SyncReadiness.Ready ->
-                            "将写入 ${(readiness as SyncReadiness.Ready).eventCount} 条日程 · 以 App 课表为准"
-                        readiness is SyncReadiness.NoSemester -> "先到「我的 → 课表设置」配置学期"
+                            "将写入 ${(readiness as SyncReadiness.Ready).eventCount} 条日程"
+                        readiness is SyncReadiness.NoSemester -> "先到「课表」设置学期"
                         readiness == null -> "正在统计…"
                         else -> "当前课表还没有课程"
                     },
@@ -227,14 +188,14 @@ fun CalendarSettingsScreen(
                 )
                 SettingItem(
                     title = "一键删除已同步课程",
-                    subtitle = if (busy) "请等当前动作完成" else "只删除本应用写入的日历事件",
+                    subtitle = if (busy) "进行中…" else "只删除本应用写入的日历事件",
                     onClick = { showDeleteConfirm = true },
                     enabled = !busy,
                     icon = HugeIcons.Delete02,
                 )
                 SettingItem(
                     title = "提醒时长",
-                    subtitle = "修改后重新同步即可更新已写入的提醒",
+                    subtitle = "重新同步后生效",
                     value = CalendarSyncDefaults.reminderLabel(reminder),
                     onClick = { showReminderPicker = true },
                     enabled = !busy,
@@ -252,7 +213,6 @@ fun CalendarSettingsScreen(
                     showArrow = !calendarGranted,
                 )
             }
-        }
     }
 
     if (showDeleteConfirm) {

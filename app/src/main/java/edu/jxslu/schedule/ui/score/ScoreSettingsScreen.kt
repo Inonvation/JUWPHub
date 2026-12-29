@@ -1,5 +1,4 @@
 package edu.jxslu.schedule.ui.score
-import edu.jxslu.schedule.ui.common.AppTopBar
 
 import android.Manifest
 import android.content.pm.PackageManager
@@ -9,26 +8,15 @@ import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.ExperimentalMaterial3Api
 import edu.jxslu.schedule.ui.common.AppFilterChip as FilterChip
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -45,18 +33,14 @@ import edu.jxslu.schedule.domain.ScoreAlertDefaults
 import edu.jxslu.schedule.domain.ScoreSortMode
 import edu.jxslu.schedule.ui.common.AppConfirmDialog
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
-import edu.jxslu.schedule.ui.common.AppleEdgePage
 import edu.jxslu.schedule.ui.common.AppSwitch
 import edu.jxslu.schedule.ui.common.SettingItem
 import edu.jxslu.schedule.ui.common.SettingsNote
 import edu.jxslu.schedule.ui.common.SettingsSection
+import edu.jxslu.schedule.ui.common.SettingsScaffold
 import edu.jxslu.schedule.ui.common.WheelValueDialog
 import edu.jxslu.schedule.ui.common.showNotice
-import edu.jxslu.schedule.ui.common.appleEdgeInnerPadding
-import edu.jxslu.schedule.ui.common.appleEdgeOuterPadding
 import edu.jxslu.schedule.ui.reminder.ScoreAlertReminder
-import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
-import edu.jxslu.schedule.ui.theme.apple.rememberAppleTopBarEdgeProgress
 import kotlinx.coroutines.launch
 
 /**
@@ -71,7 +55,6 @@ import kotlinx.coroutines.launch
  * `SubpageScreen.EXAMS`，入口「我的 → 学习 → 成绩与考试 → 考试安排」），
  * 两个提醒共用检查间隔 [ScoreAlertDefaults]（同一份 DataStore 值，这里改了那边也变）。
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ScoreSettingsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
@@ -102,112 +85,92 @@ fun ScoreSettingsScreen(onBack: () -> Unit) {
         }
     }
 
-    val apple = LocalAppleStyle.current
-    val scrollState = rememberScrollState()
-    val glassEdge = rememberAppleTopBarEdgeProgress(scrollState)
-    AppleEdgePage(
+    SettingsScaffold(
         title = "成绩设置",
         onBack = onBack,
-        progress = { glassEdge.value },
-        titleStyle = MaterialTheme.typography.titleMedium,
         snackbarHost = { AppSnackbarHost(snackbar) },
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .appleEdgeOuterPadding(apple, padding)
-                .verticalScroll(scrollState)
-                .appleEdgeInnerPadding(apple, padding)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            SettingsSection(title = "展示") {
-                SettingItem(
-                    title = "分组方式",
-                    subtitle = "成绩列表按学期或按学年归组",
-                    value = if (groupByYear) "按学年" else "按学期",
-                    onClick = { scope.launch { prefs.setScoreGroupByYear(!groupByYear) } },
-                )
-                SettingItem(
-                    title = "排序",
-                    subtitle = "学期视图内课程卡的顺序",
-                    value = when (sortMode) {
-                        ScoreSortMode.Default -> "默认顺序"
-                        ScoreSortMode.ByScore -> "成绩从高到低"
-                        ScoreSortMode.ByGradePoint -> "绩点从高到低"
-                    },
-                    onClick = {
-                        val next = when (sortMode) {
-                            ScoreSortMode.Default -> ScoreSortMode.ByScore
-                            ScoreSortMode.ByScore -> ScoreSortMode.ByGradePoint
-                            ScoreSortMode.ByGradePoint -> ScoreSortMode.Default
-                        }
-                        scope.launch { prefs.setScoreSortMode(next) }
-                    },
-                )
-            }
-
-            SettingsSection(title = "统计口径") {
-                SettingItem(
-                    title = "任选课计入统计",
-                    subtitle = "默认排除：本校综测也不计；影响加权平均分与平均绩点",
-                    trailing = {
-                        AppSwitch(
-                            checked = includeFreeElectives,
-                            onCheckedChange = { scope.launch { prefs.setScoreIncludeFreeElectives(it) } },
-                        )
-                    },
-                )
-            }
-            SettingsNote(
-                "加权平均分 = Σ(课程成绩 × 学分) ÷ Σ学分；" +
-                    "平均绩点 = Σ(课程绩点 × 学分) ÷ Σ学分。",
+    ) {
+        SettingsSection(title = "展示") {
+            SettingItem(
+                title = "分组方式",
+                subtitle = "成绩列表按学期或按学年归组",
+                value = if (groupByYear) "按学年" else "按学期",
+                onClick = { scope.launch { prefs.setScoreGroupByYear(!groupByYear) } },
             )
+            SettingItem(
+                title = "排序",
+                subtitle = "学期视图内课程卡的顺序",
+                value = when (sortMode) {
+                    ScoreSortMode.Default -> "默认顺序"
+                    ScoreSortMode.ByScore -> "成绩从高到低"
+                    ScoreSortMode.ByGradePoint -> "绩点从高到低"
+                },
+                onClick = {
+                    val next = when (sortMode) {
+                        ScoreSortMode.Default -> ScoreSortMode.ByScore
+                        ScoreSortMode.ByScore -> ScoreSortMode.ByGradePoint
+                        ScoreSortMode.ByGradePoint -> ScoreSortMode.Default
+                    }
+                    scope.launch { prefs.setScoreSortMode(next) }
+                },
+            )
+        }
 
-            SettingsSection(title = "成绩变动提醒") {
-                SettingItem(
-                    title = "出分提醒",
-                    subtitle = "新出成绩或复查改分时通知；打开应用也会检查一次",
-                    trailing = {
-                        AppSwitch(
-                            checked = scoreAlertEnabled,
-                            onCheckedChange = { want ->
-                                scope.launch { prefs.setScoreAlertEnabled(want) }
-                                if (want) {
-                                    maybeRequestNotifPermission(context, notifPermissionLauncher)
-                                    scope.launch { ScoreAlertReminder.onSettingsChanged(context) }
-                                }
-                            },
-                        )
-                    },
-                )
-                SettingItem(
-                    title = "自动检查间隔",
-                    subtitle = "多久在后台自动核对一次",
-                    value = ScoreAlertDefaults.intervalLabel(intervalHours),
-                    enabled = scoreAlertEnabled,
-                    onClick = { intervalPickerOpen = true },
-                )
-                SettingsNote("首次开启只记基线，之后有新出分才通知；需已保存教务账号")
-            }
+        SettingsSection(title = "统计口径") {
+            SettingItem(
+                title = "任选课计入统计",
+                subtitle = "默认排除任选课；影响平均分与绩点",
+                trailing = {
+                    AppSwitch(
+                        checked = includeFreeElectives,
+                        onCheckedChange = { scope.launch { prefs.setScoreIncludeFreeElectives(it) } },
+                    )
+                },
+            )
+            SettingsNote("平均分与平均绩点均按学分加权")
+        }
 
-            SettingsSection(title = "数据") {
-                SettingItem(
-                    title = "清空学期成绩",
-                    subtitle = if (terms.isEmpty()) {
-                        "本机还没有可清空的成绩"
-                    } else {
-                        "删除某一学期已导入的成绩，下拉刷新即可恢复"
-                    },
-                    value = "选择学期",
-                    enabled = terms.isNotEmpty(),
-                    onClick = {
-                        clearTerm = terms.firstOrNull()
-                        clearDialogOpen = true
-                    },
-                )
-            }
-            SettingsNote("清空只删本机成绩，不影响教务数据；下拉刷新即可恢复。")
+        SettingsSection(title = "成绩变动提醒") {
+            SettingItem(
+                title = "出分提醒",
+                subtitle = "新出分或复查改分时通知",
+                trailing = {
+                    AppSwitch(
+                        checked = scoreAlertEnabled,
+                        onCheckedChange = { want ->
+                            scope.launch { prefs.setScoreAlertEnabled(want) }
+                            if (want) {
+                                maybeRequestNotifPermission(context, notifPermissionLauncher)
+                                scope.launch { ScoreAlertReminder.onSettingsChanged(context) }
+                            }
+                        },
+                    )
+                },
+            )
+            SettingItem(
+                title = "自动检查间隔",
+                subtitle = "多久在后台自动核对一次",
+                value = ScoreAlertDefaults.intervalLabel(intervalHours),
+                enabled = scoreAlertEnabled,
+                onClick = { intervalPickerOpen = true },
+            )
+        }
+
+        SettingsSection(title = "数据") {
+            SettingItem(
+                title = "清空学期成绩",
+                subtitle = if (terms.isEmpty()) {
+                    "本机还没有可清空的成绩"
+                } else {
+                    "删除某一学期已导入的成绩"
+                },
+                value = "选择学期",
+                enabled = terms.isNotEmpty(),
+                onClick = {
+                    clearTerm = terms.firstOrNull()
+                    clearDialogOpen = true
+                },
+            )
         }
     }
 

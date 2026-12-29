@@ -47,6 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -312,6 +313,11 @@ fun SelectionCenterScreen(onBack: () -> Unit, focusRoundId: String? = null) {
 
     val apple = LocalAppleStyle.current
     val listState = rememberLazyListState()
+    // 筛选卡里的关键词 / 教师输入框：查询、重置、滚动列表都收起键盘并失焦（2026-12-30）。
+    val focusManager = LocalFocusManager.current
+    LaunchedEffect(listState.isScrollInProgress) {
+        if (listState.isScrollInProgress) focusManager.clearFocus()
+    }
     val glassEdge = rememberAppleTopBarEdgeProgress(listState)
     AppleEdgePage(
         title = "选课中心",
@@ -465,8 +471,12 @@ fun SelectionCenterScreen(onBack: () -> Unit, focusRoundId: String? = null) {
                             draft = draft,
                             enabled = !loading,
                             onChange = { draft = it },
-                            onQuery = { doQuery(draft) },
+                            onQuery = {
+                                focusManager.clearFocus()
+                                doQuery(draft)
+                            },
                             onReset = {
+                                focusManager.clearFocus()
                                 draft = SelectionQuery()
                                 doQuery(draft)
                             },

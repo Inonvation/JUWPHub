@@ -202,7 +202,6 @@ data class ServiceActiveFlags(
  */
 @Composable
 fun SideDrawerContent(
-    onOpenAccounts: () -> Unit,
     /** 头像 / 姓名 / 班级那一块（2026-10-21）：点开教务学籍信息页。 */
     onOpenStudentInfo: () -> Unit,
     onOpenPayCode: () -> Unit,
@@ -447,7 +446,6 @@ fun SideDrawerContent(
                     onOpenStudentInfo = onOpenStudentInfo,
                     onScan = onScan,
                 )
-                AccountRow(onClick = onOpenAccounts)
                 WalletHero(
                     balanceText = balanceText,
                     accountValue = accountValue,
@@ -705,31 +703,6 @@ private fun ScanCircle(onClick: () -> Unit) {
             tint = primary,
             modifier = Modifier.size(20.dp),
             size = 20.dp,
-        )
-    }
-}
-
-/** 账号与登录：紧跟头像信息，不再占底部位置。 */
-@Composable
-private fun AccountRow(onClick: () -> Unit) {
-    val muted = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
-    val haptics = rememberAppHaptics()
-    Row(
-        modifier = Modifier
-            .padding(start = 24.dp, end = 24.dp, top = 4.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .clickable(onClickLabel = "账号与登录", onClick = { haptics.tap(); onClick() })
-            .padding(vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text("账号与登录", style = MaterialTheme.typography.labelMedium, color = muted)
-        Spacer(Modifier.width(2.dp))
-        AppIcon(
-            imageVector = HugeIcons.ChevronRight,
-            contentDescription = null,
-            tint = muted,
-            modifier = Modifier.size(14.dp),
-            size = 14.dp,
         )
     }
 }
