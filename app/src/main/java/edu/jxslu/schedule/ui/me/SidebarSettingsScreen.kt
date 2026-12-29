@@ -27,6 +27,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -108,8 +109,10 @@ fun SidebarSettingsScreen(
     val prefs = remember { Graph.displayPrefs(context) }
     val scope = rememberCoroutineScope()
     val haptics = rememberAppHaptics()
-    val layout by remember { prefs.sidebarLayout }
-        .collectAsStateWithLifecycle(initialValue = SidebarLayout.Default)
+    // null = 首帧未到：界面先按默认布局渲染（与 visible 初值同一口径），但滚动定位要等真值
+    val layoutState by remember { prefs.sidebarLayout }
+        .collectAsStateWithLifecycle(initialValue = null)
+    val layout = layoutState ?: SidebarLayout.Default
     val toolboxEnabled by remember { prefs.toolboxEnabled }
         .collectAsStateWithLifecycle(initialValue = true)
     // 拖动期间的本地顺序：松手才落盘。flow 回流后 `remember(layout)` 的 key 变化，
@@ -139,6 +142,17 @@ fun SidebarSettingsScreen(
         val item = shortcutViewModel.findItem(focusShortcutId) ?: return@LaunchedEffect
         focusConsumed = true
         editingShortcut = item.toDraft()
+        // 从取快递弹窗 / 今日页 Snackbar 进来时页面停在顶部，看不到「快捷方式」分区：
+        // 等侧栏布局真值回流、列表按它量完（隐藏 / 可见数量决定下标），再滚过去。
+        // 先弹编辑弹层再滚动——滚动等不到也不挡弹层。
+        val loaded = snapshotFlow { layoutState }.first { it != null } ?: return@LaunchedEffect
+        // 条目顺序：显示在侧栏标题 → 可见卡片 → [空态] → [隐藏的功能标题 + 隐藏卡片] →
+        // 其他 → 快捷方式 → 重置；「快捷方式」恒为倒数第二项
+        val expectedTotal = 1 + loaded.visible.size +
+            (if (loaded.visible.isEmpty()) 1 else 0) +
+            (if (loaded.hidden.isNotEmpty()) 1 + loaded.hidden.size else 0) + 3
+        snapshotFlow { listState.layoutInfo.totalItemsCount }.first { it == expectedTotal }
+        listState.animateScrollToItem(expectedTotal - 2)
     }
 
     SettingsLazyScaffold(

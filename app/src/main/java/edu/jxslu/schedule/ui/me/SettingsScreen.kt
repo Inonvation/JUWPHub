@@ -60,8 +60,10 @@ import me.rerere.hugeicons.stroke.ArrowLeft01
 import me.rerere.hugeicons.stroke.BellRing
 import me.rerere.hugeicons.stroke.CalendarSetting01
 import me.rerere.hugeicons.stroke.CalendarSync
+import me.rerere.hugeicons.stroke.CalendarClock
 import me.rerere.hugeicons.stroke.Database
 import me.rerere.hugeicons.stroke.GridView
+import me.rerere.hugeicons.stroke.Globe02
 import me.rerere.hugeicons.stroke.InformationCircle
 import me.rerere.hugeicons.stroke.Palette
 import me.rerere.hugeicons.stroke.Shield01
@@ -204,7 +206,8 @@ fun SettingsScreen(
                     subtitle = "检测到 VPN 或代理时暂停联网",
                     checked = state.displayPrefs.vpnGuardEnabled,
                     onCheckedChange = viewModel::setVpnGuardEnabled,
-                    icon = HugeIcons.Shield01,
+                    // 图标不重复（2026-12-30）：Shield01 留给「权限与存储」，网络类用 Globe02
+                    icon = HugeIcons.Globe02,
                     iconTone = SettingIconTone.Blue,
                 )
             }
@@ -260,7 +263,8 @@ fun SettingsScreen(
                 SettingItem(
                     title = "日历同步",
                     subtitle = "课表写入系统日历并带提醒",
-                    icon = HugeIcons.CalendarSetting01,
+                    // 图标不重复（2026-12-30）：「课表」用 CalendarSetting01，日历同步用 CalendarClock
+                    icon = HugeIcons.CalendarClock,
                     iconTone = SettingIconTone.Green,
                     onClick = { onOpen(SubpageScreen.CALENDAR_SETTINGS) },
                 )

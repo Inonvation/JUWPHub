@@ -104,7 +104,9 @@ fun ReminderSettingsScreen(
     var showLeadPicker by remember { mutableStateOf(false) }
 
     // 免扰时段（原 QuietHoursScreen，2026-12-29 并入本页）
-    val quietEnabled by repo.quietHoursEnabled.collectAsStateWithLifecycle(initialValue = true)
+    // 总开关走 VM 的首帧真值（2026-12-30）：它决定时段列表展开还是收起，用默认值作初值会让
+    // 关过免扰的用户进页先看到列表闪一下再收起
+    val quietEnabled by viewModel.quietEnabled.collectAsStateWithLifecycle()
     // null = DataStore 首帧未到（先渲染占位，避免「预置时段闪一下又消失」）
     val quietWindows by repo.quietHoursWindows.collectAsStateWithLifecycle(initialValue = null)
     var editingWindow by remember { mutableStateOf<QuietWindow?>(null) }
@@ -217,38 +219,46 @@ fun ReminderSettingsScreen(
                 onCheckedChange = { value -> scope.launch { repo.setQuietHoursEnabled(value) } },
                 icon = HugeIcons.NotificationSnooze02,
             )
-            val windows = quietWindows
-            if (windows == null) {
-                Text(
-                    "正在读取…",
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(vertical = 8.dp),
+            // 总开关关着就收起时段列表与「添加时段」（2026-12-30）：留着的话，单个时段行上的
+            // 开关还能点，会被误读成「单独开某个时段也生效」；配置不丢，重新打开即恢复。
+            if (quietEnabled) {
+                val windows = quietWindows
+                if (windows == null) {
+                    Text(
+                        "正在读取…",
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(vertical = 8.dp),
+                    )
+                } else {
+                    windows.forEach { window ->
+                        WindowRow(
+                            window = window,
+                            onToggle = { value ->
+                                persistWindows(windows.map {
+                                    if (it.id == window.id) it.copy(enabled = value) else it
+                                })
+                            },
+                            onClick = { editingWindow = window },
+                        )
+                    }
+                }
+                SettingItem(
+                    title = "添加时段",
+                    icon = HugeIcons.Add01,
+                    enabled = windows != null,
+                    onClick = {
+                        editingWindow = QuietWindow(id = "", label = "", startMinute = 9 * 60, endMinute = 12 * 60)
+                    },
+                )
+                SettingsNote(
+                    "上课、作业、单车、电费、问渠等通知都算在内，不只是上课提醒；" +
+                        "时段内通知推迟到结束后补发，已过点的不补发，收件箱不受影响",
                 )
             } else {
-                windows.forEach { window ->
-                    WindowRow(
-                        window = window,
-                        onToggle = { value ->
-                            persistWindows(windows.map {
-                                if (it.id == window.id) it.copy(enabled = value) else it
-                            })
-                        },
-                        onClick = { editingWindow = window },
-                    )
-                }
+                SettingsNote(
+                    "打开后按已保存的时段生效；上课、作业、单车、电费、问渠等通知都算在内，不只是上课提醒",
+                )
             }
-            SettingItem(
-                title = "添加时段",
-                icon = HugeIcons.Add01,
-                enabled = windows != null,
-                onClick = {
-                    editingWindow = QuietWindow(id = "", label = "", startMinute = 9 * 60, endMinute = 12 * 60)
-                },
-            )
-            SettingsNote(
-                "上课、作业、单车、电费、问渠等通知都算在内，不只是上课提醒；" +
-                    "时段内通知推迟到结束后补发，已过点的不补发，收件箱不受影响",
-            )
         }
     }
 
@@ -310,14 +320,15 @@ class ReminderSettingsViewModel(
 ) : ViewModel() {
 
     /**
-     * 首帧真值：**一次**阻塞读四个键（2026-11-06 审计 §3.7）。
+     * 首帧真值：**一次**阻塞读五个键（2026-11-06 审计 §3.7；2026-12-30 加免扰总开关）。
      *
-     * 为什么必须阻塞读：DataStore 的第一份数据必然晚于 UI 首帧，四个开关若用默认值作
-     * `stateIn` 初值，开过提醒的用户进页会先看到「关」再跳成「开」（2026-09-28 用户反馈）。
+     * 为什么必须阻塞读：DataStore 的第一份数据必然晚于 UI 首帧，五个开关若用默认值作
+     * `stateIn` 初值，开过提醒的用户进页会先看到「关」再跳成「开」（2026-09-28 用户反馈）；
+     * 免扰总开关还决定时段列表展开还是收起，初值错了会整段闪一下。
      *
-     * 为什么只读一次：这四个键在**同一个** DataStore 文件里，拆成四条各读一次就是四个
-     * 阻塞点、四次串行排队（第一次之后才是缓存命中，但每个 `runBlocking` 的代价照付）。
-     * **不要拆回四条各自 `runBlocking`**（改之前就是这样），也**不要**换成默认值初值
+     * 为什么只读一次：这五个键在**同一个** DataStore 文件里，拆成五条各读一次就是五个
+     * 阻塞点、五次串行排队（第一次之后才是缓存命中，但每个 `runBlocking` 的代价照付）。
+     * **不要拆回各自 `runBlocking`**（改之前就是这样），也**不要**换成默认值初值
      * （那正是上面那条反馈）。
      */
     private val initial: ReminderPrefs = runBlocking {
@@ -326,6 +337,7 @@ class ReminderSettingsViewModel(
             leadMinutes = repo.reminderLeadMinutes.first(),
             homeworkEnabled = repo.homeworkReminderEnabled.first(),
             strongVibration = repo.strongReminderVibration.first(),
+            quietEnabled = repo.quietHoursEnabled.first(),
         )
     }
 
@@ -357,6 +369,14 @@ class ReminderSettingsViewModel(
             viewModelScope,
             SharingStarted.WhileSubscribed(5_000),
             initial.strongVibration,
+        )
+
+    /** 免扰总开关（DESIGN §3.7）：决定本页免扰分区展开时段列表还是只留开关行。 */
+    val quietEnabled: StateFlow<Boolean> = repo.quietHoursEnabled
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5_000),
+            initial.quietEnabled,
         )
 
     private val _message = MutableStateFlow<String?>(null)
@@ -394,14 +414,15 @@ class ReminderSettingsViewModel(
 }
 
 /**
- * 提醒页四个开关的首帧快照：由 [ReminderSettingsViewModel.initial] **一次**阻塞读出来。
- * 只是给四个 `stateIn` 供初值，没有别的用处——别把它当成第二个状态源。
+ * 提醒页五个开关的首帧快照：由 [ReminderSettingsViewModel.initial] **一次**阻塞读出来。
+ * 只是给五个 `stateIn` 供初值，没有别的用处——别把它当成第二个状态源。
  */
 private data class ReminderPrefs(
     val enabled: Boolean,
     val leadMinutes: Int,
     val homeworkEnabled: Boolean,
     val strongVibration: Boolean,
+    val quietEnabled: Boolean,
 )
 
 /**
