@@ -310,6 +310,7 @@ data/qzxy     趣智校园（蓝牙水控协议与状态机）
 data/ai       AI 调课（OpenAI 兼容流式 + 工具调用）
 data/wenqu    问渠（JWT/活动/记录/蹲点/预报名）
 data/weather  天气（Open-Meteo，30 分钟 TTL）
+data/mcp      本机 MCP（只读课表/考试/成绩/学业，Streamable HTTP + Bearer 令牌；默认关）
 ui/           页面按业务包：today/week/life/me/jw/water/qzxy/campus/...；公共件在 ui/common
 Graph.kt      单例装配（新增依赖从这里进）
 JuwApplication ensureDefaults（节次/学期；课表不预置）+ 小组件冷启动刷新
