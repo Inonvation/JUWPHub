@@ -548,6 +548,18 @@ class CasSessionTest {
             1, web.clearAllCalls,
         )
     }
+
+    @Test
+    fun logout_clearsCredentialsEvenIfOnLogoutFails() = runBlocking {
+        store.cas = SessionCredentials("1", "p")
+        http.cookiePresent = true
+        val session = newSession(onLogout = { error("回调失败") })
+        session.ensureValid()
+        session.logout()
+        assertFalse(http.cookiePresent)
+        assertEquals(null, store.cas)
+        assertEquals(1, web.clearAllCalls)
+    }
 }
 
 private class FakeCredentialStore(var cas: SessionCredentials? = null) : CredentialStore {

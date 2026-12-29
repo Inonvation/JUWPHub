@@ -103,6 +103,8 @@ private fun CampusTool.parse(args: JsonObject): CampusQuery {
 
 internal class CampusRpc(
     private val enabled: () -> Set<CampusTool>,
+    /** 设置页「记录」的回调：只记工具与结果，调用方不得把参数或返回内容带进来。 */
+    private val record: (CampusCallRecord) -> Unit = {},
     private val query: suspend (CampusTool, CampusQuery) -> JsonObject,
 ) {
     suspend fun handle(body: String): String? {
@@ -143,13 +145,26 @@ internal class CampusRpc(
                 putJsonArray("tools") { enabled().forEach { add(it.definition()) } }
             }
             "tools/call" -> {
-                val tool = enabled().find { JsonPrimitive(it.key) == params["name"] }
-                    ?: return error(id, -32602, "Unknown or disabled tool")
+                val name = (params["name"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+                val known = CampusTool.entries.find { it.key == name }
+                val tool = enabled().find { it.key == name }
+                if (tool == null) {
+                    record(CampusCallRecord(
+                        tool = known?.key ?: "未知工具",
+                        ok = false,
+                        reason = if (known != null) "未授权" else "未知工具",
+                    ))
+                    return error(id, -32602, "Unknown or disabled tool")
+                }
                 val args = params["arguments"] ?: JsonObject(emptyMap())
-                if (args !is JsonObject) return error(id, -32602, "arguments must be an object")
+                if (args !is JsonObject) {
+                    record(CampusCallRecord(tool.key, ok = false, reason = "参数错误"))
+                    return error(id, -32602, "arguments must be an object")
+                }
                 val input = try {
                     tool.parse(args)
                 } catch (e: InvalidArgument) {
+                    record(CampusCallRecord(tool.key, ok = false, reason = "参数错误"))
                     return error(id, -32602, e.hint)
                 }
                 val data = try {
@@ -159,8 +174,20 @@ internal class CampusRpc(
                 } catch (_: Exception) {
                     null
                 }
-                if (tool !in enabled()) return error(id, -32602, "Tool disabled")
+                if (tool !in enabled()) {
+                    record(CampusCallRecord(tool.key, ok = false, reason = "已关闭"))
+                    return error(id, -32602, "Tool disabled")
+                }
                 val text = data?.takeIf { it.toByteArray().size < 400_000 }
+                record(CampusCallRecord(
+                    tool = tool.key,
+                    ok = text != null,
+                    reason = when {
+                        text != null -> ""
+                        data == null -> "读取失败"
+                        else -> "结果过大"
+                    },
+                ))
                 buildJsonObject {
                     if (modern) put("resultType", "complete")
                     put("isError", text == null)

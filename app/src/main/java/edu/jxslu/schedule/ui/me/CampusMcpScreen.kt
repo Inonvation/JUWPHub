@@ -17,9 +17,14 @@ import edu.jxslu.schedule.data.mcp.CampusServer
 import edu.jxslu.schedule.data.mcp.CampusStatus
 import edu.jxslu.schedule.data.mcp.CampusTool
 import edu.jxslu.schedule.ui.common.*
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+private val CLOCK_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss")
 
 @Composable
 internal fun CampusMcpScreen(onBack: () -> Unit) {
@@ -29,6 +34,7 @@ internal fun CampusMcpScreen(onBack: () -> Unit) {
     val access = Graph.campusMcp
     val status by access.status.collectAsStateWithLifecycle()
     val tools by access.enabled.collectAsStateWithLifecycle()
+    val records by access.records.collectAsStateWithLifecycle()
     var ready by remember { mutableStateOf<Boolean?>(null) }
     var confirmReset by remember { mutableStateOf(false) }
     val running = status == CampusStatus.Running
@@ -94,6 +100,19 @@ internal fun CampusMcpScreen(onBack: () -> Unit) {
                 }
             })
             SettingItem("重置令牌", "原令牌将立即失效", showArrow = false, onClick = { confirmReset = true })
+        }
+        SettingsSection(title = "记录", subtitle = "最近 10 次调用，只记时刻、工具与结果，不存参数和返回内容；停服务后清空。") {
+            if (records.isEmpty()) {
+                SettingItem("暂无记录", "客户端调用后会出现在这里")
+            } else {
+                records.forEach { r ->
+                    val time = Instant.ofEpochMilli(r.atMillis).atZone(ZoneId.systemDefault()).format(CLOCK_FORMAT)
+                    SettingItem(
+                        title = CampusTool.entries.firstOrNull { it.key == r.tool }?.title ?: r.tool,
+                        subtitle = if (r.ok) "$time · 成功" else "$time · 失败：${r.reason}",
+                    )
+                }
+            }
         }
     }
     if (editPort && canEditPort) PortSheet(preferred, onDismiss = { editPort = false }, onSave = access::setPort)

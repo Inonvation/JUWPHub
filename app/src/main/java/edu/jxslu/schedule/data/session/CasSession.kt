@@ -446,7 +446,14 @@ class CasSession(
      * 登录后拿到「凭证不存在」自然放弃。
      */
     suspend fun logout() = loginMutex.withLock {
-        onLogout()
+        // 退出以清本机凭证为主：回调（停止本机 MCP 并撤销令牌）失败不能挡住后面的清理。
+        try {
+            onLogout()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // 回调自己的失败由回调方负责；这里继续清 cookie 与凭证。
+        }
         http.clearCookies()
         webCookies.clearAll()
         vault.clearCas()

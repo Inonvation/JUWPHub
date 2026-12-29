@@ -24,6 +24,8 @@ internal class CampusServer(
     private val token: () -> String?,
     private val rpc: CampusRpc,
     private val port: Int = PORT,
+    /** 设置页「记录」的回调：认证失败也留一条，便于判断是没连上还是被拒。 */
+    private val record: (CampusCallRecord) -> Unit = {},
 ) : Closeable {
     private var listener = ServerSocket()
     private val clients = ConcurrentHashMap.newKeySet<Socket>()
@@ -82,7 +84,10 @@ internal class CampusServer(
             output.writeUtf8("Content-Type: application/json; charset=utf-8\r\nContent-Length: ${payload.size}\r\n\r\n")
             output.write(payload).flush()
         }
-        fun unauthorized() = send("401 Unauthorized", "Missing or invalid Bearer token")
+        fun unauthorized() {
+            record(CampusCallRecord("认证", ok = false, reason = "令牌无效"))
+            send("401 Unauthorized", "Missing or invalid Bearer token")
+        }
         fun badHeaders() = send("400 Bad Request", "Invalid headers or unsupported transfer encoding")
         val line = input.readUtf8LineStrict(1024).split(' ')
         if (line.size != 3 || line[1] != "/mcp") return send("404 Not Found", "Use /mcp")
@@ -98,7 +103,12 @@ internal class CampusServer(
                 headers.put(key, header.substringAfter(':').trim()) != null) return badHeaders()
         }
         if (remaining <= 0 || "transfer-encoding" in headers) return badHeaders()
-        if ("origin" in headers || headers["host"] != "127.0.0.1:${listener.localPort}")
+        // Host 只认回环地址的字面量两种写法；仍挡住 DNS rebinding（外部域名的 Host 不放行）。
+        val localPort = listener.localPort
+        val loopbackHost = headers["host"].let {
+            it == "127.0.0.1:$localPort" || it.equals("localhost:$localPort", ignoreCase = true)
+        }
+        if ("origin" in headers || !loopbackHost)
             return send("403 Forbidden", "Invalid Host or Origin")
         val secret = token()?.takeIf { it.isNotBlank() } ?: return unauthorized()
         if (!MessageDigest.isEqual(headers["authorization"].orEmpty().toByteArray(), "Bearer $secret".toByteArray()))

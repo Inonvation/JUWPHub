@@ -30,9 +30,17 @@ class CampusService : Service() {
         if (server != null) return START_NOT_STICKY
         try {
             startForeground(NOTICE, notification())
-            val rpc = CampusRpc({ access.enabled.value }, CampusData(applicationContext)::read)
-            val listener = CampusServer({ access.token.takeIf { access.status.value == CampusStatus.Running } },
-                rpc, port = access.preferredPort.value)
+            val rpc = CampusRpc(
+                enabled = { access.enabled.value },
+                record = access::record,
+                query = CampusData(applicationContext)::read,
+            )
+            val listener = CampusServer(
+                token = { access.token.takeIf { access.status.value == CampusStatus.Running } },
+                rpc = rpc,
+                port = access.preferredPort.value,
+                record = access::record,
+            )
             server = listener
             scope.launch {
                 try {

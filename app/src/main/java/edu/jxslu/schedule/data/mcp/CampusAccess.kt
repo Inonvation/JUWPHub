@@ -7,8 +7,22 @@ import androidx.security.crypto.EncryptedSharedPreferences
 import edu.jxslu.schedule.data.local.EncryptedPrefs
 import java.security.SecureRandom
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 
 internal enum class CampusStatus { Stopped, Starting, Running, Failed }
+
+/** 设置页「记录」的一行：只记时刻、工具与结果，不存参数、返回内容或调用方标识。 */
+internal data class CampusCallRecord(
+    /** 工具 key（如 `get_schedule`）；认证失败记为「认证」，未识别的工具名记为「未知工具」。 */
+    val tool: String,
+    val ok: Boolean,
+    /** 失败时的固定短原因；成功为空串。 */
+    val reason: String = "",
+    val atMillis: Long = System.currentTimeMillis(),
+)
+
+/** 设置页「记录」最多保留的条数。 */
+private const val MAX_RECORDS = 10
 
 /** 只持久化配对信息、端口和权限。是否对外服务取决于用户本次手动启动的前台服务。 */
 internal class CampusAccess(private val app: Context) {
@@ -19,6 +33,12 @@ internal class CampusAccess(private val app: Context) {
     val enabled = MutableStateFlow<Set<CampusTool>>(emptySet())
     @Volatile var token: String? = null
         private set
+    /** 本次运行最近 [MAX_RECORDS] 次调用，仅内存；停服务、重置令牌、退出登录时清空。 */
+    val records = MutableStateFlow<List<CampusCallRecord>>(emptyList())
+
+    fun record(call: CampusCallRecord) {
+        records.update { (listOf(call) + it).take(MAX_RECORDS) }
+    }
 
     @Synchronized
     fun load() {
@@ -47,6 +67,7 @@ internal class CampusAccess(private val app: Context) {
             Base64.NO_WRAP or Base64.NO_PADDING or Base64.URL_SAFE)
         check(prefs.edit().putString("token", value).commit())
         token = value
+        records.value = emptyList()
     }
 
     @Synchronized
@@ -66,6 +87,7 @@ internal class CampusAccess(private val app: Context) {
 
     fun stop() {
         status.value = CampusStatus.Stopped
+        records.value = emptyList()
         app.stopService(Intent(app, CampusService::class.java))
     }
 
@@ -73,10 +95,11 @@ internal class CampusAccess(private val app: Context) {
     fun revoke() {
         token = null
         enabled.value = emptySet()
+        records.value = emptyList()
         runCatching { stop() }
         // 退出登录必须使旧令牌失效，即使密钥库已不可读。
         if (!runCatching { prefs.edit().clear().commit() }.getOrDefault(false)) {
-            app.deleteSharedPreferences("secure_mcp")
+            runCatching { app.deleteSharedPreferences("secure_mcp") }
         }
     }
 }

@@ -52,6 +52,16 @@ class CampusFeedbackTest {
         assertEquals(1, campusExams(snapshot, term, now, upcomingOnly = true)["exams"]!!.jsonArray.size)
     }
 
+    @Test fun singleDigitExamHoursStillReportStatusAndSort() {
+        // 教务时刻可能不给小时补零（8:30）；状态判定与排序都得按 08:30 算。
+        val early = exam.copy(name = "早场", startTime = "8:30", endTime = "9:55")
+        val late = exam.copy(name = "十点场", startTime = "10:00", endTime = "11:30")
+        val snapshot = Snapshot().afterCheck(term, listOf(late, early), now.toInstant().toEpochMilli())
+        val items = campusExams(snapshot, term, now)["exams"]!!.jsonArray.map { it.jsonObject }
+        assertEquals(listOf("早场", "十点场"), items.map { it["name"]!!.jsonPrimitive.content })
+        assertEquals(listOf("finished", "ongoing"), items.map { it["status"]!!.jsonPrimitive.content })
+    }
+
     @Test fun scoreSummaryUsesAppRulesAndMissingTermsAreDistinct() {
         val row = ScoreRecord(term = term, name = "例课", score = 80.0, credit = 2.0, gradePoint = 3.0)
         val records = listOf(row, row.copy(category = "通识任选", gradePoint = 1.0),

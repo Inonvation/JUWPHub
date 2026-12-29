@@ -85,17 +85,19 @@ class CampusMcpTest {
         var token = "test-only"
         var enabled = setOf(CampusTool.Schedule)
         var calls = 0
+        val records = mutableListOf<CampusCallRecord>()
         val rpc = CampusRpc({ enabled }) { _, _ ->
             calls++
             buildJsonObject { put("sample", "本地课表") }
         }
-        val server = CampusServer({ token }, rpc, port = 0)
+        val server = CampusServer({ token }, rpc, port = 0, record = { records += it })
         val port = server.bind()
         val job = launch(Dispatchers.IO) { server.serve() }
         val client = OkHttpClient()
         fun post(
             method: String, params: String = "{}", auth: String = "test-only",
             notify: Boolean = false, origin: String? = null, modern: Boolean = true,
+            host: String = "127.0.0.1",
         ): Pair<Int, String> {
             val version = if (modern) "2026-07-28" else "2025-11-25"
             val arguments = Json.parseToJsonElement(params).jsonObject
@@ -109,7 +111,7 @@ class CampusMcpTest {
             }
             val id = if (notify) "" else "\"id\":12,"
             val body = """{"jsonrpc":"2.0",$id"method":"$method","params":$decorated}"""
-            val request = Request.Builder().url("http://127.0.0.1:$port/mcp")
+            val request = Request.Builder().url("http://$host:$port/mcp")
                 .post(body.toRequestBody("application/json; charset=utf-8".toMediaType()))
                 .header("Accept", "application/json, text/event-stream")
                 .header("Authorization", "Bearer $auth")
@@ -123,6 +125,9 @@ class CampusMcpTest {
         try {
             assertEquals(403, post("tools/list", origin = "https://example.org").first)
             assertEquals(401, post("tools/list", auth = "wrong").first)
+            assertEquals(listOf(Triple("认证", false, "令牌无效")), records.map { Triple(it.tool, it.ok, it.reason) })
+            // 客户端把地址写成 localhost 也应放行；Host 校验仍只认回环。
+            assertEquals(200, post("tools/list", host = "localhost").first)
             val list = Json.parseToJsonElement(post("tools/list").second).jsonObject
             assertEquals(12, list.getValue("id").jsonPrimitive.int)
             val catalog = list.getValue("result").jsonObject
@@ -150,5 +155,37 @@ class CampusMcpTest {
             server.close()
             job.join()
         }
+    }
+
+    @Test fun recordsOnlyToolOutcomeAndNeverContent() = runBlocking {
+        val records = mutableListOf<CampusCallRecord>()
+        var enabled = setOf(CampusTool.Exams)
+        var fail = true
+        val rpc = CampusRpc(enabled = { enabled }, record = { records += it }) { _, _ ->
+            if (fail) error("内部报错样本") else buildJsonObject { put("sample", "本地考试") }
+        }
+        fun request(name: String, args: String = "{}") =
+            """{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"$name","arguments":$args}}"""
+        fun seen() = records.map { Triple(it.tool, it.ok, it.reason) }
+        rpc.handle(request("get_exams"))
+        rpc.handle(request("get_exams", """{"upcomingOnly":"x"}"""))
+        rpc.handle(request("get_schedule"))
+        rpc.handle(request("nope"))
+        fail = false
+        rpc.handle(request("get_exams"))
+        enabled = emptySet()
+        rpc.handle(request("get_exams"))
+        assertEquals(
+            listOf(
+                Triple("get_exams", false, "读取失败"),
+                Triple("get_exams", false, "参数错误"),
+                Triple("get_schedule", false, "未授权"),
+                Triple("未知工具", false, "未知工具"),
+                Triple("get_exams", true, ""),
+                Triple("get_exams", false, "未授权"),
+            ),
+            seen(),
+        )
+        assertFalse(records.toString().contains("内部报错样本") || records.toString().contains("本地考试"))
     }
 }

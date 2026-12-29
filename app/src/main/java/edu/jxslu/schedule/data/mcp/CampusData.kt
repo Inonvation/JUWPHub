@@ -114,10 +114,24 @@ internal fun campusSchedule(
     }
 }
 
+/**
+ * 教务给的时刻可能是 `8:30`（单数字小时，`ExamScheduleParser.TIME_RE` 放行）；
+ * `LocalDateTime.parse` 与按字符串排序都要求 `08:30`，这里统一补零。非法返回 null。
+ */
+private fun examClock(raw: String): String? {
+    val m = Regex("""^(\d{1,2}):(\d{2})$""").matchEntire(raw.trim()) ?: return null
+    val hour = m.groupValues[1].toInt()
+    val minute = m.groupValues[2].toInt()
+    if (hour !in 0..23 || minute !in 0..59) return null
+    return "%02d:%02d".format(hour, minute)
+}
+
 private fun ExamMapper.ExamEntry.statusAt(now: LocalDateTime): String {
+    val startClock = examClock(startTime) ?: return "unknown"
+    val endClock = examClock(endTime) ?: return "unknown"
     return try {
-        val start = LocalDateTime.parse(date + "T" + startTime)
-        val end = LocalDateTime.parse(date + "T" + endTime)
+        val start = LocalDateTime.parse(date + "T" + startClock)
+        val end = LocalDateTime.parse(date + "T" + endClock)
         when {
             end <= start -> "unknown"
             now < start -> "upcoming"
@@ -150,7 +164,8 @@ internal fun campusExams(
         checked != null && checked <= now.toLocalDate().minusDays(7) ->
             put("sourceNote", "距上次检查已满 7 天，安排可能有变化。")
     }
-    val items = exams.sortedBy { it.date + it.startTime }.map { it to it.statusAt(now.toLocalDateTime()) }
+    val items = exams.sortedBy { it.date + (examClock(it.startTime) ?: it.startTime) }
+        .map { it to it.statusAt(now.toLocalDateTime()) }
         .filter { !upcomingOnly || it.second == "upcoming" }
     if (exams.isEmpty()) put("status", "已同步，该学期暂无考试安排。")
     else if (items.isEmpty()) put("status", "没有可确认尚未开始的考试。")
