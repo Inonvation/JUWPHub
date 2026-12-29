@@ -8,7 +8,7 @@
 支付宝 SDK 支付 → 订单卡（倒计时 · 取消 · 云端启动）**；下单可选参数（水温 / 强制投放档 /
 烘干 `dryTime`）、洗衣完成提醒（`ui/reminder/UjingDoneReminder`）、页面排版收口
 （订单 > 扫码 > 看板 > 账号）。P3 蓝牙机型 BLE 透传启动待做（按学校机型 `moduleType`
-实测决定；云端机型的启动已随 P2 交付），端点与 BLE 协议细节在 `docs/ujing-plan.md`（本地）。
+实测决定；云端机型的启动已随 P2 交付），端点与 BLE 协议细节在 `docs/archive/plans/ujing-plan.md`（本地）。
 **实测定论（2026-10-01）**：匿名 `scanWasherCode` 三种头组合均回 `401 "JWT token is missing"`
 ——只读也必须登录，**无免登路径**。
 
@@ -262,7 +262,7 @@
 
 ## 下一步（P3 动工前重读）
 
-`docs/ujing-plan.md` §4.7（BLE 通道三坑：随机地址必须扫描连接、stopScan 后 delay(400ms)、
+`docs/archive/plans/ujing-plan.md` §4.7（BLE 通道三坑：随机地址必须扫描连接、stopScan 后 delay(400ms)、
 静默拒绝）与 §2.5 坑表。先实测学校机型 `moduleType`（扫码结果卡的「通信模块」行）：
 1/5 = 纯蓝牙 → 必做 BLE；0/2/3/4/7 → 云端启动已随 P2 交付，无需 BLE。
 遗留实测：JWT 有效期（登录后 base64 解 `exp`）。

@@ -541,10 +541,10 @@ GET  /berserker-search/search/personal/turnover?size&current   消费流水（�
 
 | 项 | 现值 / 坑 |
 |----|-----------|
-| Gradle / AGP / Kotlin | Wrapper 8.11.1 / AGP 8.9.1 / Kotlin 2.1.21；compileSdk 36 / targetSdk 36，AndroidX core 1.17.0 |
-| Room | **2.7.1**——2.6 配 Kotlin 2.1 会 KSP `unexpected jvm signature V`；**禁 destructive migration**；实体 `@Index` 必须与迁移 `CREATE INDEX` 逐字对齐；实体带默认值的列迁移建表必须写 `DEFAULT` |
+| Gradle / AGP / Kotlin | Wrapper 9.6.0 / AGP 9.4.1 / Kotlin 2.5.0（KSP 2.3.16）；minSdk 31 / compileSdk 37.1 / targetSdk 36，AndroidX core 1.20.0，Compose BOM 2026.12.00（Compose 1.13.1） |
+| Room | **2.8.5**（DB v22）；**禁 destructive migration**；实体 `@Index` 必须与迁移 `CREATE INDEX` 逐字对齐；实体带默认值的列迁移建表必须写 `DEFAULT` |
 | HugeIcons | `com.github.rikkahub:hugeicons-compose`（JitPack，**必须 `isTransitive = false`**，只用它的图标 AAR） |
-| osmdroid | 6.1.18（Maven Central，POM 无 `<dependencies>`）；加依赖后第一次构建要联网 resolve |
+| osmdroid | 6.1.18（Maven Central，POM 无 `<dependencies>`）；**只作地图回退栅格**，主底图是高德 3dmap 10.0.600（2026-11-17 起）；加依赖后第一次构建要联网 resolve |
 | WebView | MIUI 硬件合成层会丢 → 软件渲染兜底（否则「功能正常但整面白屏」）；教务页无 viewport meta → `useWideViewPort` |
 | debug/release | 两个 applicationId（`.debug` 后缀）可共存；启动 debug 包必须写全限定 Activity 名 |
 | 离线构建 | 依赖齐备后 `--offline` 秒级：`.\gradlew.bat :app:testDebugUnitTest :app:assembleDebug --offline` |
@@ -570,7 +570,7 @@ GET  /berserker-search/search/personal/turnover?size&current   消费流水（�
 - [scripts/README.md](scripts/README.md) —— 爬虫速查：登录链路细节、DOM 规则、盖章成绩单、排错表
 - [DESIGN.md](DESIGN.md) —— 产品与界面规格 + 逐模块技术决策（§4.17 调课、§4.19 一卡通、
   §4.23 快趣地图、§4.24 电费、§4.27 统一会话、§4.30 趣智、§4.32 快趣用车、§4.35 选课、§4.37 U净）。
-  **该文件现在只是索引**，正文在 [`design/`](design/) 下 9 个文件里；`§x.y` 章节号没变，
+  **该文件现在只是索引**，正文在 [`design/`](design/) 下 13 个文件里；`§x.y` 章节号没变，
   用索引里的「章节 → 文件」表定位
 - [AGENTS.md](AGENTS.md) + [`.agents/rules/`](.agents/rules/) —— AI 结对约定与领域口径清单
 - 参考仓库：[拾光课程表](https://github.com/XingHeYuZhuan/shiguangschedule)（JSON 互通格式）、

@@ -9,7 +9,7 @@
 约束：动过混淆规则或 release 构建配置，必须装 release 包冒到真实网络路径，编译通过不算数。
 理由：R8 的问题不在编译期暴露。
 
-- **release 自 2026-09-21 起开启 R8（`isMinifyEnabled` + `isShrinkResources`）**：体积 17.9MB → 3.6MB。
+- **release 自 2026-09-21 起开启 R8（`isMinifyEnabled` + `isShrinkResources`）**：当时体积 17.9MB → 3.6MB。当前 release ≈18MB（高德 SDK 的 .so 占大头，CI 护栏 20MB，见 `AGENTS.md`「工程实况」）。
   混淆规则改动（`proguard-rules.pro`）后**必须装 release 包冒烟**，且要冒到真实网络路径
   （胖乖生活这类 Retrofit 接口）——R8 的问题不在编译期暴露。已踩的三个坑：
   1. Tink 引用的 errorprone 注解、KeysDownloader 的可选依赖缺失 → `-dontwarn` 收口；

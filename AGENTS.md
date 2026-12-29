@@ -4,8 +4,8 @@
 
 ## Agent 技能规则
 
-- 仅在本仓库内：每个 Codex 会话第一次准备编码、修改、审查或重构前，必须先直接读取并遵循
-  `C:\Users\cy\.codex\plugins\cache\andrej-karpathy-local\andrej-karpathy-skills\2.0.0\.agents\skills\karpathy-guidelines\SKILL.md`。
+- 仅在本仓库内：每个编码 Agent 会话第一次准备编码、修改、审查或重构前，必须先直接读取并遵循
+  `~/.codex/plugins/cache/andrej-karpathy-local/andrej-karpathy-skills/2.0.0/.agents/skills/karpathy-guidelines/SKILL.md`（本机路径，未装则跳过）。
 - 同一会话后续代码任务沿用已读取内容，不重复调用；普通问答和只读查询不触发。
 
 ## 项目身份
@@ -36,7 +36,8 @@
 | 登录 / 凭证 / 会话 / 自动填表 / 首启引导 | `.agents/rules/login-session.md` |
 | VPN / 代理前置拦截 / 启动闸门 / 拦截弹窗 | `.agents/rules/vpn-guard.md` |
 | 笔记 / 作业 / Markdown / 公式 / 课程备注 | `.agents/rules/notes-homework.md` |
-| 共享单车 / 地图 / 免费时长提醒 / 自动还车 | `.agents/rules/ebike.md` |
+| 共享单车 / 使用方式 / 扫码 / 免费时长提醒 / 自动还车 | `.agents/rules/ebike.md` |
+| 附近单车地图 / 高德底图与 osmdroid 回退 / 图层 | `.agents/rules/ebike-map.md` |
 | 快趣账号登录 / 用车 / 卡券 / 设置 | `.agents/rules/ebike-account.md` |
 | 充值弹层 / 一卡通 / 电费 / 胖乖生活 | `.agents/rules/life-power.md` |
 | 天气（今日页顶栏提示 · 天气页） | `.agents/rules/weather.md` |
@@ -78,11 +79,11 @@
 
 其他只读参考：
 
-1. `PROMPTS.md` 只读你要做的那一个阶段块
+1. `PROMPTS.md` 只剩 P6 与专题块；已完成的 P0–P5b 归档在 `docs/archive/prompts-p0-p5b.md`（本地）
 2. `DESIGN.md` **只读与任务相关的章节**（§3 导航/UI 规格、§4 结构规格、§3.5 作息表）。
    2026-10-06 起 `DESIGN.md` 只是**索引**，正文按 §3 / §4 拆在 `design/*.md`；
    章节号一字未改，先查索引里的「章节 → 文件」表再打开对应文件
-3. 历史实现记录在 `docs/devlog.md`（仅本地），只在排查「当初为什么这么改」时才翻
+3. 历史实现记录在 `docs/devlog.md`（仅本地；12 月前旧段在 `docs/archive/devlog-*.md`），只在排查「当初为什么这么改」时才翻
 4. 只读参考：`F:\light-life-v3.0`（胖乖）、`scripts/README.md`（爬虫脚本）
 
 **改完的收尾顺序**：写代码 → 编译 + 单测 → 按「装机与验证路径」决定装在哪台设备、谁来点验 → 最后同步文档。
@@ -97,14 +98,14 @@ Get-ChildItem -Recurse -Include *.md,*.kt | Select-String -Pattern '<旧说法>'
 
 | 项 | 现值 |
 |----|------|
-| Gradle Wrapper | **9.6.0**。跑 Gradle 必须 JDK 21：本机在 `D:\Android studio\jbr`（OpenJDK 21.0.10）。默认 `JAVA_HOME` 是 JDK 17（`C:\Program Files\Microsoft\jdk-17.0.19.10-hotspot`），能编译，但带 Glasmio / capsule 的单测会报 `UnsupportedClassVersionError`（class file 65.0 vs 61.0），见「常用命令」 |
+| Gradle Wrapper | **9.6.0**；跑 Gradle 必须 JDK 21（本机 JBR 路径与 `JAVA_HOME` 坑见「常用命令」） |
 | AGP | **9.4.1**（内置 Kotlin + 新 DSL；`android.builtInKotlin=true` / `android.newDsl=true`） |
 | Kotlin | **2.5.0**（compose / serialization 同版本；KSP `2.3.16`） |
 | SDK 档位 | minSdk **31** / compileSdk **37.1** / targetSdk **36**（Android 12+）。compileSdk 37.1 是 Glasmio 0.1.7 AAR 的 `minCompileSdk` 下限；本机需装 `platforms/android-37.1`。Android 12/12L 上 Glasmio 强制关闭 Liquid Glass、强制降低透明度并首次启动弹一次兼容提示 |
 | AndroidX core | **1.20.0**（compileSdk 37.1 后可升，旧的 1.18 上限已解除） |
 | Room | **2.8.5**（KSP 2.3.16 / Kotlin 2.5；DB 仍 v22，不动迁移） |
 | 仿 iOS 主题 | Glasmio 0.1.7（`glasmio-ui`，Apache-2.0）+ capsule 2.1.3；`GlasmioTheme` 接入 `JuwRoot`；苹果风功能图标用 SF Symbols 子集（171 个 HugeIcons → 145 个 SF 符号，约 1.0MB，`scripts/trim-sf-symbols.ps1` 裁剪；不打包 SF Pro 字体）；许可见 `THIRD_PARTY_NOTICES.md` 与 `third_party/` |
-| Room DB | **v22**。表：`courses`（含 `kind` / `remark` / `timetableId`）、`time_slots`、`semester_config`、`timetables`（v14 起 `term` 列记数据学期，是详情查教材的钥匙）、`scores`、`scholar_groups` / `scholar_courses`（学业完成情况，v13）、`ykt_turnovers`（v15 起 `fromAccount` / `accType` 记交易账户，消费流水「充值到哪」的钥匙）、`notes`、`homework`、`power_readings`（含 `roomId` 数字 id 与 `roomName` 房号显示名，两者别混用）、`textbooks`（教材，v14，挂 courseName 带 term）、`ride_records`（本机骑行记录，v16，只记本机用车那条链路；2026-11-05 起账号页不再展示，自动还车对账仍在用）、`course_selections`（选课记录，v17，按学期替换，DESIGN §4.35）、`inbox_messages`（收件箱，v18，§4.38）、`date_overrides`（日期覆盖：调休 / 停课，v19，§4.40）、`curriculum_courses`（培养方案课程设置，v20，§4.41）、`kqcx_orders`（快趣服务端订单缓存，v21，主键是业务键、不是自增 id，§4.32）、`announcement_notices` / `announcement_releases` / `announcement_meta`（公告与版本日志，v22，只增不删，§4.53）。迁移逐级 `ALTER TABLE` / `CREATE TABLE`，**禁止**改 destructive；实体 `@Index` 必须与迁移 `CREATE INDEX` 对齐，漏声明会迁移校验崩溃；**实体带 Kotlin 默认值的列，迁移建表必须写 `DEFAULT`**（v7→v8 remark、v11→v12 roomName、v13→v14 教材展示列同坑；v19 的 `note` 特意不给 Kotlin 默认值来绕开这条） |
+| Room DB | **v22**。表：`courses`（`kind` / `remark` / `timetableId`）· `time_slots` · `semester_config` · `timetables`（`term` 记数据学期）· `scores` · `scholar_groups` / `scholar_courses` · `ykt_turnovers`（`fromAccount` / `accType`）· `notes` · `homework` · `power_readings`（`roomName` 显示房号 / `roomId` 平台数字 id）· `textbooks` · `ride_records` · `course_selections` · `inbox_messages` · `date_overrides` · `curriculum_courses` · `kqcx_orders`（主键是业务键）· `announcement_notices` / `announcement_releases` / `announcement_meta`（只增不删）。逐表版本与口径见各 `design/` §4.x 与 `.agents/rules/README.md`。迁移逐级 `ALTER TABLE` / `CREATE TABLE`，**禁止**改 destructive；实体 `@Index` 必须与迁移 `CREATE INDEX` 对齐；**实体带 Kotlin 默认值的列，迁移建表必须写 `DEFAULT`**（已踩：remark / roomName / 教材展示列） |
 | 作息表 | **11 小节**（每节 40 分钟，大节内 5 分钟、大节之间 20 分钟换教室），见 DESIGN §3.5 |
 | 课表网格 | 行号 = **小节号 1–11**（不是大节号）；`Course.startSection/endSection` 也是小节号 |
 | HugeIcons | `com.github.rikkahub:hugeicons-compose:1.4`（**JitPack**，**`isTransitive = false`**）。**不要**写 `me.rerere:hugeicons-compose:1.0.0`（Maven Central 不存在）；不要打开传递依赖（只用它的图标 AAR，打开会把它那一套 compose / core 版本带进来，与项目的版本边界打架） |
@@ -122,7 +123,7 @@ Get-ChildItem -Recurse -Include *.md,*.kt | Select-String -Pattern '<旧说法>'
 
 **本机环境（2026-12-29 实测）**：
 
-- `GRADLE_USER_HOME = E:\DevCache\gradle`：Gradle 依赖与缓存都在这里，不在 `C:\Users\cy\.gradle`
+- `GRADLE_USER_HOME = E:\DevCache\gradle`：Gradle 依赖与缓存都在这里，不在 `~/.gradle`
   （那里只有一份旧缓存）。`scripts/trim-sf-symbols.ps1` 会按 `GRADLE_USER_HOME` 自动找
   `glasmio-icons` AAR，不用传 `-AarPath`。
 - 默认 `JAVA_HOME` 是 JDK 17：能编译，但带 Glasmio / capsule 的单测会报
@@ -231,7 +232,7 @@ adb -s emulator-<port> exec-out screencap -p > shot.png       # 真渲染截图
 | 文件 | 作用 | 产出 |
 |------|------|------|
 | `jw_session.py` | 共享登录（CAS → 教务 SSO → 会话校验） | — |
-| `fetch_all.py` | 一条命令顺序抓全套教务数据（共享会话，只登录一次） | 下列六个抓取脚本的 JSON（`scripts/out/`） |
+| `fetch_all.py` | 一条命令顺序抓全套教务数据（共享会话，只登录一次） | 下列 7 个默认步骤的 JSON（`scripts/out/`）；`--with-power` 加电费 |
 | `fetch_courses.py` | 学期理论课表（`--term` 可选） | `scripts/out/courses.json` |
 | `fetch_lab_courses.py` | 实验课表（实践实验 → 实验课表查询，`--term` 可选） | `scripts/out/lab_courses.json` |
 | `fetch_exams.py` | 考试安排（`--term` 可选，缺省取教务当前学期；JSON 接口） | `scripts/out/exams.json` |
@@ -324,7 +325,7 @@ JuwApplication ensureDefaults（节次/学期；课表不预置）+ 小组件冷
 
 - 刷积分/绕过付费/伪造官方身份：**App 允许个人账号的每日签到**（2026-10-23 用户授权）——当前只接签到，不接任务列表、任务完成上报/领奖。仍然禁止：绕过验证码/广告核验/付费/风控，批量账号，内置他人 token，后台静默刷取。签到接口的版本与签名口径见 `.agents/rules/life-power.md`；token 仍只走 EncryptedSharedPreferences，禁止进日志/git
 - 禁止把学号/密码/token 写进 git（`scripts/credentials.local.json`、`local.properties`、`release.jks`、`keystore.properties` 已 ignore）
-- 高德 key 按 buildType 注入：debug 用 `amapKeyDebug`（绑 `edu.jxslu.schedule.debug` + 本机 debug.keystore 的 SHA1），release 用 `amapKeyRelease`（绑正式包名 + `release.jks` 的 SHA1），均从 `keystore.properties` 读，经 `manifestPlaceholders` 落到 manifest 的 `com.amap.api.v2.apikey`；禁止混用、硬编码进 `build.gradle.kts` 或源码、入库。一个 key 只能绑一个包名，所以两个包必须两个 key
+- 高德 key 按 buildType 注入（debug `amapKeyDebug` / release `amapKeyRelease`，从 `keystore.properties` 经 `manifestPlaceholders` 落 manifest）：一个 key 只绑一个包名，禁止混用、硬编码或入库；细则与换机取 SHA1 见 `.agents/rules/build-release.md`
 - 提交与文档中不得出现真实学号、姓名、手机号、token（转私不改这条卫生习惯）；新增抓取产物目录前先确认 `.gitignore` 已覆盖
 - **提交不带个人信息**：提交信息、代码、注释、测试 fixture 里不出现真实学号、姓名、手机号、寝室房号、真实邮箱；作者身份用 noreply 邮箱
 - **提交信息精简**：标题一行说清改了什么，正文只写必要的理由与影响面。细则见 `.agents/rules/build-release.md`
@@ -353,16 +354,17 @@ JuwApplication ensureDefaults（节次/学期；课表不预置）+ 小组件冷
 - 完成定义：功能可演示。能跑则跑 `assembleDebug` + `testDebugUnitTest`；装机与点验按「装机与验证路径」
   走，手机在线就装给用户点验，不在线时只在有必要时起模拟器验证（没必要则确认代码后交用户点验），其余写明阻塞；未越权改无关模块
 - 文档同步是收尾动作，排在编译/装机之后。删功能时把引用它的文档、注释、测试一并清掉
-- **文档纪律（2026-10-11 起）**：改动记录只写 `docs/devlog.md`，不进本文件；真机验证由用户日常使用覆盖，不维护「待点验」清单（验出问题直接修，修复记 devlog）；本文件只接受「工程实况 / 路由表 / 硬性规则」三类变更，领域细节进 `.agents/rules/`；本文件目标 ≤ 500 行，超了先拆再改
+- **文档纪律（2026-10-11 起）**：改动记录只写 `docs/devlog.md`，不进本文件；真机验证由用户日常使用覆盖，不维护「待点验」清单（验出问题直接修，修复记 devlog）；本文件只接受「工程实况 / 路由表 / 硬性规则」三类变更，领域细节进 `.agents/rules/`；本文件目标 ≤ 500 行，超了先拆再改；`docs/devlog.md` 跨月时把整月段移入 `docs/archive/` 并在文首补索引
+- **每次改完 / 提交工作区改动后（收尾必做）**：更新受影响的工作区文档（`.agents/rules/`、`design/`、`README.md`、本文件，以及本地 `docs/devlog.md` 与归档索引），并清理本次产生的临时文件（`scripts/out/` 的截图 / dump、`.tmp/`、`__pycache__`、一次性脚本、根目录散落的 APK 等）；提交前用 `git status` 复核无遗留
 - **改动交付的收尾固定一行**：`未验：<没跑到的设备/路径>；风险：<最坏后果>`；全验过写「未验：无」。
 - **临时取巧留痕**：代码里写 `// shortcut: <限制>, <何时升级>`；升级条件到了就改，不留「以后再说」。
 
-## 阶段状态（见 DESIGN.md §6 里程碑）
+## 阶段状态（见 design/05-meta.md §6 里程碑）
 
 P1 脚手架 · P2 Room+UI · P3 我的页导入导出/学期 · P4 胖乖 · P5 教务 WebView · P5b 实验课表导入 — **已完成**；
 P6 打磨 — **进行中**（2026-09-21 起）。
 
-2026-09-21 起的功能开发逐条记录在 `docs/devlog.md`「P6 打磨编年」；本文件只保留本摘要，不再追加流水。
+2026-09-21 起的功能开发逐条记录在 `docs/devlog.md`（旧段归档在 `docs/archive/`，「P6 打磨编年」在 `docs/archive/devlog-2026-09_10.md`）；本文件只保留本摘要，不再追加流水。
 
 ## 仓库与发版
 

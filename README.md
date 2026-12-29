@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="https://github.com/Inonvation/JUWPHub/releases/latest"><img src="https://img.shields.io/github/v/release/Inonvation/JUWPHub" alt="Latest Release"></a>
-  <a href="#-下载与安装"><img src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white" alt="Android 8.0+"></a>
+  <a href="#-下载与安装"><img src="https://img.shields.io/badge/Android-12.0%2B-3DDC84?logo=android&logoColor=white" alt="Android 12.0+"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPLv3-blue.svg" alt="License: GPLv3"></a>
 </p>
 
@@ -39,11 +39,11 @@
 - **U净** — 扫码下单、支付宝支付、完成提醒
 - **生活** — 取快递、图片水印 / 长图拼接 / 菜鸟批量查；天气在今日页顶栏
 - **教务** — 校历、选课、教学日历、请假、宿舍报修、学生评教
-- **其他** — 笔记与作业、收件箱、AI 调课、数据备份
+- **其他** — 笔记与作业、收件箱、AI 调课、公告与版本日志、数据备份
 
 ## 📥 下载与安装
 
-从 **[Releases](https://github.com/Inonvation/JUWPHub/releases/latest)** 下载最新正式包（`JUWPHub-<版本号>.apk`），Android 8.0 及以上可用，约 6 MB。
+从 **[Releases](https://github.com/Inonvation/JUWPHub/releases/latest)** 下载最新正式包（`JUWPHub-<版本号>.apk`），Android 12 及以上可用，约 18 MB。
 
 ## 🔒 数据与隐私
 

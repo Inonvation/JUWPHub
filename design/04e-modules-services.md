@@ -10,7 +10,7 @@
 
 | 项 | 现值 |
 |----|------|
-| 入口 | `mipmap-anydpi-v26/ic_launcher.xml`。manifest 只有 `android:icon`，没有 `roundIcon`；minSdk 26 → 没有 legacy 位图那一套 |
+| 入口 | `mipmap-anydpi-v26/ic_launcher.xml`。manifest 只有 `android:icon`，没有 `roundIcon`；minSdk 31 → 没有 legacy 位图那一套 |
 | 背景层 | `@color/ic_launcher_background` = `#FFFFFF`。跟着源图的底走：图形内部有白色留白，底色换别的会露馅 |
 | 前景层 | `drawable-{m,h,xh,xxh,xxxh}dpi/ic_launcher_foreground.webp`（108/162/216/324/432px = 108dp 画布；**无损** WebP——有损会在桌面大图标上出色带） |
 | monochrome | 复用前景的透明度通道（书本 + 叶瓣 + 星形的剪影），没另画矢量 |
@@ -1036,7 +1036,7 @@ busy 不重入、还车出结果卡并记账……）。改这块先跑那组测
 与历史订单页下拉刷新一律绕过节流强制联网——手点刷新却拿到 30 分钟前的数据是错误行为。
 还车结束（`EbikeRideSignal.ended`）同样强制增量一次：刚骑完那单必须立刻进统计。
 
-**快趣账号页改版（2026-11-05 用户要求）**：用户口径「界面有点乱且丑，组件文字杂乱」——先出 HTML 效果稿（`docs/kvcx-account-redesign.html`，不入库）再改代码。原七块（账号 / 资产 /
+**快趣账号页改版（2026-11-05 用户要求）**：用户口径「界面有点乱且丑，组件文字杂乱」——先出 HTML 效果稿（`docs/archive/mockups/kvcx-account-redesign.html`，不入库）再改代码。原七块（账号 / 资产 /
 骑行卡节省 / 服务端订单 / 最近骑行 / 登录 / 免责）各自带一段说明，读起来像文档；现在收敛成
 **三段 + 页尾**：① 身份卡（头像 + 手机号掩码 + 「已登录」+ 凭证去向一句）；② 资产卡（三列
 指标「骑行卡剩余 / 已用额度 / **到期**」+ 到期警示 + 两条小结「骑行卡已省」「超时费累计」+ 一句

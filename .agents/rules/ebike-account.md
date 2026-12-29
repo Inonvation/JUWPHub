@@ -1,7 +1,7 @@
 # 快趣出行账号 · 用车 · 卡券
 
 作用域：改 `data/kqcx/` 账号登录与用车、`KvcxRideController`、骑行卡券、快趣设置弹层时读。
-出码 / 地图 / 免费时长 / 自动还车见 `ebike.md`；规格见 DESIGN §4.32。
+出码 / 免费时长 / 自动还车见 `ebike.md`；地图见 `ebike-map.md`；规格见 DESIGN §4.32。
 
 ## 快趣出行登录与用车（DESIGN §4.32，2026-09-28；A 只读 + B/C 用车）
 
@@ -641,7 +641,7 @@
 ## 快趣账号页改版（2026-11-05 用户要求）
 
 - 用户口径：「界面有点乱且丑，组件文字杂乱，优化界面排版和交互动画细节」——先出 HTML 效果稿
-  （`docs/kvcx-account-redesign.html`，docs/ 不入库）再改代码。
+  （`docs/archive/mockups/kvcx-account-redesign.html`，docs/ 不入库）再改代码。
 - **三段结构**（`ui/ebike/KvcxScreen.kt`，骨架 `PageScaffoldColumn`）：
   ① 身份卡 `AccountHeroCard`（头像 + 手机号掩码 + 「已登录」胶囊 + 凭证去向一句）；
   ② 资产卡 `AssetsSection`（三列指标：骑行卡剩余 / **已用额度** / 到期 + 到期警示 + 两条小结

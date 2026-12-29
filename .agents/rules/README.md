@@ -38,6 +38,7 @@
 | 课表仓储 | `data/repo/ScheduleRepository.kt` | `ScheduleBackup.kt`（备份模型 / JSON 格式 / 校验） |
 | 校园卡 | `ui/campus/CampusCardSettingsScreen.kt`（只展示） | `CampusCardViewModel.kt`（凭证 / 余额 / 到账 / 充值 / 提醒） |
 | 问渠测试 | `domain/WenquRulesTest.kt`（核心规则） | `WenquGrabRulesTest.kt`（蹲点/预报名）、`WenquTestSupport.kt`（共享夹具） |
+| 共享单车规则 | `.agents/rules/ebike.md`（出码 / 免费时长 / 自动还车） | `ebike-map.md`（附近单车地图 / 地图底图 / 图层） |
 
 新增大块逻辑时按这个边界放：**展示不进 ViewModel，键不进业务类，备份模型不进仓储**。
 扩展文件里的 `Flow` 属性用 `DisplayPrefsStore.cachedFlow(key)` 包一层——直接 `get() = data.map`

@@ -1,8 +1,8 @@
-# DESIGN §4.33–§4.51 · 技术架构：提醒 · 校历 · 选课 · U净 · 收件箱 · AI 调课 · 教学日历/实习基地/评教 · 生活服务 · 今日页推荐
+# DESIGN §4.33–§4.53 · 技术架构：提醒 · 校历 · 选课 · U净 · 收件箱 · AI 调课 · 教学日历/实习基地/评教 · 生活服务 · 今日页推荐
 
 > 本文档是 [DESIGN.md](../DESIGN.md) 的拆分件。代码注释里的「DESIGN §x.y」章节号一字未改，索引见 DESIGN.md 的映射表。
 
-## 4. 技术架构（续 · §4.33–§4.51）
+## 4. 技术架构（续 · §4.33–§4.53）
 
 ### 4.33 成绩/考试变动提醒（2026-09-30，P6；成绩侧在成绩设置、考试侧在考试设置）
 
@@ -444,7 +444,7 @@ ui/reminder/UjingDoneReminder    洗衣完成提醒：setAlarmClock 单点 + Wor
 `orders/{id}/control/start`。**实测（2026-10-01）**：匿名
 `scanWasherCode` 返回 `code=401 "JWT token is missing"`（三种头组合一致）——只读也必须
 登录，**不存在免登路径**。蓝牙机型的 BLE 协议（Nordic / Cypress 通道、三个坑）在
-`docs/ujing-plan.md`（本地），P3 实现时搬进本节。
+`docs/archive/plans/ujing-plan.md`（本地），P3 实现时搬进本节。
 
 **红线**（与 `.agents/rules/ujing.md` 同口）：不绕过支付、只操作本人有使用权的设备；写操作
 零自动重试 + 二次确认；登录节制（高频登录会被服务端限制数十分钟，社区实测）；不后台轮询
