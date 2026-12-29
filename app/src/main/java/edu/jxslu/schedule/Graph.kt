@@ -99,6 +99,7 @@ import edu.jxslu.schedule.data.ykt.YktCredentialStore
 import edu.jxslu.schedule.data.ykt.YktRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
@@ -333,6 +334,8 @@ object Graph {
 
     /** 进程级 applicationContext（后台协程里落盘等场景复用，免 Activity 引用泄漏）。 */
     val appContext: Context by lazy { contextProvider() }
+
+    internal val campusMcp by lazy { edu.jxslu.schedule.data.mcp.CampusAccess(appContext) }
 
     /** 由 [JuwApplication.onCreate] 注入；首次访问早于注入说明时序有问题，直接抛错暴露。 */
     internal lateinit var contextProvider: () -> Context
@@ -908,6 +911,7 @@ object Graph {
     fun casSession(context: Context): CasSession =
         casSession ?: synchronized(this) {
             casSession ?: CasSession(
+                onLogout = { withContext(Dispatchers.IO) { campusMcp.revoke() } },
                 vault = credentialVault(context),
                 // 代理/VPN 开着时登录必然失败（学校对代理出口超时或 500，DESIGN §4.27），
                 // 先拦下并点名提示，省一次必然失败的往返、也免得把锅记到凭证上

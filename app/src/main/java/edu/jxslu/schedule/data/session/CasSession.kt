@@ -102,6 +102,7 @@ class CasSession(
      */
     private val isProxyActive: () -> Boolean = { false },
     private val clock: () -> Long = System::currentTimeMillis,
+    private val onLogout: suspend () -> Unit = {},
 ) {
 
     private val loginMutex = Mutex()
@@ -445,6 +446,7 @@ class CasSession(
      * 登录后拿到「凭证不存在」自然放弃。
      */
     suspend fun logout() = loginMutex.withLock {
+        onLogout()
         http.clearCookies()
         webCookies.clearAll()
         vault.clearCas()

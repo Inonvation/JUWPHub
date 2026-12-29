@@ -167,6 +167,7 @@ enum class SubpageScreen {
     ACCOUNTS,
     /** 设置 → 数据与权限 → 权限与存储（权限 · 缓存 · 诊断日志，DESIGN §3.3） */
     PERMISSIONS_STORAGE,
+    MCP_SETTINGS,
     /** 设置 → 关于 → 关于与更新（版本 · 更新 · 开源，DESIGN §3.3） */
     ABOUT_UPDATE,
     /** 设置 → 关于 → 条款与声明（用户须知 · 免责 · 充值风险，DESIGN §3.3） */
@@ -502,6 +503,7 @@ class SubpageActivity : ComponentActivity() {
                 onOpenWenqu = { SubpageActivity.start(this, SubpageScreen.WENQU) },
                 onOpenAiSettings = { SubpageActivity.start(this, SubpageScreen.AI_SETTINGS) },
             )
+            SubpageScreen.MCP_SETTINGS -> edu.jxslu.schedule.ui.me.CampusMcpScreen(onBack)
             SubpageScreen.PERMISSIONS_STORAGE -> PermissionsStorageScreen(onBack = onBack)
             SubpageScreen.ABOUT_UPDATE -> AboutUpdateScreen(onBack = onBack)
             SubpageScreen.TERMS_DECLARATIONS -> TermsDeclarationsScreen(onBack = onBack)

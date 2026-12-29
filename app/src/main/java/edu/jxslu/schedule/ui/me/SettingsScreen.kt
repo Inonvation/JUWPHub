@@ -55,6 +55,7 @@ import io.github.neoruaa.glasmio.glass.scrollEdgeContentFade
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Agreement01
 import me.rerere.hugeicons.stroke.AiBrain01
+import me.rerere.hugeicons.stroke.Link01
 import me.rerere.hugeicons.stroke.Alert02
 import me.rerere.hugeicons.stroke.ArrowLeft01
 import me.rerere.hugeicons.stroke.BellRing
@@ -300,6 +301,13 @@ fun SettingsScreen(
                     icon = HugeIcons.Database,
                     iconTone = SettingIconTone.Gray,
                     onClick = { onOpen(SubpageScreen.DATA_SETTINGS) },
+                )
+                SettingItem(
+                    title = "本机 MCP",
+                    subtitle = "允许本机客户端查询已授权的校园数据",
+                    icon = HugeIcons.Link01,
+                    iconTone = SettingIconTone.Blue,
+                    onClick = { onOpen(SubpageScreen.MCP_SETTINGS) },
                 )
                 SettingItem(
                     title = "权限与存储",
