@@ -1798,7 +1798,60 @@ blocked 时也不武装开水胶囊的一次性令牌（`WaterAutoStart`），�
 - **弹窗队列**：`AnnouncementCenter.pendingPopups(currentVersionName)` 取未读公告（旧→新）
   与 `normalizeVersion(currentVersion)=当前版本` 的未读日志（排最前），按
   `Announcement.buildPopupQueue` 组装。进程内只组装一次，关闭不标已读，确认才标已读。
-- **全部已读**：`markAllNoticesRead` + `markAllReleasesRead` 一次写两个页签；不删行。
+- **全部已读**：按页签分发——`markAllNoticesRead`（软件公告）/ `markAllReleasesRead`（更新公告）
+  / `CampusNoticeRepository.markAllRead`（校园通知，只清已勾选来源）；不删行。
+
+### 4.53.1 校园通知（学校官网栏目抓取，2026-12-29）
+
+**来源**：`CampusNoticeRules.SOURCES`，八个栏目（全部是泛微 CMS 站群、免登录、公网可直取）：
+教务处通知公告、创新创业学院通知公告、学工处网上公示、研究生院通知公告、计划财务处信息公开、
+人事处招聘信息、招标采购服务中心采购公告与成交公告。默认勾选前五个，人事处与招标采购两列
+默认不勾（量小、与学生关系不大）。学工处公示正文带姓名学号，来源标记 `bodyAllowed = false`，
+只拉标题与日期、详情页提示去浏览器看原文（口径写在来源定义里，别在 UI 层再判一次）。
+
+- **列表页四种版式**：`<a href="../info/<栏目>/<文章>.htm">标题</a>[2026年06月23日]`（教务处）、
+  `</a><span>2026/11/26</span>`（创新创业学院、研究生院、学工处 `span.time`）、
+  `</a>…<td>2026-12-18</td>`（人事处）、`</a>…<span>2026/12/21&nbsp;</span>`（招标采购）、
+  `</a><span class="fr gray">2026-09-02</span>`（计划财务处）。解析统一取 `href` 含
+  `info/<栏目>/<文章>.htm` 的 `<a>`，标题在 `title` 属性更长时优先用它（人事处、招标采购的
+  锚文本被截成「…」），日期窗口取闭合标签后 400 字符并截到下一条 `<li` / `<a ` 为止，
+  日期分隔符支持 `年月日` / `/` / `-`。创新创业学院的列表标题被 CMS 截断，打开详情拿到全文标题后回写。
+- **详情页**：正文都在 `<div class="v_news_content">`（按 div 深度配对取内容）；
+  标题在 `h1.c-title`（创新创业学院、研究生院）或 `div.cotit`（教务处），其余站点无标题节点、
+  沿用列表标题。正文转纯文本时**表格单独成行**：一行表格拼成 `A | B | C`，单元格内的
+  段落 / 换行压成空格，不把每个单元格拆成一段（2026-12-29 用户截图反馈后修）。
+- **正文解析版本**：`CampusNoticeRules.BODY_PARSER_VERSION` 与偏好 `campus_notice_body_version`；
+  改了 `htmlToText` 就把版本 +1，仓库会把已缓存的 `bodyText` 清空并在下次展开时重抓原文，
+  否则用户手机上仍是旧解析结果（2026-12-29 修表格排版时踩过：代码改了但看到的是缓存）。
+
+- **解析**（`domain/CampusNotice.kt`，纯 Kotlin 可测）：`parseList` 逐条取 href、标题、紧跟
+  这一条的日期（窗口截到下一条 `<li` / `<a ` 为止，防止缺日期的条目误吃下一条日期）；
+  `parseDetail` 按 div 深度配对取 `v_news_content` 正文 → `htmlToText` 纯文本
+  （块级标签换行、去标签、解实体、压空行）；`isOfficialUrl` 只放行 `juwp.edu.cn` 及其子域。
+  正文不渲染网络图片（仓库没有图片加载库），图片与表格引导去浏览器。
+- **存储**（Room v23，迁移 `MIGRATION_22_23`，只加表 + 索引 `index_campus_notices_publishedAt`）：
+  表 `campus_notices`，主键是业务键 `<sourceId>|<articleId>`；列 `sourceId` `articleId` `title`
+  `url` `publishedAt` `fetchedAt` `readAt` `bodyText` `bodyFetchedAt` `promotedAt`。
+  `INSERT ... IGNORE`：重复抓到不覆盖正文、不改已读与提醒时刻。正文首次展开才抓并缓存，
+  已缓存直接读库（离线可看打开过的条目）。
+- **抓取**（`data/repo/CampusNoticeRepository.kt`）：只抓每个已勾选来源列表第一页；
+  `refreshIfStale` 前台 30 分钟节流（今日页进入时调一次、切到校园通知页签调一次），
+  下拉刷新 `refreshNow` 绕过节流；不做后台轮询。任一来源成功即算成功，单来源失败静默跳过。
+- **首次基线（按来源记账）**：偏好 `campus_notice_baseline_done`（全局，新装首抓）+ 
+  `campus_notice_baselined_sources`（来源集合，一个来源第一次抓到时这批历史存量全部按已读写入，
+  之后新出现的才未读）。新加的来源（学工处 / 研究生院 / 财务处）首次抓取同样算基线，
+  不会把旧通知一次性变成未读角标。该集合为 null（旧版只有全局开关）时，初始化那一步把库里
+  已有通知全部标已读，再把库里出现过的来源记为已建基线。
+- **今日页提醒**：基线之后、提醒开关开着、本次确有新条目（`insert` 返回 rowId != -1）时，
+  把其中发布日期最新的一条写 `promotedAt`，其余条目的 `promotedAt` 清空——同时只提醒一条。
+  UI 按 `now - promotedAt < 24h` 判是否显示，过期自然消失，不需要后台任务。
+- **偏好**（`data/prefs/DisplayPrefsStoreCampusNotice.kt`）：`campus_notice_visible`（默认 true）、
+  `campus_notice_sources`（默认全部来源）、`campus_notice_today_reminder`（默认 false）、
+  `campus_notice_baseline_done`。快照按勾选来源过滤，显示开关关着时未读数按 0 算
+  （否则角标亮着但页签已隐藏、清不掉）；铃铛角标 = 公告未读 + 更新公告未读 + 校园通知未读，
+  冷启动弹窗队列只取前两类，校园通知永不参与弹窗。
+- **未做的**：保留期清理（计划每来源 200 条 / 90 天滚动）、学工处等含个人信息的来源（只拉标题
+  日期）、更多来源（计划财务处、学工处、研究生院、人事处、招标与采购服务中心）。
 
 **发版接入**：`.agents/skills/publish-release/SKILL.md` Step 7.5 要求正式发版把最终确认的
 更新日志同时写入 Release 正文、`latest.json.notes` 与 `feed.json.releases[].notes`
@@ -1807,4 +1860,6 @@ IGNORE 保留，草稿一旦进包就改不掉；等最终日志确认后再追�
 旧 APK 的 asset 里，正式发版后首次联网同步也会以未读补入并触发「本次更新内容」弹窗。
 
 **测试**：`AnnouncementTest`（feed 解析 / 排序 / 链接白名单 / 弹窗队列 / 真实 feed 校验）、
-`AnnouncementRepositoryTest`（首次基线 / 增量 / 已读不回退 / 全部已读不删行）。
+`AnnouncementRepositoryTest`（首次基线 / 增量 / 已读不回退 / 全部已读不删行）、
+`CampusNoticeRulesTest`（两个来源的列表解析 / 详情正文与嵌套 div / 实体解码 / 外链放行 /
+日期格式化）。

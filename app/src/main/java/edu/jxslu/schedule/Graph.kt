@@ -50,6 +50,7 @@ import edu.jxslu.schedule.data.repo.AnnouncementClient
 import edu.jxslu.schedule.data.repo.AnnouncementRepository
 import edu.jxslu.schedule.data.repo.AttachmentStore
 import edu.jxslu.schedule.data.repo.CampusCalendarStore
+import edu.jxslu.schedule.data.repo.CampusNoticeRepository
 import edu.jxslu.schedule.data.repo.CrashReporter
 import edu.jxslu.schedule.data.repo.ExamSnapshotStore
 import edu.jxslu.schedule.data.repo.ExamSync
@@ -148,6 +149,9 @@ object Graph {
 
     @Volatile
     private var announcementRepositoryCache: AnnouncementRepository? = null
+
+    @Volatile
+    private var campusNoticeRepositoryCache: CampusNoticeRepository? = null
 
     @Volatile
     private var qiekjRepository: QiekjRepository? = null
@@ -375,6 +379,18 @@ object Graph {
                         app.assets.open("announce_feed.json").bufferedReader().use { it.readText() }
                     }.getOrNull()
                 }.also { announcementRepositoryCache = it }
+            }
+        }
+
+    /** 学校官网通知仓库：公告页「校园通知」页签、今日页角标与提醒、设置页共用。 */
+    fun campusNoticeRepository(context: Context): CampusNoticeRepository =
+        campusNoticeRepositoryCache ?: synchronized(this) {
+            campusNoticeRepositoryCache ?: run {
+                val app = context.applicationContext
+                CampusNoticeRepository(
+                    dao = JuwDatabase.get(app).campusNoticeDao(),
+                    prefs = displayPrefs(app),
+                ).also { campusNoticeRepositoryCache = it }
             }
         }
 

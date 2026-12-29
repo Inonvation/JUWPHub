@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,12 +19,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,9 +48,13 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import edu.jxslu.schedule.BuildConfig
 import edu.jxslu.schedule.Graph
+import edu.jxslu.schedule.SubpageActivity
+import edu.jxslu.schedule.SubpageScreen
 import edu.jxslu.schedule.domain.Announcement
 import edu.jxslu.schedule.domain.AnnouncementNotice
 import edu.jxslu.schedule.domain.AnnouncementRelease
+import edu.jxslu.schedule.domain.CampusNotice
+import edu.jxslu.schedule.domain.CampusNoticeRules
 import edu.jxslu.schedule.domain.NoticeLevel
 import edu.jxslu.schedule.domain.plainExcerpt
 import edu.jxslu.schedule.ui.common.AppCard
@@ -55,7 +63,6 @@ import edu.jxslu.schedule.ui.common.AppFilterChip as FilterChip
 import edu.jxslu.schedule.ui.common.AppIcon
 import edu.jxslu.schedule.ui.common.AppNoticeVisuals
 import edu.jxslu.schedule.ui.common.AppOutlinedButton as OutlinedButton
-import edu.jxslu.schedule.ui.common.AppTextButton as TextButton
 import edu.jxslu.schedule.ui.common.AppleSegmentedControl
 import edu.jxslu.schedule.ui.common.MarkdownView
 import edu.jxslu.schedule.ui.common.NoticeTone
@@ -71,54 +78,91 @@ import edu.jxslu.schedule.ui.theme.apple.LocalAppleStyle
 import kotlinx.coroutines.launch
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.ArrowDown01
+import me.rerere.hugeicons.stroke.CheckmarkCircle02
+import me.rerere.hugeicons.stroke.Settings02
 
 private enum class AnnouncementTab(val label: String) {
-    Notices("公告"),
-    Releases("更新日志"),
+    Notices("软件公告"),
+    Campus("校园通知"),
+    Releases("更新公告"),
 }
 
 /**
- * 公告中心（DESIGN §3.34 / §4.53）：公告 + 各版本更新日志两个页签。
+ * 公告中心（DESIGN §3.34 / §4.53）：软件公告 + 校园通知 + 更新公告三个页签。
  *
- * - 入口：今日页右上角铃铛；由 SubpageActivity 独立窗口承载。
- * - 公告卡片默认展开、支持折叠；版本更新日志全部默认折叠，点卡片头展开。
- * - 卡片头整行可点（48dp+ 命中区语义由 appPressable 提供）；折叠态显示两行纯文本摘要，
- *   展开态才渲染完整 Markdown 与操作按钮。展开走 Motion.reveal，收起走 Motion.state；
- *   列表项用 `animateItem(placementSpec = null)`，避免高度动画期间下方文字追位重叠。
- * - iOS 主题：页签换成单一灰底轨道的 `AppleSegmentedControl`，卡片由 `AppCard` 自动切
- *   grouped surface；默认主题仍用两枚 `FilterChip`。
- * - 「全部已读」一次清掉两个页签的全部未读，不弹确认、不删任何记录。
- * - 打开页面 / 切换页签 / 展开内容都不算已读；只有弹窗「我知道了」或「全部已读」改 readAt。
- * - 页面永远只读本地库（先显历史，再后台刷新）；手动刷新只走下拉，顶栏不设刷新图标。
+ * - 入口：今日页右上角铃铛；由 SubpageActivity 独立窗口承载。顶栏右侧两枚图标：
+ *   「全部已读」（只清当前页签）与「通知设置」（关掉校园通知页签、来源筛选、今日页提醒）。
+ * - 软件公告默认展开、支持折叠；更新公告全部默认折叠；校园通知点开才抓正文。
+ * - 「全部已读」只清当前页签的未读，不弹确认、不删任何记录。
+ * - 打开页面 / 切换页签 / 展开内容都不算已读；软件公告只有弹窗「我知道了」或「全部已读」
+ *   改 readAt，校园通知点开详情即标已读（列表型通知的心智）。
+ * - 页面永远只读本地库（先显历史，再后台刷新）；手动刷新只走下拉，按当前页签分发。
+ * - 校园通知页签只在设置里打开「显示校园通知」时出现；来源筛选只影响当前列表，
+ *   不改抓取范围、不改未读数。
  */
 @Composable
-fun AnnouncementScreen(onBack: () -> Unit) {
+fun AnnouncementScreen(
+    onBack: () -> Unit,
+    onOpenSettings: () -> Unit = {},
+) {
     val context = LocalContext.current
     val center = remember(context) { Graph.announcementCenter(context) }
+    val campusRepo = remember(context) { Graph.campusNoticeRepository(context) }
     val snapshot by center.snapshot.collectAsStateWithLifecycle()
     val refreshing by center.refreshing.collectAsStateWithLifecycle()
+    val campusSnapshot by campusRepo.snapshot.collectAsStateWithLifecycle(initialValue = null)
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val haptics = rememberAppHaptics()
     val currentVersion = remember { Announcement.normalizeVersion(BuildConfig.VERSION_NAME) }
     val listState = rememberLazyListState()
     val revealSpacePx = rememberRevealSpacePx()
+    val campusVisible = campusSnapshot?.visible ?: true
+    val tabs = remember(campusVisible) {
+        if (campusVisible) {
+            listOf(AnnouncementTab.Notices, AnnouncementTab.Campus, AnnouncementTab.Releases)
+        } else {
+            listOf(AnnouncementTab.Notices, AnnouncementTab.Releases)
+        }
+    }
     var tab by rememberSaveable { mutableStateOf(AnnouncementTab.Notices) }
-    // 公告默认展开，记「已折叠」的 id；版本日志默认折叠，记「已展开」的版本号。
+    val currentTab = if (tab in tabs) tab else AnnouncementTab.Notices
+    // 软件公告默认展开，记「已折叠」的 id；更新公告默认折叠，记「已展开」的版本号。
     var collapsedNotices by rememberSaveable { mutableStateOf(ArrayList<String>()) }
     var expandedReleases by rememberSaveable { mutableStateOf(ArrayList<String>()) }
+    // 来源筛选：null = 全部。不持久化，每次进页面回到全部。
+    var sourceFilter by rememberSaveable { mutableStateOf<String?>(null) }
+    var campusRefreshing by remember { mutableStateOf(false) }
 
     val notices = snapshot?.notices.orEmpty()
     val releases = snapshot?.releases.orEmpty()
+    val campusNotices = campusSnapshot?.notices.orEmpty()
     val unreadNotices = notices.count { it.readAt == null }
     val unreadReleases = releases.count { it.readAt == null }
-    val unreadCount = snapshot?.unreadCount ?: 0
+    val unreadCampus = campusSnapshot?.unreadCount ?: 0
+    val unreadOf: (AnnouncementTab) -> Int = { target ->
+        when (target) {
+            AnnouncementTab.Notices -> unreadNotices
+            AnnouncementTab.Campus -> unreadCampus
+            AnnouncementTab.Releases -> unreadReleases
+        }
+    }
+
+    // 切到校园通知页签时按需刷新（30 分钟节流，由仓库自己判）。
+    LaunchedEffect(currentTab, campusVisible) {
+        if (currentTab == AnnouncementTab.Campus && campusVisible) campusRepo.refreshIfStale()
+    }
 
     val markAllRead: () -> Unit = {
-        if (unreadCount > 0) {
+        val currentUnread = unreadOf(currentTab)
+        if (currentUnread > 0) {
             haptics.tap()
             scope.launch {
-                center.markAllRead()
+                when (currentTab) {
+                    AnnouncementTab.Notices -> center.markNoticesRead()
+                    AnnouncementTab.Campus -> campusRepo.markAllRead()
+                    AnnouncementTab.Releases -> center.markReleasesRead()
+                }
                 snackbar.showNotice(AppNoticeVisuals("已全部标为已读", tone = NoticeTone.Success))
             }
         }
@@ -126,17 +170,31 @@ fun AnnouncementScreen(onBack: () -> Unit) {
     val refresh: () -> Unit = {
         haptics.tap()
         scope.launch {
-            val ok = center.refreshNow()
+            val ok = if (currentTab == AnnouncementTab.Campus) {
+                campusRefreshing = true
+                try {
+                    campusRepo.refreshNow()
+                } finally {
+                    campusRefreshing = false
+                }
+            } else {
+                center.refreshNow()
+            }
             snackbar.showNotice(
                 AppNoticeVisuals(
-                    message = if (ok) "公告已是最新" else "刷新失败，请稍后重试",
+                    message = if (ok) "已是最新" else "刷新失败，请稍后重试",
                     tone = if (ok) NoticeTone.Success else NoticeTone.Warning,
                 ),
             )
         }
     }
     val handleLink: (String) -> Unit = { url ->
-        if (!openAnnouncementLink(context, url)) {
+        val opened = if (CampusNoticeRules.isOfficialUrl(url)) {
+            openCampusNoticeLink(context, url)
+        } else {
+            openAnnouncementLink(context, url)
+        }
+        if (!opened) {
             scope.launch {
                 snackbar.showNotice(
                     AppNoticeVisuals("链接无法打开", tone = NoticeTone.Warning),
@@ -158,20 +216,38 @@ fun AnnouncementScreen(onBack: () -> Unit) {
         expandedReleases = next
         if (opening) listState.scrollToReveal(release.key, revealSpacePx, scope)
     }
-    val isEmpty = snapshot != null && notices.isEmpty() && releases.isEmpty()
+    // 校园通知只列卡片：点击进独立详情页（正文在那里读，进来即标已读）。
+    val openCampusNotice: (CampusNotice) -> Unit = { notice ->
+        haptics.tap()
+        if (notice.unread) scope.launch { campusRepo.markRead(notice.key) }
+        SubpageActivity.start(context, SubpageScreen.CAMPUS_NOTICE_DETAIL, focusItemId = notice.key)
+    }
+    val isEmpty = snapshot != null && notices.isEmpty() && releases.isEmpty() &&
+        (!campusVisible || campusSnapshot?.notices.isNullOrEmpty())
 
     PageScaffold(
         title = "公告",
         onBack = onBack,
         snackbar = snackbar,
         state = listState,
-        refreshing = refreshing,
+        refreshing = refreshing || campusRefreshing,
         onRefresh = refresh,
         actions = {
-            TextButton(
+            IconButton(
                 onClick = markAllRead,
-                enabled = snapshot != null && unreadCount > 0,
-            ) { Text("全部已读") }
+                enabled = unreadOf(currentTab) > 0,
+            ) {
+                AppIcon(
+                    imageVector = HugeIcons.CheckmarkCircle02,
+                    contentDescription = "全部已读",
+                )
+            }
+            IconButton(onClick = onOpenSettings) {
+                AppIcon(
+                    imageVector = HugeIcons.Settings02,
+                    contentDescription = "通知设置",
+                )
+            }
         },
         loading = snapshot == null,
         loadingText = "正在读取公告",
@@ -188,16 +264,16 @@ fun AnnouncementScreen(onBack: () -> Unit) {
     ) {
         item(key = "announcement-tabs") {
             AnnouncementTabs(
-                selected = tab,
+                tabs = tabs,
+                selected = currentTab,
                 onSelect = {
                     haptics.tap()
                     tab = it
                 },
-                unreadNotices = unreadNotices,
-                unreadReleases = unreadReleases,
+                unreadOf = unreadOf,
             )
         }
-        when (tab) {
+        when (currentTab) {
             AnnouncementTab.Notices -> {
                 if (notices.isEmpty()) {
                     item(key = "empty-notices") { TabEmpty("还没有公告", "发布新公告后会出现在这里。") }
@@ -215,9 +291,50 @@ fun AnnouncementScreen(onBack: () -> Unit) {
                 }
             }
 
+            AnnouncementTab.Campus -> {
+                val selectedSources = CampusNoticeRules.SOURCES.filter { it.id in (campusSnapshot?.sources ?: emptySet()) }
+                // 设置里取消勾选某个来源后，残留的筛选值要自动失效，否则列表会空成「该来源暂无通知」。
+                val effectiveFilter = sourceFilter?.takeIf { id -> selectedSources.any { it.id == id } }
+                if (selectedSources.size > 1) {
+                    item(key = "campus-filter") {
+                        SourceFilterRow(
+                            sources = selectedSources.map { it.id to it.label },
+                            selected = effectiveFilter,
+                            onSelect = { sourceFilter = it },
+                        )
+                    }
+                }
+                val filtered = campusNotices.filter { effectiveFilter == null || it.sourceId == effectiveFilter }
+                item(key = "campus-hint") {
+                    Text(
+                        text = "来自学校各官网公开栏目，非本应用发布",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 2.dp),
+                    )
+                }
+                if (filtered.isEmpty()) {
+                    item(key = "empty-campus") {
+                        TabEmpty(
+                            title = if (campusNotices.isEmpty()) "暂无通知" else "该来源暂无通知",
+                            body = if (campusNotices.isEmpty()) "下拉刷新试试。" else "换个来源看看。",
+                        )
+                    }
+                } else {
+                    items(filtered.size, key = { filtered[it].key }) { index ->
+                        val notice = filtered[index]
+                        CampusNoticeCard(
+                            modifier = Modifier.animateItem(placementSpec = null),
+                            notice = notice,
+                            onClick = { openCampusNotice(notice) },
+                        )
+                    }
+                }
+            }
+
             AnnouncementTab.Releases -> {
                 if (releases.isEmpty()) {
-                    item(key = "empty-releases") { TabEmpty("还没有更新日志", "发布新版本后会在这里留下更新记录。") }
+                    item(key = "empty-releases") { TabEmpty("还没有更新公告", "发布新版本后会在这里留下更新记录。") }
                 } else {
                     items(releases.size, key = { releases[it].key }) { index ->
                         val release = releases[index]
@@ -238,21 +355,16 @@ fun AnnouncementScreen(onBack: () -> Unit) {
 
 @Composable
 private fun AnnouncementTabs(
+    tabs: List<AnnouncementTab>,
     selected: AnnouncementTab,
     onSelect: (AnnouncementTab) -> Unit,
-    unreadNotices: Int,
-    unreadReleases: Int,
+    unreadOf: (AnnouncementTab) -> Int,
 ) {
     if (LocalAppleStyle.current) {
         AppleSegmentedControl(
-            options = listOf(
-                tabLabel(AnnouncementTab.Notices.label, unreadNotices),
-                tabLabel(AnnouncementTab.Releases.label, unreadReleases),
-            ),
-            selectedIndex = if (selected == AnnouncementTab.Notices) 0 else 1,
-            onSelect = { index ->
-                onSelect(if (index == 0) AnnouncementTab.Notices else AnnouncementTab.Releases)
-            },
+            options = tabs.map { tabLabel(it.label, unreadOf(it)) },
+            selectedIndex = tabs.indexOf(selected).coerceAtLeast(0),
+            onSelect = { index -> tabs.getOrNull(index)?.let(onSelect) },
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(vertical = 2.dp),
@@ -263,20 +375,47 @@ private fun AnnouncementTabs(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
             .padding(vertical = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        tabs.forEach { target ->
+            FilterChip(
+                selected = selected == target,
+                onClick = { onSelect(target) },
+                label = { Text(tabLabel(target.label, unreadOf(target))) },
+            )
+        }
+    }
+}
+
+/** 来源筛选条：第一枚「全部」，后面是已勾选来源。只影响当前列表，不改抓取与未读。 */
+@Composable
+private fun SourceFilterRow(
+    sources: List<Pair<String, String>>,
+    selected: String?,
+    onSelect: (String?) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         FilterChip(
-            selected = selected == AnnouncementTab.Notices,
-            onClick = { onSelect(AnnouncementTab.Notices) },
-            label = { Text(tabLabel(AnnouncementTab.Notices.label, unreadNotices)) },
+            selected = selected == null,
+            onClick = { onSelect(null) },
+            label = { Text("全部") },
         )
-        FilterChip(
-            selected = selected == AnnouncementTab.Releases,
-            onClick = { onSelect(AnnouncementTab.Releases) },
-            label = { Text(tabLabel(AnnouncementTab.Releases.label, unreadReleases)) },
-        )
+        sources.forEach { (id, label) ->
+            FilterChip(
+                selected = selected == id,
+                onClick = { onSelect(id) },
+                label = { Text(label) },
+            )
+        }
     }
 }
 
@@ -343,6 +482,58 @@ private fun NoticeCard(
     }
 }
 
+/**
+ * 校园通知卡片（2026-12-29 改版）：只列来源、日期、标题，点击进独立详情页看正文。
+ * 不在列表里展开正文——正文较长、带表格，放在二级页才排得开。
+ */
+@Composable
+private fun CampusNoticeCard(
+    modifier: Modifier = Modifier,
+    notice: CampusNotice,
+    onClick: () -> Unit,
+) {
+    AppCard(
+        modifier = modifier,
+        onClick = onClick,
+        onClickLabel = "查看通知",
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            UnreadDot(visible = notice.unread)
+            SourceBadge(notice.sourceLabel)
+            Text(
+                text = CampusNoticeRules.formatDate(notice.publishedAt),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = notice.title,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** 来源标签（教务处 / 创新创业学院 …）。 */
+@Composable
+internal fun SourceBadge(label: String) {
+    Text(
+        text = label,
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier
+            .clip(RoundedCornerShape(4.dp))
+            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+    )
+}
+
 @Composable
 private fun ReleaseCard(
     modifier: Modifier = Modifier,
@@ -358,7 +549,7 @@ private fun ReleaseCard(
     AppCard(modifier = modifier, contentPadding = PaddingValues(0.dp)) {
         ExpandableHeader(
             expanded = expanded,
-            onClickLabel = if (expanded) "收起 v${release.version} 更新日志" else "展开 v${release.version} 更新日志",
+            onClickLabel = if (expanded) "收起 v${release.version} 更新公告" else "展开 v${release.version} 更新公告",
             onToggle = onToggle,
         ) {
             Row(

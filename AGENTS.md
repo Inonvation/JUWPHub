@@ -103,9 +103,9 @@ Get-ChildItem -Recurse -Include *.md,*.kt | Select-String -Pattern '<旧说法>'
 | Kotlin | **2.5.0**（compose / serialization 同版本；KSP `2.3.16`） |
 | SDK 档位 | minSdk **31** / compileSdk **37.1** / targetSdk **36**（Android 12+）。compileSdk 37.1 是 Glasmio 0.1.7 AAR 的 `minCompileSdk` 下限；本机需装 `platforms/android-37.1`。Android 12/12L 上 Glasmio 强制关闭 Liquid Glass、强制降低透明度并首次启动弹一次兼容提示 |
 | AndroidX core | **1.20.0**（compileSdk 37.1 后可升，旧的 1.18 上限已解除） |
-| Room | **2.8.5**（KSP 2.3.16 / Kotlin 2.5；DB 仍 v22，不动迁移） |
+| Room | **2.8.5**（KSP 2.3.16 / Kotlin 2.5；DB v23） |
 | 仿 iOS 主题 | Glasmio 0.1.7（`glasmio-ui`，Apache-2.0）+ capsule 2.1.3；`GlasmioTheme` 接入 `JuwRoot`；苹果风功能图标用 SF Symbols 子集（171 个 HugeIcons → 145 个 SF 符号，约 1.0MB，`scripts/trim-sf-symbols.ps1` 裁剪；不打包 SF Pro 字体）；许可见 `THIRD_PARTY_NOTICES.md` 与 `third_party/` |
-| Room DB | **v22**。表：`courses`（`kind` / `remark` / `timetableId`）· `time_slots` · `semester_config` · `timetables`（`term` 记数据学期）· `scores` · `scholar_groups` / `scholar_courses` · `ykt_turnovers`（`fromAccount` / `accType`）· `notes` · `homework` · `power_readings`（`roomName` 显示房号 / `roomId` 平台数字 id）· `textbooks` · `ride_records` · `course_selections` · `inbox_messages` · `date_overrides` · `curriculum_courses` · `kqcx_orders`（主键是业务键）· `announcement_notices` / `announcement_releases` / `announcement_meta`（只增不删）。逐表版本与口径见各 `design/` §4.x 与 `.agents/rules/README.md`。迁移逐级 `ALTER TABLE` / `CREATE TABLE`，**禁止**改 destructive；实体 `@Index` 必须与迁移 `CREATE INDEX` 对齐；**实体带 Kotlin 默认值的列，迁移建表必须写 `DEFAULT`**（已踩：remark / roomName / 教材展示列） |
+| Room DB | **v23**。表：`courses`（`kind` / `remark` / `timetableId`）· `time_slots` · `semester_config` · `timetables`（`term` 记数据学期）· `scores` · `scholar_groups` / `scholar_courses` · `ykt_turnovers`（`fromAccount` / `accType`）· `notes` · `homework` · `power_readings`（`roomName` 显示房号 / `roomId` 平台数字 id）· `textbooks` · `ride_records` · `course_selections` · `inbox_messages` · `date_overrides` · `curriculum_courses` · `kqcx_orders`（主键是业务键）· `announcement_notices` / `announcement_releases` / `announcement_meta`（只增不删）· `campus_notices`（主键 `<来源>|<文章>`）。逐表版本与口径见各 `design/` §4.x 与 `.agents/rules/README.md`。迁移逐级 `ALTER TABLE` / `CREATE TABLE`，**禁止**改 destructive；实体 `@Index` 必须与迁移 `CREATE INDEX` 对齐；**实体带 Kotlin 默认值的列，迁移建表必须写 `DEFAULT`**（已踩：remark / roomName / 教材展示列） |
 | 作息表 | **11 小节**（每节 40 分钟，大节内 5 分钟、大节之间 20 分钟换教室），见 DESIGN §3.5 |
 | 课表网格 | 行号 = **小节号 1–11**（不是大节号）；`Course.startSection/endSection` 也是小节号 |
 | HugeIcons | `com.github.rikkahub:hugeicons-compose:1.4`（**JitPack**，**`isTransitive = false`**）。**不要**写 `me.rerere:hugeicons-compose:1.0.0`（Maven Central 不存在）；不要打开传递依赖（只用它的图标 AAR，打开会把它那一套 compose / core 版本带进来，与项目的版本边界打架） |
@@ -296,7 +296,7 @@ MainActivity
 
 domain/       纯 JVM 逻辑：课程/作息/学期/成绩/考试/调课差异/笔记作业/单车/水控/AI prompt/
               问渠规则/天气/百宝箱/报修/选课（按主题分文件，单测在 app/src/test）
-data/local    Room v22（表清单见「工程实况」；迁移只加不删，实体索引必须与迁移对齐）
+data/local    Room v23（表清单见「工程实况」；迁移只加不删，实体索引必须与迁移对齐）
 data/repo     ScheduleRepository（备份模型在 ScheduleBackup）+ 各业务 Repository / Sync
 data/prefs    DataStore 显示偏好（DisplayPrefsStore + 按功能拆出的扩展文件）
 data/net      共享 OkHttp（AppHttp）+ VPN / 代理闸门（NetworkGuard / VpnGuardInterceptor）

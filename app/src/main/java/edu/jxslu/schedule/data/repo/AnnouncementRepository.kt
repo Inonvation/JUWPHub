@@ -102,6 +102,16 @@ class AnnouncementRepository(
         dao.markAllReleasesRead(now)
     }
 
+    /** 只清软件公告页签的未读（顶栏「全部已读」按当前页签分发）。 */
+    suspend fun markNoticesRead(now: Long) {
+        dao.markAllNoticesRead(now)
+    }
+
+    /** 只清更新公告页签的未读。 */
+    suspend fun markReleasesRead(now: Long) {
+        dao.markAllReleasesRead(now)
+    }
+
     /**
      * 本次冷启动要逐条确认的队列：当前安装版本的未读日志（升级后看「本次更新内容」）
      * 排最前，随后是全部未读公告（旧→新）。更高版本、历史版本日志不弹窗。

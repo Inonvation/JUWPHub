@@ -19,6 +19,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -134,6 +135,7 @@ import edu.jxslu.schedule.ui.common.ResumedTickerEffect
 import edu.jxslu.schedule.ui.common.AppCardRow
 import edu.jxslu.schedule.ui.common.AppCardDefaults
 import edu.jxslu.schedule.ui.announcement.AnnouncementEntryButton
+import edu.jxslu.schedule.ui.announcement.CampusNoticeTodayRow
 import edu.jxslu.schedule.ui.common.AppHaptics
 import edu.jxslu.schedule.ui.common.AppConfirmDialog
 import edu.jxslu.schedule.ui.common.AppNoticeVisuals
@@ -400,7 +402,13 @@ fun TodayScreen(
     // 公告未读数：进程级 AnnouncementCenter 的 Room 快照；null（首帧未到）按 0 显示角标。
     val announcementCenter = remember(context) { Graph.announcementCenter(context) }
     val announcementSnapshot by announcementCenter.snapshot.collectAsStateWithLifecycle()
-    val announcementUnread = announcementSnapshot?.unreadCount ?: 0
+    // 校园通知（2026-12-29）：未读同样计入铃铛角标；关闭「显示校园通知」时快照里已按 0 算。
+    val campusNoticeRepo = remember(context) { Graph.campusNoticeRepository(context) }
+    val campusNoticeSnapshot by campusNoticeRepo.snapshot.collectAsStateWithLifecycle(initialValue = null)
+    val announcementUnread = (announcementSnapshot?.unreadCount ?: 0) +
+        (campusNoticeSnapshot?.unreadCount ?: 0)
+    // 打开应用时前台节流刷新一次（30 分钟窗口由仓库自己判），否则角标永远是旧数据。
+    LaunchedEffect(Unit) { campusNoticeRepo.refreshIfStale() }
     var updateDetailsManifest by remember { mutableStateOf<UpdateManifest?>(null) }
     val openUpdateDetails: () -> Unit = {
         availableUpdate?.let { updateDetailsManifest = it }
@@ -1332,6 +1340,7 @@ private fun TodayEmptyContent(
             onOpenInbox = onOpenInbox,
             onOpenRepair = onOpenRepair,
         )
+        CampusNoticeTodayRow()
         Spacer(Modifier.height(16.dp))
     }
 }
@@ -1567,11 +1576,16 @@ private fun TodayContent(
             // 报修状态行内置（在途优先 / 3 天内完成，原独立报修卡并入，同轮删除）。
             // 放在作业卡之后：与作业同属「顺带看一眼」，不抢课程区的位置。
             item(key = "inbox") {
-                InboxTodayCard(
-                    repair = repair,
-                    onOpenInbox = onOpenInbox,
-                    onOpenRepair = onOpenRepair,
-                )
+                // 校园通知提醒行（2026-12-29）紧贴收件箱卡下方，由设置里的开关决定出不出现；
+                // 和收件箱卡同处一个 item 用 Column 间距对齐，避免不显示时留下一条空档。
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    InboxTodayCard(
+                        repair = repair,
+                        onOpenInbox = onOpenInbox,
+                        onOpenRepair = onOpenRepair,
+                    )
+                    CampusNoticeTodayRow()
+                }
             }
         }
 

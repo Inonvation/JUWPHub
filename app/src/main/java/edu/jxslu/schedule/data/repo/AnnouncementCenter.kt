@@ -189,6 +189,18 @@ class AnnouncementCenter(
         clearPopupQueue()
     }
 
+    /** 公告页「全部已读」在软件公告页签：只清公告，弹窗队列一并收起。 */
+    suspend fun markNoticesRead() {
+        repository.markNoticesRead(wallMillis())
+        clearPopupQueue()
+    }
+
+    /** 公告页「全部已读」在更新公告页签：只清版本日志。 */
+    suspend fun markReleasesRead() {
+        repository.markReleasesRead(wallMillis())
+        clearPopupQueue()
+    }
+
     private fun clearPopupQueue() {
         synchronized(popupLock) {
             popupItems = emptyList()
