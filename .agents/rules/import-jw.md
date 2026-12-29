@@ -254,9 +254,22 @@
   `syncCurrentTimetableToDate` 的目标仍是基线就保持用户选择（冷启动 5 秒后那次也不切回），
   目标变了（新学期开学 / 教务当前学期变了）才接管。升级无基线时当前 term 晚于自动目标
   （提前看下学期）保留，其余按原规则。
-- **变动检测的目标是 term 最大的那张课表**（`repo.latestTermTimetable()`，不是当前课表）。
-  同一 term 有复制表时取 id 最小的那张（`timetableByTerm` 同口径）——否则检测目标在两张表
-  之间跳，每轮都按「首跑」重建基线、永远报不出差异。
+- **变动检测的目标是 term 最大的那张完整课表**（`repo.latestCompleteTimetable()`，不是当前
+  课表、也不是 `latestTermTimetable()`）：2026-12-29 修——下学期「只有实验课」的阶段课表
+  一建出来就是 term 最大的那张，按 term 选目标会把检测与基线全占走，本学期的调课从此
+  检不到（用户报障：教务已把课调到 78 节，本地还是 34 节，刷新提示「课表无变动」）。
+  `latestCompleteTimetable` 只认有理论课的表（`ScheduleSync.pickCheckTarget`）；同一 term
+  有复制表时取 id 最小的那张（`timetableByTerm` 同口径）——否则检测目标在两张表之间跳，
+  每轮都按「首跑」重建基线、永远报不出差异。`latestTermTimetable()` 只剩新学期探测在用。
+- **阶段课表不占基线、不当目标**（2026-12-29）：`refreshBaselineFromDb` 对「只有实验课」的
+  表（`ScheduleSync.isStagedLabOnly`：理论 0 门、实验 ≥1 门）直接 return，基线继续跟着上一个
+  完整课表走。别把这条删掉：`publishLabOnly` 走 `importParsedCourses` 收口，没这条就会把
+  基线重建到阶段表上，下次检查又按「首跑」重建、差异被吞。归档结尾的基线指向也改用
+  `latestCompleteTimetable()`。
+- **已坏状态自愈**（2026-12-29）：`check` 发现基线只装实验课、又不属于检测目标（旧版本被
+  阶段表抢走过的基线）时，先按目标课表的本地课表 `refreshBaselineFromDb` 重建一次，本轮照常
+  比对；这一轮的基线是本地课表不是教务快照，**REMOVED 不自动并**（可能是用户自己加的课），
+  落待处置缓存交用户确认，MODIFIED / ADDED 照常自动并。
 - **处置页按缓存里的 `timetableId` 合并**：检测目标可能不是当前课表，`belongsToCurrent`
   那套判定已删，拦的是「那张表已被删除」。合并要传 `applyScheduleChanges(..., timetableId)`，
   冲突判定读 `repo.observeCoursesFor(targetId)`，别退回 `repo.courses`（当前课表）。
@@ -271,7 +284,9 @@
   可信 = **理论课表已出**：补全同一张表（不覆盖用户改过的实验课）或新建，以理论+实验
   本次全量写基线，入箱 `schedule|term|<term>`（沿用旧键，老消息原地刷新）、通知
   「XX理论课表已出」。**完整之后**的差异才算调课；`ScheduleSync.check` 对阶段课表直接
-  跳过（基线属于该表且只有实验课、库里也无理论课）。实验页不可信时 Failed，不推进阶段。
+  跳过（目标选择只认有理论课的表，见上）。补全（`completeStagedTerm`）时基线不归阶段表，
+  拿**库里现有课表**当底与本次教务全量比：只并 ADDED / MODIFIED、不并 REMOVED（阶段表里
+  本次教务没有的行可能是用户加的，也可能是教务删掉的实验课；自动删会静默丢课），再以本次全量写基线。实验页不可信时 Failed，不推进阶段。
 - **失败原因要带类型**（`FetchResult.Failed.kind`：`TermNotOpen` / `PageUnreliable` / `Network`）。
   探测靠它区分「教务还没开放这一学期」（正常空态，静默）与「页面结构变了」（失败，下轮重试）。
   别再退回字符串比对。实测：请求下拉外的学期（如 `2019-2020-1`）返回完整网格但**无选中项**；
@@ -304,8 +319,9 @@
   见下）、检查首跑（不通知）。照抄考试链（「上次抓到什么」）会让差异永远消失。基线只存
   Theory+Lab（教务抓不到考试）。
   **基线是单快照**：整批归档建了多张表之后，必须显式 `refreshBaselineFromDb`
-  指向 term 最大的那张（`archive` 结尾有这一步），否则最后写入的历史学期会抢走基线，
-  第一次检测就整表报「教务删除」。
+  指向 term 最大的那张完整课表（`archive` 结尾有这一步，2026-12-29 起用
+  `latestCompleteTimetable`），否则最后写入的历史学期或阶段课表会抢走基线，
+  第一次检测就整表报「教务删除」或干脆报不出差异。阶段课表不推基线（见上）。
   **基线只装教务口径的条目**（2026-10-07 复核补）：
   - 合并路径的推进 = 旧基线套用已应用的改动（`ScheduleDiff.baselineAfter`），**不是**
     拿写库后的课表整体重建——重建会把手动添加 / AI 调课加进来的本机条目塞进基线，
@@ -349,6 +365,9 @@
   true，标记 `schedule_alert_forced_on` 落盘后不再覆盖——用户之后自己关掉仍然有效。
   差异入箱改**静默**（`silent = true`，不点红点、消息保留）；合并留痕存差异明细
   （`AiApplyRecord.changes`），「调课记录」点开记录弹明细面板（卡片与处置页同源）。
+  收件箱消息与系统通知的落点按事实走（2026-12-30）：自动合并落了记录 →
+  `AI_HISTORY` + `focusItemId = 记录 id`（`CheckResult.Ok.recordId`，进页自动展开该条明细）；
+  只剩冲突待确认 → `SCHEDULE_CHANGES` 处置页。别一律落处置页——自动合并后待处置缓存是空的。
 - **手动快速检测**（2026-11-18，课表页顶栏刷新图标 → `WeekViewModel.quickCheck`）：顺序跑
   `ScheduleSync.check(force = true)`（理论 + 实验）、`ExamSync.sync(force = true)`（考试安排）、
   `ScheduleTermImport.probeNextTerm(force = true)`（下一学期是否已出），**三条链都带 force**

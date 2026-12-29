@@ -66,6 +66,18 @@
   （2026-10-21 二次修正：只数待办类会出现「今日 1 条」却铺着 5 行的矛盾，数字必须和列表对得上）。
   **课表变动（`SCHEDULE_CHANGE`）自 2026-12-11 起也走静默**：差异已由检测链自动并进课表，
   它不再是「等你处理」的待办；消息保留、正文写已合并几处，只有冲突组才需要去处置页。
+  **落点按事实走**（2026-12-30 用户报障）：自动合并成功（`ScheduleSync.check` 落了调课记录）
+  → `route = AI_HISTORY` + `focusItemId = 记录 id`，点消息直达「调课记录」并自动展开那条的
+  明细弹窗（`AiHistoryScreen(focusRecordId=)`，`SubpageActivity` 用 `toLongOrNull` 解析）；
+  只剩冲突待确认（没落库记录、`recordId == null`）→ 仍落 `SCHEDULE_CHANGES` 处置页。
+  别退回一律落处置页：自动合并后待处置缓存是空的，落过去只有空态，用户看不到改了什么。
+  系统通知（`ScheduleAlertReminder`）同一口径，`focusItemId` 经免扰队列的
+  `PendingLaunch.focusItemId` 原样重建，别漏。
+  **旧消息（2026-12-30 前入箱、route 仍是处置页的）点开时现算**：`ui/inbox/InboxLanding.kt`
+  的 `inboxLanding` 按去重键指纹（`schedule|<fingerprintOf(changes)>`）回查调课记录里
+  `source = detect` 且 `changes` 指纹相同的记录，命中就直达 `AI_HISTORY` + 该记录 id；
+  纯冲突轮 / 混合轮 / 记录已轮换掉都匹配不到，仍落处置页。收件箱页与今日页收件箱卡
+  共用这一份，别各自写一套路由解析。指纹算法改了这条回查会静默失效（`InboxLandingTest` 钉住）。
   落点：快趣 → `KVCX`（本机骑行记录），胖乖 → `WATER`，趣智 → `QZXY`，
   U净 → `UJING_HISTORY`（历史账单），一卡通两笔与电费 → `CAMPUS_STATEMENT` / `POWER_BILL`。
   挂点：充值在 `CampusCardViewModel.markArrived`（三路到账判定收口，键 = `startedAt`）；

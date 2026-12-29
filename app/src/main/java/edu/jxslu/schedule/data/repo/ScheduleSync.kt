@@ -22,6 +22,8 @@ import edu.jxslu.schedule.domain.ScheduleChangeRow
 import edu.jxslu.schedule.domain.ScheduleCourseRow
 import edu.jxslu.schedule.domain.ScheduleDiff
 import edu.jxslu.schedule.domain.SchedulePendingChanges
+import edu.jxslu.schedule.domain.TermNaming
+import edu.jxslu.schedule.domain.Timetable
 import edu.jxslu.schedule.domain.scheduleApplySummary
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -119,6 +121,11 @@ class ScheduleSync(
             val changes: List<ScheduleDiff.Change>,
             val repeated: Boolean,
             val leftover: Int = 0,
+            /**
+             * 本轮自动合并写下的「调课记录」id（`AiApplyRecord.id`，2026-12-30）：收件箱 /
+             * 通知据此直达那条记录并展开明细。null = 本轮没有落库记录（无差异 / 全冲突待确认）。
+             */
+            val recordId: Long? = null,
         ) : CheckResult
 
         data object Skipped : CheckResult
@@ -240,19 +247,16 @@ class ScheduleSync(
             }
         }
 
-        // 检测目标 = **term 最大的那张课表**，不是「当前课表」（2026-11-19 改）：
+        // 检测目标 = **term 最大的完整课表**，不是「当前课表」（2026-11-19 改，2026-12-29 修）：
         // 新学期课表由探测自动建出来之后，后续教务继续排课 / 改课要继续以差异报出来；
         // 而用户此刻可能正翻看历史学期的课表。基线是单快照，也只跟着这张表走。
-        val timetable = repo.latestTermTimetable() ?: return CheckResult.Skipped
+        // 「只有实验课」的阶段课表（实验先出、理论未出）不是完整课表，不当检测目标——
+        // 否则下学期实验课表一出，本学期的调课就再也检不到（2026-12-29 用户报障）。
+        val timetable = repo.latestCompleteTimetable() ?: return CheckResult.Skipped
         val ttId = timetable.id
         // 学期是唯一钥匙（抓取 URL 与基线对齐都靠它）：旧课表没有学期号就不检查，不猜
         val term = timetable.term?.takeIf { JwUrls.TERM_PATTERN.matches(it) }
             ?: return CheckResult.Skipped
-        // 实验课表先出、理论课表未出的阶段快照还不是完整课表：不参与差异比对，
-        // 否则理论课公布时整表会被算成「新增」并记为调课（补全由 probeNextTerm 负责）。
-        if (awaitingTheory(repo.loadScheduleBaseline(), ttId, term, repo.observeCoursesFor(ttId).first())) {
-            return CheckResult.Ok(term = term, changes = emptyList(), repeated = false)
-        }
 
         val fetchResult = fetch(term)
         val ok = fetchResult as? FetchResult.Ok ?: return CheckResult.Failed((fetchResult as FetchResult.Failed).reason)
@@ -266,7 +270,16 @@ class ScheduleSync(
             return CheckResult.Ok(term = term, changes = emptyList(), repeated = false)
         }
 
-        val baseline = repo.loadScheduleBaseline()
+        var baseline = repo.loadScheduleBaseline()
+        // 已坏状态自愈（2026-12-29）：旧版本建「只有实验课」的阶段课表时把基线也重建成了自己，
+        // 基线从此不属于检测目标——每次检查都走「首跑」重建基线，真实差异被永久吞掉。
+        // 认出这种基线（只装实验课、又不属于目标课表）就按目标课表的本地课表重建一次，
+        // 本轮照常比对；重建的基线含本机加的课，删除类差异不自动并（见 autoIndexes）。
+        val recovered = baseline.timetableId != ttId && isStagedLabOnly(baseline.courses.map { it.toCourse() })
+        if (recovered) {
+            repo.refreshBaselineFromDb(ttId)
+            baseline = repo.loadScheduleBaseline()
+        }
         if (baseline.timetableId != ttId || baseline.term != term) {
             // 首跑 / 换课表 / 换学期：只建基线不通知，防整表刷屏（同 ExamSync 闸门）
             repo.saveScheduleBaseline(ttId, term, ok.result.courses)
@@ -304,7 +317,11 @@ class ScheduleSync(
         // 节课）就整组不并，留给处置页手动确认。
         val current = repo.observeCoursesFor(ttId).first()
         val autoIndexes = ScheduleDiff.group(changes)
-            .filter { group -> group.indexes.none { ScheduleDiff.isConflicted(changes[it], current) } }
+            .filter { group ->
+                group.indexes.none { ScheduleDiff.isConflicted(changes[it], current) } &&
+                    // 恢复轮的基线是本地课表（不是教务快照）：REMOVED 可能是用户自己加的课，不自动删
+                    !(recovered && group.changes.any { it.kind == ScheduleDiff.ChangeKind.REMOVED })
+            }
             .flatMap { it.indexes }
             .toSet()
         val report = if (autoIndexes.isEmpty()) {
@@ -331,11 +348,14 @@ class ScheduleSync(
 
         val appliedGroups = ScheduleDiff.group(applied).size
         val leftoverGroups = ScheduleDiff.group(leftover).size
+        var recordId: Long? = null
         if (report != null && applied.isNotEmpty()) {
             // 留痕（DESIGN §4.17 / §4.39）：真正落库才记一条，存明细供「调课记录」点开看
+            val id = nowMillis()
+            recordId = id
             history.append(
                 AiApplyRecord(
-                    id = nowMillis(),
+                    id = id,
                     source = AiApplyRecord.SOURCE_DETECT,
                     appliedCourses = report.applied,
                     appliedGroups = appliedGroups,
@@ -352,6 +372,9 @@ class ScheduleSync(
         if (!repeated) {
             // 收件箱留痕（DESIGN §4.38）：**静默投递**——课表已经改好了，这是可回查的
             // 事实，不是待办，不点红点（2026-12-11 用户口径）；消息本身保留在收件箱里
+            // 落点（2026-12-30 用户报障）：自动合并成功后待处置缓存是空的，落处置页只有空态；
+            // 真正改了什么在「调课记录」那条记录里——有落库记录就直达并展开它的明细弹窗，
+            // 没并进去（全是冲突待确认）才落处置页。
             inbox.post(
                 kind = InboxKind.SCHEDULE_CHANGE,
                 dedupeKey = InboxKeys.SCHEDULE_PREFIX + fingerprint,
@@ -362,7 +385,8 @@ class ScheduleSync(
                     "教务课表检测到 $appliedGroups 处差异，已自动并入课表" +
                         if (leftover.isNotEmpty()) "；另有 $leftoverGroups 处待确认。" else "。"
                 },
-                route = SubpageScreen.SCHEDULE_CHANGES.name,
+                route = if (recordId != null) SubpageScreen.AI_HISTORY.name else SubpageScreen.SCHEDULE_CHANGES.name,
+                focusItemId = recordId?.toString(),
                 silent = true,
             )
         }
@@ -371,6 +395,7 @@ class ScheduleSync(
             changes = applied,
             repeated = repeated,
             leftover = leftoverGroups,
+            recordId = recordId,
         )
     }
 
@@ -432,22 +457,29 @@ class ScheduleSync(
         }
 
         /**
-         * 目标学期是否处于「实验课表已出、理论课表未出」的阶段：基线属于这张表且只有实验课，
-         * 库里也还没有理论课。满足时不参加差异比对——这一阶段的基线只是实验课快照，
-         * 理论课公布时由新学期探测走补全，不走调课。
+         * 「只有实验课」的阶段课表（2026-12-24 分阶段发布）：实验课表先出、理论课表未出时
+         * 建的那张快照。它不参加差异比对、不当检测目标、也不占基线（基线只跟完整课表走）；
+         * 理论课表公布后由 `ScheduleTermImport.probeNextTerm` 补全成完整课表。
          *
-         * 用基线而不是额外的发布标记：老版本已经误建的「只有实验课」课表也符合这个形态，
-         * 升级后可直接被识别，不必迁移数据。用户只在库里删光理论课时基线仍有理论课，不误判。
+         * 只看库里这张表有没有理论课（实验 ≥1 门、理论 0 门），不看基线归属——阶段表本来
+         * 就不该拥有基线（2026-12-29 修：此前要求基线属于这张表，基线被抢走后判定就失效）。
          */
-        internal fun awaitingTheory(
-            baseline: ScheduleBaselineStore.Snapshot,
-            timetableId: Long,
-            term: String,
-            current: List<Course>,
-        ): Boolean =
-            baseline.timetableId == timetableId &&
-                baseline.term == term &&
-                baseline.courses.none { it.kind == CourseKind.Theory.name } &&
-                current.none { it.kind == CourseKind.Theory }
+        internal fun isStagedLabOnly(courses: List<Course>): Boolean =
+            courses.none { it.kind == CourseKind.Theory } && courses.any { it.kind == CourseKind.Lab }
+
+        /**
+         * 变动检测的目标：带学期号的课表里 term 最大、且是**完整课表**（有理论课）的那张。
+         * 同 term 取 id 最小的（与 `timetableByTerm` 同口径，复制品不参与自动链）。
+         * 阶段课表（[isStagedLabOnly]）没有理论课，不是可比的完整课表，直接跳过。
+         */
+        internal fun pickCheckTarget(candidates: List<Pair<Timetable, List<Course>>>): Timetable? =
+            candidates
+                .filter { TermNaming.sortKey(it.first.term) != null }
+                .sortedWith(
+                    compareByDescending<Pair<Timetable, List<Course>>> { TermNaming.sortKey(it.first.term) }
+                        .thenBy { it.first.id },
+                )
+                .firstOrNull { (_, courses) -> courses.any { it.kind == CourseKind.Theory } }
+                ?.first
     }
 }

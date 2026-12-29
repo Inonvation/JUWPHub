@@ -453,7 +453,12 @@ class SubpageActivity : ComponentActivity() {
                 onOpenHistory = { SubpageActivity.start(this, SubpageScreen.AI_HISTORY) },
             )
             SubpageScreen.AI_SETTINGS -> AiSettingsScreen(onBack = onBack)
-            SubpageScreen.AI_HISTORY -> AiHistoryScreen(onBack = onBack)
+            // focusItemId 对 AI_HISTORY 复用为「进页即展开的调课记录 id」（2026-12-30）：
+            // 收件箱 / 通知的「课表已自动更新」直达本次合并记录并展开明细弹窗
+            SubpageScreen.AI_HISTORY -> AiHistoryScreen(
+                onBack = onBack,
+                focusRecordId = focusItemId?.toLongOrNull(),
+            )
             SubpageScreen.INBOX -> InboxScreen(onBack = onBack)
             SubpageScreen.ANNOUNCEMENTS -> AnnouncementScreen(
                 onBack = onBack,
@@ -623,7 +628,8 @@ class SubpageActivity : ComponentActivity() {
         /**
          * [focusItemId] 的复用面（各页自解释，解析代码在各 Screen）：
          * SHORTCUTS = 打开后直接展开该条目的编辑弹层（Snackbar「去设置」的就近修正闭环）；
-         * RIDE = 进页即定位的车号（2026-09-29）；SELECTION_CENTER = 直达轮次 id（2026-10-01）。
+         * RIDE = 进页即定位的车号（2026-09-29）；SELECTION_CENTER = 直达轮次 id（2026-10-01）；
+         * AI_HISTORY = 进页即展开的调课记录 id（2026-12-30，收件箱 / 通知直达本次合并记录）。
          *
          * [courseName] / [itemId] 只对笔记·作业的二级页生效（DESIGN §3.11）：
          * 前者是归属课程名（课程库 → 课程列表的必带参数），后者是条目 id（0 = 新建）。

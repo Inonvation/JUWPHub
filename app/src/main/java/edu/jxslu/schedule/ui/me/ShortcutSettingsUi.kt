@@ -166,7 +166,13 @@ private fun drawableToBitmap(drawable: Drawable): Bitmap {
     return bitmap
 }
 
-/** 条目行：图标 + 名称 + 目标摘要；右侧上移/下移调序，点行进编辑弹层。 */
+/**
+ * 条目行：图标 + 名称 + 目标摘要；右侧上移/下移调序，点行进编辑弹层。
+ *
+ * 与同区「在今日页显示」「添加快捷方式」同一套设置行网格（2026-12-30）：
+ * 图标槽 30dp + 12dp 间距 = 42dp 行首缩进（`settingsRow(42)`，苹果风分割线起点一致），
+ * 行高 = 48dp 按钮触达区 + 上下 4dp = 56dp（与 `SettingItem` 的 `SettingsRowMinHeight` 同高）。
+ */
 @Composable
 internal fun ShortcutRow(
     item: ShortcutItem,
@@ -177,12 +183,14 @@ internal fun ShortcutRow(
 ) {
     Row(
         modifier = Modifier
-            .settingsRow(38)
+            .settingsRow(42)
             .fillMaxWidth()
-            .padding(vertical = 6.dp),
+            .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ShortcutIcon(item, Modifier.size(26.dp))
+        Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) {
+            ShortcutIcon(item, Modifier.size(26.dp))
+        }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(

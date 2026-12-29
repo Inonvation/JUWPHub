@@ -47,7 +47,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import edu.jxslu.schedule.Graph
 import edu.jxslu.schedule.SubpageActivity
-import edu.jxslu.schedule.SubpageScreen
 import edu.jxslu.schedule.data.local.InboxMessageEntity
 import edu.jxslu.schedule.ui.common.AppCard
 import edu.jxslu.schedule.ui.common.AppConfirmDialog
@@ -95,10 +94,8 @@ fun InboxScreen(onBack: () -> Unit) {
 
     fun openMessage(msg: InboxMessageEntity) {
         scope.launch { repo.markRead(msg.id) }
-        val target = SubpageScreen.entries.firstOrNull { it.name == msg.route }
-        if (target != null) {
-            SubpageActivity.start(context, target, focusItemId = msg.focusItemId)
-        }
+        val landing = inboxLanding(context, msg) ?: return
+        SubpageActivity.start(context, landing.first, focusItemId = landing.second)
     }
 
     fun toggleSelected(id: Long) {

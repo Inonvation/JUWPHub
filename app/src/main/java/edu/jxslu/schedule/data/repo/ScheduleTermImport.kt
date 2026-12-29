@@ -263,8 +263,9 @@ class ScheduleTermImport(
                 repo.updateSemesterFor(targetId, SemesterConfig(startDate, weeks))
                 createdTerms += term
             }
-            // 基线是单快照：显式指向 term 最大的那张，别让最后写入的历史学期抢走
-            repo.latestTermTimetable()?.let { repo.refreshBaselineFromDb(it.id) }
+            // 基线是单快照：显式指向 term 最大的**完整**课表，别让最后写入的历史学期或
+            // 「只有实验课」的阶段课表抢走（2026-12-29）
+            repo.latestCompleteTimetable()?.let { repo.refreshBaselineFromDb(it.id) }
         }
 
         if (manual) {
@@ -344,7 +345,7 @@ class ScheduleTermImport(
         val latestTerm = latest.term?.takeIf { JwUrls.TERM_PATTERN.matches(it) }
             ?: return ProbeResult.Skipped("学期号无法推算下一学期")
         val latestCourses = repo.observeCoursesFor(latest.id).first()
-        val staged = ScheduleSync.awaitingTheory(repo.loadScheduleBaseline(), latest.id, latestTerm, latestCourses)
+        val staged = ScheduleSync.isStagedLabOnly(latestCourses)
         val target = if (staged) latestTerm else {
             TermNaming.next(latestTerm) ?: return ProbeResult.Skipped("学期号无法推算下一学期")
         }
@@ -447,7 +448,9 @@ class ScheduleTermImport(
     /**
      * 理论课表补进之前只有实验课的阶段课表。
      *
-     * 走 [ScheduleRepository.applyScheduleChanges] 的冲突规则逐条并入（保住用户改过的实验课），
+     * 阶段课表不占基线（基线只跟完整课表走，2026-12-29），所以拿**库里现有课表**当底与
+     * 本次教务全量比：只补新增（理论课）和教务改过的块，**不删**——阶段表里没出现在本次
+     * 教务里的行可能是用户自己加的（也可能是教务删掉的实验课），自动删就是静默丢课。
      * 不整表覆盖；完成后把基线写成本次教务两页的全量快照，之后 `check` 的差异才算调课。
      */
     private suspend fun completeStagedTerm(
@@ -456,18 +459,15 @@ class ScheduleTermImport(
         result: ScheduleSync.FetchResult.Ok,
     ): ProbeResult {
         val ttId = existing.id
-        val baseline = repo.loadScheduleBaseline()
         val current = repo.observeCoursesFor(ttId).first()
-        if (ScheduleSync.awaitingTheory(baseline, ttId, target, current)) {
-            val changes = ScheduleDiff.detect(baseline.courses.map { it.toCourse() }, result.result.courses)
-            val accepted = ScheduleDiff.group(changes)
-                .filter { group -> group.indexes.none { ScheduleDiff.isConflicted(changes[it], current) } }
-                .flatMap { it.indexes }
-                .toSet()
-            if (accepted.isNotEmpty()) {
-                val report = runCatching { repo.applyScheduleChanges(changes, accepted, ttId) }.getOrNull()
-                if (report == null) repo.mergeCourses(result.result.courses, ttId)
-            }
+        val changes = ScheduleDiff.detect(current, result.result.courses)
+        val accepted = changes.indices
+            .filter { changes[it].kind != ScheduleDiff.ChangeKind.REMOVED }
+            .filter { !ScheduleDiff.isConflicted(changes[it], current) }
+            .toSet()
+        if (accepted.isNotEmpty()) {
+            val report = runCatching { repo.applyScheduleChanges(changes, accepted, ttId) }.getOrNull()
+            if (report == null) repo.mergeCourses(result.result.courses, ttId)
         }
         // 完整后的基线 = 本次教务两页全量；不从库里重建，避免把用户改过的实验课当教务口径
         repo.saveScheduleBaseline(ttId, target, result.result.courses)

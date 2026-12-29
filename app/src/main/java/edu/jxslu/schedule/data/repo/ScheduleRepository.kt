@@ -782,6 +782,16 @@ class ScheduleRepository(
             ?.second
             ?.toDomain()
 
+    /**
+     * 变动检测的目标：term 最大、且是**完整课表**（有理论课）的那张（2026-12-29 修）。
+     *
+     * 不能直接用 [latestTermTimetable]：下学期「只有实验课」的阶段课表一建出来，它就是 term
+     * 最大的那张，检测目标与基线全被它占走，本学期的调课从此检不到（2026-12-29 用户报障）。
+     * 排序口径与 [latestTermTimetable] 一致（同 term 取 id 最小的那张）。
+     */
+    suspend fun latestCompleteTimetable(): Timetable? =
+        ScheduleSync.pickCheckTarget(allTimetables().map { it to getTimetableCourses(it.id) })
+
     suspend fun setTimetableTerm(id: Long, term: String) {
         db.timetableDao().getById(id)?.let { db.timetableDao().upsert(it.copy(term = term)) }
     }
@@ -1252,6 +1262,10 @@ class ScheduleRepository(
         val store = baselineStore ?: return
         val term = db.timetableDao().getById(timetableId)?.term.orEmpty()
         val courses = getTimetableCourses(timetableId).filter { it.kind != CourseKind.Exam }
+        // 「只有实验课」的阶段课表不占基线（2026-12-29）：基线是单快照、只跟完整课表走。
+        // 阶段表一旦把基线推进到自己身上，上一个完整学期的检测就会永远按「首跑」重建、
+        // 真实差异被吞掉（用户报障）。理论公布后由探测补全成完整课表，那时才推基线。
+        if (ScheduleSync.isStagedLabOnly(courses)) return
         // 写盘失败就**不要**清指纹与待处置差异：基线还停在旧版本，把差异清掉会让下一轮
         // 检查拿旧基线比对、把用户刚处理完的变动重新报一遍（合并时还会按旧指纹套到新课表上）。
         if (!store.save(ScheduleBaselineStore.snapshotOf(timetableId, term, courses, System.currentTimeMillis()))) {

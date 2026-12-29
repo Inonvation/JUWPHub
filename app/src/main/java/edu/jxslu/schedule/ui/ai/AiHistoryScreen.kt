@@ -31,6 +31,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -71,11 +72,14 @@ import java.time.format.DateTimeFormatter
  * 检测记录点开能看本次的变动卡片（2026-12-11）：明细存在记录里（`AiApplyRecord.changes`），
  * 不再需要用户回到处置页去猜当时改了什么。
  *
+ * [focusRecordId]（2026-12-30）：收件箱 / 通知的「课表已自动更新」带的记录 id，记录加载
+ * 到位后自动展开那一条的明细弹窗（只展开一次；记录已被轮换掉时停在列表，不报错）。
+ *
  * 列表观感与全 App 一致：`AppCard` + 16dp 横距。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AiHistoryScreen(onBack: () -> Unit) {
+fun AiHistoryScreen(onBack: () -> Unit, focusRecordId: Long? = null) {
     val context = LocalContext.current
     val viewModel: AiHistoryViewModel = viewModel(
         factory = AiHistoryViewModel.Factory(
@@ -92,6 +96,15 @@ fun AiHistoryScreen(onBack: () -> Unit) {
     var confirming by remember { mutableStateOf<AiApplyRecord?>(null) }
     // 点开的记录：非 null 时弹明细（只对存了变动明细的检测记录生效）
     var detail by remember { mutableStateOf<AiApplyRecord?>(null) }
+    // 定位只消费一次：用户关掉弹窗后不再自己弹回来（旋转屏幕也算消费过）
+    var focusHandled by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(focusRecordId, records) {
+        if (focusHandled || focusRecordId == null) return@LaunchedEffect
+        val target = records.firstOrNull { it.id == focusRecordId } ?: return@LaunchedEffect
+        focusHandled = true
+        // 与行上「可点开」同一判据：有变动明细或通知原文才有弹窗可展开
+        if (target.changes.isNotEmpty() || target.noticeText.isNotBlank()) detail = target
+    }
 
     OneShotNoticeEffect(
         notice = notice,

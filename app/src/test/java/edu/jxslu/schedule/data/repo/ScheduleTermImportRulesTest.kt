@@ -2,16 +2,18 @@ package edu.jxslu.schedule.data.repo
 
 import edu.jxslu.schedule.domain.Course
 import edu.jxslu.schedule.domain.CourseKind
-import edu.jxslu.schedule.domain.ScheduleCourseRow
+import edu.jxslu.schedule.domain.Timetable
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
  * 新学期分阶段发布规则（DESIGN §4.17）：
  * - 理论 0 门、实验有课只算「实验课表已出」；理论有课且实验页可信才算完整；
- * - 只有实验课、理论未出的阶段课表不进入差异比对，理论公布时走补全而不是调课。
+ * - 只有实验课、理论未出的阶段课表不进入差异比对、不当检测目标（2026-12-29 修：
+ *   此前按「term 最大」选目标，下学期实验课表一出，本学期的调课就再也检不到）。
  */
 class ScheduleTermImportRulesTest {
 
@@ -25,6 +27,15 @@ class ScheduleTermImportRulesTest {
         endSection = 4,
         weeks = setOf(1, 2, 3),
         kind = kind,
+    )
+
+    private fun timetable(id: Long, term: String?) = Timetable(
+        id = id,
+        name = "课表$id",
+        createdAt = 0,
+        sortOrder = 0,
+        slotsCustomized = false,
+        term = term,
     )
 
     @Test
@@ -70,62 +81,48 @@ class ScheduleTermImportRulesTest {
     @Test
     fun `只有实验课的阶段课表等待理论补全`() {
         val lab = lesson("实验课", CourseKind.Lab)
-        val baseline = ScheduleBaselineStore.Snapshot(
-            timetableId = 7,
-            term = "2026-2027-2",
-            courses = listOf(ScheduleCourseRow.of(lab)),
-        )
-
-        assertTrue(
-            ScheduleSync.awaitingTheory(
-                baseline = baseline,
-                timetableId = 7,
-                term = "2026-2027-2",
-                current = listOf(lab),
-            ),
-        )
+        assertTrue(ScheduleSync.isStagedLabOnly(listOf(lab)))
     }
 
     @Test
-    fun `基线或库里已有理论课就不再是阶段课表`() {
+    fun `有理论课或没有实验课就不是阶段课表`() {
         val lab = lesson("实验课", CourseKind.Lab)
         val theory = lesson("高等数学")
-        val labOnly = ScheduleBaselineStore.Snapshot(
-            timetableId = 7,
-            term = "2026-2027-2",
-            courses = listOf(ScheduleCourseRow.of(lab)),
-        )
-        val withTheory = ScheduleBaselineStore.Snapshot(
-            timetableId = 7,
-            term = "2026-2027-2",
-            courses = listOf(ScheduleCourseRow.of(lab), ScheduleCourseRow.of(theory)),
-        )
-
-        assertFalse(
-            ScheduleSync.awaitingTheory(withTheory, 7, "2026-2027-2", listOf(lab)),
-        )
-        assertFalse(
-            ScheduleSync.awaitingTheory(labOnly, 7, "2026-2027-2", listOf(lab, theory)),
-        )
+        assertFalse(ScheduleSync.isStagedLabOnly(listOf(lab, theory)))
+        assertFalse(ScheduleSync.isStagedLabOnly(listOf(theory)))
+        // 空表不是阶段课表（没有可补全的实验课），不能靠它跳过检测
+        assertFalse(ScheduleSync.isStagedLabOnly(emptyList()))
     }
 
     @Test
-    fun `基线不属于这张表或这个学期时不误判`() {
+    fun `下学期只有实验课时检测目标仍是本学期的完整课表`() {
         val lab = lesson("实验课", CourseKind.Lab)
-        val baseline = ScheduleBaselineStore.Snapshot(
-            timetableId = 8,
-            term = "2026-2027-2",
-            courses = listOf(ScheduleCourseRow.of(lab)),
-        )
+        val theory = lesson("高等数学")
+        val current = timetable(1, "2026-2027-1") to listOf(theory, lab)
+        val staged = timetable(6, "2026-2027-2") to listOf(lab)
 
-        assertFalse(ScheduleSync.awaitingTheory(baseline, 7, "2026-2027-2", listOf(lab)))
-        assertFalse(
-            ScheduleSync.awaitingTheory(
-                baseline.copy(timetableId = 7, term = "2026-2027-1"),
-                7,
-                "2026-2027-2",
-                listOf(lab),
-            ),
-        )
+        assertEquals(current.first, ScheduleSync.pickCheckTarget(listOf(current, staged)))
+    }
+
+    @Test
+    fun `term 最大的完整课表才是检测目标`() {
+        val old = timetable(1, "2026-2027-1") to listOf(lesson("高等数学"))
+        val newer = timetable(6, "2026-2027-2") to listOf(lesson("大学物理"))
+        assertEquals(newer.first, ScheduleSync.pickCheckTarget(listOf(old, newer)))
+    }
+
+    @Test
+    fun `同一学期有复制表时取 id 最小的那张`() {
+        val original = timetable(6, "2026-2027-2") to listOf(lesson("大学物理"))
+        val copy = timetable(9, "2026-2027-2") to listOf(lesson("大学物理"))
+        assertEquals(original.first, ScheduleSync.pickCheckTarget(listOf(copy, original)))
+    }
+
+    @Test
+    fun `没有带学期的完整课表就不检测`() {
+        val manual = timetable(1, null) to listOf(lesson("高等数学"))
+        val staged = timetable(6, "2026-2027-2") to listOf(lesson("实验课", CourseKind.Lab))
+        assertNull(ScheduleSync.pickCheckTarget(listOf(manual, staged)))
+        assertNull(ScheduleSync.pickCheckTarget(emptyList()))
     }
 }

@@ -34,8 +34,9 @@ import edu.jxslu.schedule.subpageLaunchIntent
  * 1. **首跑 / 换学期 / 重复差异不通知**：`ScheduleSync.check` 返回的 changes 与 leftover
  *    已经滤掉这些情形，两者都空才静默；
  * 2. **通知描述的是已经发生的事**：差异已由 `ScheduleSync.check` 并进课表，正文用
- *    「已自动更新」；与本机修改冲突、没能并入的那几处才写成「待确认」，点通知落
- *    处置页（`SubpageScreen.SCHEDULE_CHANGES`）逐条处理；
+ *    「已自动更新」；与本机修改冲突、没能并入的那几处才写成「待确认」。落点按事实走
+ *    （2026-12-30）：有落库记录（`CheckResult.recordId`）→ 直达「调课记录」那条记录并
+ *    展开明细；只剩冲突待确认 → 落处置页（`SubpageScreen.SCHEDULE_CHANGES`）逐条处理；
  * 3. **通知与 pending 缓存同生**：发通知的前提就是 `check` 写了新的待处置缓存，
  *    处置页合并/忽略后缓存清空，同一次差异不会再发第二条。
  */
@@ -96,6 +97,13 @@ object ScheduleAlertReminder {
                         append("另有 ${result.leftover} 处与你改过的课冲突，未自动合并，需在「变动检测」里确认")
                     }
                 }
+                // 落点（2026-12-30）：已自动合并 → 直达「调课记录」那条记录并展开明细（收件箱
+                // 同口径）；只剩冲突待确认（没落库记录）→ 仍落处置页逐条处理
+                val landing = if (result.recordId != null) {
+                    SubpageRequest(SubpageScreen.AI_HISTORY, focusItemId = result.recordId.toString())
+                } else {
+                    SubpageRequest(SubpageScreen.SCHEDULE_CHANGES)
+                }
                 // 免扰时段（DESIGN §3.7）：调课差异是事实型通知（eventAt=null），
                 // 拦下入队待时段结束后补发。入箱在 ScheduleSync 内已完成
                 val held = QuietHoursGate.intercept(
@@ -111,12 +119,13 @@ object ScheduleAlertReminder {
                         launch = PendingLaunch(
                             kind = PendingLaunch.Kind.SUBPAGE,
                             requestCode = REQUEST_CODE,
-                            screen = SubpageScreen.SCHEDULE_CHANGES.name,
+                            screen = landing.screen.name,
+                            focusItemId = landing.focusItemId,
                             clearTask = true,
                         ),
                     ),
                 )
-                if (!held) post(context, title, text)
+                if (!held) post(context, title, text, landing)
             }
             else -> Unit // Skipped / Failed 一律静默，失败闸门不落时刻
         }
@@ -167,7 +176,7 @@ object ScheduleAlertReminder {
         AiSchedulePrompt.weekdayLabel(course.day) + AiSchedulePrompt.sectionLabel(course)
 
     /** 通知：标题说结论（已自动更新 / 待确认），正文列「调课/调整/新增/删除：课程 摘要」。 */
-    private fun post(context: Context, title: String, text: String) {
+    private fun post(context: Context, title: String, text: String, landing: SubpageRequest) {
         ensureChannel(context)
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_bell)
@@ -180,7 +189,7 @@ object ScheduleAlertReminder {
                 PendingIntent.getActivity(
                     context,
                     REQUEST_CODE,
-                    subpageLaunchIntent(context, SubpageRequest(SubpageScreen.SCHEDULE_CHANGES))
+                    subpageLaunchIntent(context, landing)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
                 ),
