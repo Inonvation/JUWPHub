@@ -22,13 +22,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -85,7 +85,9 @@ import sh.calvin.reorderable.rememberReorderableLazyListState
  * 以及快捷方式的全部设置（2026-12-29 由独立设置页并入本页，不再嵌套一层入口）。
  *
  * - 「显示在侧栏」：每张卡片左侧的拖动柄可拖动排序，松手落盘一次（一次拖动一个事务）；
- *   开关关掉 → 卡片落入「隐藏的功能」区；重新打开 → 追加到可见区最底部并滚到新位置。
+ *   开关关掉 → 卡片滑入「隐藏的功能」区；重新打开 → 追加到可见区最底部并滑到新位置。
+ *   两区卡片共用同一个 item key（[SidebarApp.id]），跨区移动由 `animateItem` 播位移动画；
+ *   开关不改变视口位置（不自动滚动），由 [pinnedSidebarIndex] + `requestScrollToItem` 钉住。
  * - 可见区是本地状态优先（拖动过程即时跟手），落盘后由 `sidebarLayout` 流回流覆盖；
  *   侧栏本身订阅同一条流，返回时已是新顺序，无需刷新或重启。
  * - 「其他」：百宝箱的显示开关从设置根页挪到这里，侧栏显示开关只留本页一个入口。
@@ -119,6 +121,34 @@ fun SidebarSettingsScreen(
     // 本地状态自动回到落盘值（开关导致 layout 变化时同样重置）。
     var visible by remember(layout) { mutableStateOf(layout.visible) }
     val listState = rememberLazyListState()
+    // 开关落盘前记下锚点与新结构；新结构一组合出来就把视口钉回原处。
+    // SideEffect 在组合应用之后、列表重新测量之前跑，requestScrollToItem 才能拦住 LazyList 的 key 跟随。
+    var pendingPin by remember { mutableStateOf<PendingPin?>(null) }
+    SideEffect {
+        val pin = pendingPin ?: return@SideEffect
+        if (layout != pin.target) return@SideEffect
+        pendingPin = null
+        listState.requestScrollToItem(pin.index, pin.offset)
+    }
+
+    // 开关一张卡片：先算好落盘后的视口锚点，再写偏好；不主动滚动列表。
+    fun setAppVisible(app: SidebarApp, show: Boolean) {
+        val before = layoutState
+        if (before != null) {
+            val after = if (show) before.showing(app) else before.hiding(app)
+            pendingPin = PendingPin(
+                target = after,
+                index = pinnedSidebarIndex(
+                    before = before,
+                    after = after,
+                    moved = app,
+                    anchorIndex = listState.firstVisibleItemIndex,
+                ),
+                offset = listState.firstVisibleItemScrollOffset,
+            )
+        }
+        scope.launch { prefs.setSidebarAppVisible(app, show) }
+    }
 
     val reorderState = rememberReorderableLazyListState(listState) { from, to ->
         val fromIndex = visible.indexOfFirst { it.id == from.key }
@@ -146,13 +176,10 @@ fun SidebarSettingsScreen(
         // 等侧栏布局真值回流、列表按它量完（隐藏 / 可见数量决定下标），再滚过去。
         // 先弹编辑弹层再滚动——滚动等不到也不挡弹层。
         val loaded = snapshotFlow { layoutState }.first { it != null } ?: return@LaunchedEffect
-        // 条目顺序：显示在侧栏标题 → 可见卡片 → [空态] → [隐藏的功能标题 + 隐藏卡片] →
-        // 其他 → 快捷方式 → 重置；「快捷方式」恒为倒数第二项
-        val expectedTotal = 1 + loaded.visible.size +
-            (if (loaded.visible.isEmpty()) 1 else 0) +
-            (if (loaded.hidden.isNotEmpty()) 1 + loaded.hidden.size else 0) + 3
+        // 条目顺序见 sidebarSettingsKeys（与 LazyColumn 的 item 顺序同一份口径）
+        val expectedTotal = sidebarSettingsKeys(loaded).size
         snapshotFlow { listState.layoutInfo.totalItemsCount }.first { it == expectedTotal }
-        listState.animateScrollToItem(expectedTotal - 2)
+        listState.animateScrollToItem(sidebarSettingsShortcutsIndex(loaded))
     }
 
     SettingsLazyScaffold(
@@ -161,7 +188,7 @@ fun SidebarSettingsScreen(
         state = listState,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-            item(key = "header-visible") {
+            item(key = KEY_HEADER_VISIBLE) {
                 SectionHeader(
                     title = "显示在侧栏",
                     topPadding = 4.dp,
@@ -185,7 +212,7 @@ fun SidebarSettingsScreen(
                         checked = true,
                         dragging = isDragging,
                         onCheckedChange = { checked ->
-                            if (!checked) scope.launch { prefs.setSidebarAppVisible(app, false) }
+                            if (!checked) setAppVisible(app, false)
                         },
                         handleModifier = Modifier.draggableHandle(
                             onDragStarted = { haptics.toggle() },
@@ -211,29 +238,37 @@ fun SidebarSettingsScreen(
                 }
             }
             if (visible.isEmpty()) {
-                item(key = "empty-visible") {
+                item(key = KEY_EMPTY_VISIBLE) {
                     Text(
                         text = "全部已隐藏，可在下方重新开启",
                         style = MaterialTheme.typography.bodySmall,
                         color = secondaryTextColor(),
                         modifier = Modifier
-                            .animateItem()
+                            .animateItem(
+                                fadeInSpec = Motion.reveal(),
+                                placementSpec = Motion.state(),
+                                fadeOutSpec = Motion.exit(),
+                            )
                             .padding(horizontal = 4.dp, vertical = 4.dp),
                     )
                 }
             }
             if (layout.hidden.isNotEmpty()) {
-                item(key = "header-hidden") {
+                item(key = KEY_HEADER_HIDDEN) {
                     SectionHeader(
                         title = "隐藏的功能",
                         topPadding = 12.dp,
                         bottomPadding = 0.dp,
                         horizontalPadding = 4.dp,
-                        modifier = Modifier
-                            .animateItem()
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = Motion.reveal(),
+                            placementSpec = Motion.state(),
+                            fadeOutSpec = Motion.exit(),
+                        )
                     )
                 }
-                items(layout.hidden, key = { "hidden:${it.id}" }) { app ->
+                // 与可见区共用 app.id 作 key：开关后同一张卡跨区移动，animateItem 才播位移
+                items(layout.hidden, key = { it.id }) { app ->
                     SidebarAppCard(
                         app = app,
                         checked = false,
@@ -243,20 +278,12 @@ fun SidebarSettingsScreen(
                             fadeOutSpec = Motion.exit(),
                         ),
                         onCheckedChange = { checked ->
-                            if (checked) {
-                                scope.launch {
-                                    prefs.setSidebarAppVisible(app, true)
-                                    // 等 flow 回流 + 重组把新条目挂进 LazyColumn，再滚过去让用户看到它落在最底部
-                                    val updated = prefs.sidebarLayout.first { app in it.visible }
-                                    withFrameNanos { }
-                                    listState.animateScrollToItem(1 + updated.visible.indexOf(app))
-                                }
-                            }
+                            if (checked) setAppVisible(app, true)
                         },
                     )
                 }
             }
-            item(key = "other") {
+            item(key = KEY_OTHER) {
                 SettingsSection(
                     title = "其他",
                     modifier = Modifier
@@ -273,7 +300,7 @@ fun SidebarSettingsScreen(
                     )
                 }
             }
-            item(key = "shortcuts") {
+            item(key = KEY_SHORTCUTS) {
                 val presets = shortcutState.items.filter { it.presetIndex >= 0 }
                 val customs = shortcutState.items.filter { it.presetIndex < 0 }
                 val canAdd = shortcutState.items.size < Shortcuts.MAX_COUNT
@@ -322,7 +349,7 @@ fun SidebarSettingsScreen(
                     )
                 }
             }
-            item(key = "shortcuts-reset") {
+            item(key = KEY_SHORTCUTS_RESET) {
                 SettingsSection(
                     title = "重置",
                     modifier = Modifier
@@ -399,6 +426,13 @@ fun SidebarSettingsScreen(
         )
     }
 }
+
+/** 开关卡片后要钉回的视口位置：等 [target] 结构真的组合出来再应用（见上方 SideEffect）。 */
+private data class PendingPin(
+    val target: SidebarLayout,
+    val index: Int,
+    val offset: Int,
+)
 
 /**
  * 一张第三方应用卡片：拖动柄（仅可见区）+ 品牌位图 + 名称 + 开关。

@@ -67,6 +67,7 @@ JSON（2026-10-07 抓的 2026-2027-1 页面，老师姓名已替换为「某老�
 `AutoSyncRulesTest`（自动导入闸门：首次立即抓/间隔内跳过/脏日期/时钟回拨）、
 `ShortcutsTest`（快捷方式：拉起口径/表单校验/预设表/JSON 兜底/列表操作）、
 `SidebarAppsTest`（侧栏第三方应用：默认全开 / 关闭落隐藏区 / 重新开启追加到可见区最底部 / 拖动排序越界原样返回 / normalize 丢未知与重复 id、新应用补末尾）、
+`SidebarSettingsOrderTest`（侧栏设置页列表项 key 顺序 / 两区共用 app.id 不重复 / 开关后视口锚定下标：首项是标题、被关卡片、被开卡片、隐藏区标题消失各一例）、
 `QuickScanTest`（今日页扫一扫归类：车身码形态与补前缀/别家码就地拦下/未知内容仍给 U净/空内容按取消）、
 `JwHttpSessionTest`（检测登录链路：重定向解析参数顺序、IPv4 优先 DNS、**登录页不算会话**）、
 `EbikeQrTest`（共享单车出码：URL 拼装/车号校验/BitMatrix 参数/最近车号序列化）、

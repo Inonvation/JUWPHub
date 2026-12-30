@@ -185,6 +185,12 @@
   （今日页流程简报同款结论）。变化感交给**进度条**：进度值 `Motion.page()`，每秒更新接续平滑，
   观感是连续推进。
 - **非高频状态文案**才 crossfade（`Motion.state()`），如贴底动作条的所选档位摘要。
+- **LazyColumn 滚动锚点是视口首项的 key**（`LazyLayoutItemProviderKt.findIndexByKey`）：列表项跨区换位
+  （如侧栏设置页可见区 ↔ 隐藏区共用 `app.id` 当 key）时，首项正好是被移动的那一项，列表会跟着 key
+  滚到新位置。要留在原地就先把新下标算成纯函数（`ui/me/SidebarSettingsOrder.kt::pinnedSidebarIndex`），
+  在结构变化后的第一帧用 `SideEffect`（早于列表重新测量）调 `LazyListState.requestScrollToItem(index, offset)`
+  ——它会清掉 `lastKnownFirstItemKey`；注意下标/偏移与原值不同时内部会 `itemAnimator.reset()` 把位移动画
+  一起清掉，所以只在真的需要钉住时才调（侧栏设置：首项不是被开关的卡片时交给 LazyList 自己跟 key）。
 - **列表增删**：`LazyColumn` 用 `Modifier.animateItem()`（前提：`items(key = …)` 有业务 id；
   用下标当 key 等于每次重建）；普通 `Column` 里用 `Modifier.animateContentSize()` 收平高度
   （逐项退场动画要 LazyColumn 才撑得住，别为此把整页改成 lazy）。整批换内容的卡片列表
