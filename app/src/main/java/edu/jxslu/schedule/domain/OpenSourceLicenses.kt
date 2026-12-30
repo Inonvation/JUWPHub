@@ -13,7 +13,7 @@ data class LicenseEntry(
  * 分两段：[ENTRIES] 是随 APK 分发的第三方组件与外部数据服务，[REFERENCES] 是只参考过
  * 接口契约 / 交互形态、**代码未进入本仓库**的公开项目（README「参考与致谢」那几条）。
  * 测试专用的 JUnit 不上屏。许可名逐个核过官方仓库的 LICENSE、构件 POM 或服务条款
- * （组件 2026-09-27、参考项目与服务 2026-11-03），**改依赖 / 换参考来源时要一并核**，
+ * （组件 2026-09-27、参考项目与服务 2026-11-03，2026-12-30 补条目并复核），**改依赖 / 换参考来源时要一并核**，
  * 不要按印象填。
  *
  * HugeIcons 单独说明：图标集本身（hugeicons/hugeicons）是 MIT，但本项目实际引用的
@@ -53,6 +53,26 @@ object OpenSourceLicenses {
             name = "Kotlin 标准库 · kotlinx 协程与序列化",
             license = "Apache-2.0",
             url = "https://github.com/JetBrains/kotlin",
+        ),
+        LicenseEntry(
+            name = "Glasmio（仿 iOS 主题）",
+            license = "Apache-2.0",
+            url = "https://github.com/NEORUAA/Glasmio",
+        ),
+        LicenseEntry(
+            name = "Capsule（连续圆角）",
+            license = "Apache-2.0",
+            url = "https://github.com/Kyant0/Capsule",
+        ),
+        LicenseEntry(
+            name = "Reorderable（拖动排序）",
+            license = "Apache-2.0",
+            url = "https://github.com/Calvin-LL/Reorderable",
+        ),
+        LicenseEntry(
+            name = "Kyant Backdrop（玻璃材质）",
+            license = "Apache-2.0",
+            url = "https://github.com/Kyant0/AndroidLiquidGlass",
         ),
         LicenseEntry(
             name = "OkHttp · Retrofit（含 kotlinx-serialization 转换器）",
@@ -127,6 +147,26 @@ object OpenSourceLicenses {
             name = "quzhi-lite（趣智校园部分接口）",
             license = "未声明许可",
             url = "https://github.com/wzk-chi/quzhi-lite",
+        ),
+        LicenseEntry(
+            name = "Kuaiqu_RemoteScan（快趣出行接口）",
+            license = "MIT",
+            url = "https://github.com/Wuwang777/Kuaiqu_RemoteScan",
+        ),
+        LicenseEntry(
+            name = "compose-hig（iOS 风格组件参考）",
+            license = "Apache-2.0",
+            url = "https://github.com/ienground/compose-hig",
+        ),
+        LicenseEntry(
+            name = "miuix（界面风格参考）",
+            license = "Apache-2.0",
+            url = "https://github.com/compose-miuix-ui/miuix",
+        ),
+        LicenseEntry(
+            name = "Liquid-Glass-Android（液态玻璃效果参考）",
+            license = "MIT",
+            url = "https://github.com/QWEA0/Liquid-Glass-Android",
         ),
     )
 }
