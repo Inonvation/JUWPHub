@@ -187,5 +187,40 @@ class JwHttpSessionTest {
         assertFalse(JwHttpSession.isConnectFailure(java.io.IOException("unexpected end of stream")))
     }
 
+    /**
+     * CAS 登录页取 execution（2026-12-30）：旧写法钉死 `name="execution" value="..."` 的相邻
+     * 顺序与双引号，模板一换属性顺序就判成「缺少 execution 字段」。
+     */
+    @Test
+    fun extractExecution_toleratesAttributeOrderAndQuotes() {
+        val real = """<input type="hidden" name="execution" value="e1s1-abc_123"/>"""
+        assertEquals("e1s1-abc_123", JwHttpSession.extractExecution(real))
+        // 属性换序（value 在前）
+        assertEquals(
+            "e1s1-abc",
+            JwHttpSession.extractExecution("""<input type="hidden" value="e1s1-abc" name="execution"/>"""),
+        )
+        // 单引号
+        assertEquals(
+            "e1s1-abc",
+            JwHttpSession.extractExecution("<input type='hidden' name='execution' value='e1s1-abc'/>"),
+        )
+        // 页面上别的隐藏域也有 value：只认 name=execution 那个标签里的
+        assertEquals(
+            "right",
+            JwHttpSession.extractExecution(
+                """<input type="hidden" name="lt" value="wrong"><input type="hidden" name="execution" value="right">""",
+            ),
+        )
+    }
+
+    @Test
+    fun extractExecution_missingReturnsNull() {
+        // 有 TGC 时 CAS 不再渲染登录页，拿到的是一张 302 之后的业务页：没有 execution
+        assertEquals(null, JwHttpSession.extractExecution("<html><body>门户首页</body></html>"))
+        assertEquals(null, JwHttpSession.extractExecution("""<input type="hidden" name="execution" value="">"""))
+        assertEquals(null, JwHttpSession.extractExecution(""))
+    }
+
     private fun String.toHttpUrlForTest(): HttpUrl = toHttpUrl()
 }

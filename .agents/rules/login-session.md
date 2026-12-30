@@ -49,6 +49,25 @@
   不写闸门**：那是 GET 学生主页的探活，不是一次登录。升级兼容：`login_gate` 没有
   `last_failure` 键时读作 `None`、窗口 0，别改回「无键按失败算」。
 
+## 完整登录前必须清空 jar（2026-12-30 用户报障）
+
+- **现象**：刷新成绩偶发失败，先报「CAS 登录页缺少 execution 字段（页面结构可能已变）」，
+  30 秒内再试变成「教务链路异常，请稍后再试」；**手动进一次教务网页再刷新就好**。
+- **根因**：`CasSession.ensureValidLocked` 探针失败后直接 `http.login()`，jar 里还留着**有效的 CAS TGC**。
+  CAS 见有效 TGC 时 `GET /cas/login?service=…` 直接 302 回业务系统并带 ticket，**不再渲染登录页**，
+  `execution` 正则自然取不到（2026-12-30 用 `scripts/jw_session.py` 同 jar 二次登录复现：302 →
+  `portal.juwp.edu.cn/cas/login_portal?ticket=ST-…` → `/index`，无 execution）。
+  教务 JSESSIONID 先过期、TGC 还活着时必现；手动进网页把教务 cookie 换成新的（`adoptFromWebView`），
+  所以表现为偶发。第二条文案只是闸门 `blockedMessage(Server)` 的 30 秒冷却，不是另一个故障。
+- **修法**：`ensureValidLocked` 走 `http.login` 之前 `http.clearCookies()`（与 `tryLogin` / `relogin` 同一条纪律）。
+  **别把这行删了**：`JwHttpSession.login()` 的链路假设 CAS 尚未登录，jar 不干净它就取不到登录页。
+- **回灌也要同一把锁**：`adoptFromWebView` 现在在 `loginMutex` 里（2026-12-30）。回灌写的是同一个 jar，
+  登录在途时插进来一份 TGC，第 [2] 步同样变成 302；闸门的成功/失败写入也会互相覆盖。
+- `execution` 解析用 `JwHttpSession.extractExecution`：先切出带 `name=execution` 的 `<input>` 标签，
+  再在标签里找 `value`，**容忍属性换序与单双引号**。别退回 `name="execution" value="…"` 的整串正则。
+- 回归：`CasSessionTest.existingCookieButDeadSession_clearsJarBeforeLogin`、
+  `CasSessionTest.adoptFromWebView_waitsForInFlightLogin`、`JwHttpSessionTest.extractExecution_*`。
+
 ## 网页会话也算登录态（2026-09-27 修「我的」页一直显示未登录）
 
 用户报：首启引导跳过教务，后来在导入课表页手登过一次，之后「我的」页账户卡一直写

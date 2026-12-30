@@ -116,6 +116,19 @@ class JwHttpSession private constructor(
             NOT_LOGGED in html || LOGIN_PAGE_MARKERS.any { it in html }
 
         /**
+         * 从 CAS 登录页取 `execution` 隐藏域的值（2026-12-30 起容忍属性换序与单双引号）。
+         *
+         * 旧写法钉死 `name="execution" value="..."` 的相邻顺序与双引号，CAS 模板一换属性顺序
+         * 就判成「缺少 execution 字段」。这里先切出带 `name=execution` 的那个 `<input>` 标签，
+         * 再在标签内找 `value`——与属性先后无关，单双引号都认。
+         * **不要退回整页正则找第一个 `value=`**：页面上别的隐藏域也有 value。
+         */
+        internal fun extractExecution(html: String): String? {
+            val tag = Regex("<input\\b[^>]*\\bname=[\"']execution[\"'][^>]*>").find(html)?.value ?: return null
+            return Regex("\\bvalue=[\"']([^\"']+)[\"']").find(tag)?.groupValues?.get(1)
+        }
+
+        /**
          * 强智的「账号在别处登录」应答（2026-10-06 用户实测）。
          *
          * 教务是**单会话**：同一学号在另一处登录后，先前那份会话对业务请求不再回数据，
@@ -213,7 +226,7 @@ class JwHttpSession private constructor(
             getFollowRedirects("$PORTAL/cas/login_portal")
             val loginUrl = "$CAS/cas/login?service=${urlEncode("$PORTAL/cas/login_portal")}"
             val loginPage = getFollowRedirects(loginUrl)
-            val execution = Regex("name=\"execution\" value=\"([^\"]+)\"").find(loginPage)?.groupValues?.get(1)
+            val execution = extractExecution(loginPage)
                 ?: throw JwHttpException.Protocol("CAS 登录页缺少 execution 字段（页面结构可能已变）")
 
             // [3] 提交凭证。结果**必须分四类**（DESIGN §4.27）：旧实现把「没有 Location」

@@ -195,6 +195,12 @@ class CasSession(
         }
 
         return try {
+            // 完整登录前必须清空 jar（2026-12-30 用户报障）：同一 jar 里还留着有效的 CAS TGC 时，
+            // `GET /cas/login?service=…` 直接 302 回业务系统并带 ticket，**不再渲染登录页**，
+            // `execution` 取不到 → 「CAS 登录页缺少 execution 字段」。教务 JSESSIONID 先过期、
+            // TGC 还活着时必现；手动进一次网页把教务 cookie 换成新的，所以表现为偶发、进网页就好。
+            // 清的是已判死的会话（上面探针刚失败），与 tryLogin / relogin 同一条纪律。
+            http.clearCookies()
             http.login(credentials.username, credentials.password)
             vault.writeGate(LoginTarget.Jw, LoginGateRules.afterSuccess(clock()))
             SessionStatus.syncSuspended(LoginTarget.Jw, false)
@@ -415,8 +421,12 @@ class CasSession(
      * 用户在 WebView 里手登成功后调用：把 cookie 抄回会话，并续上信任期。
      *
      * 不记这一步的话，手登完紧接着的 `ensureValid` 又会去走一次登录——白撞一次风控。
+     *
+     * **必须与登录同一把锁**（2026-12-30）：回灌写的是同一个 jar。登录在途时插进来一份
+     * CAS TGC，`login()` 第 [2] 步的 CAS 登录页就会变成 302（见 `ensureValidLocked` 的说明），
+     * 又报「CAS 登录页缺少 execution 字段」；闸门的成功/失败写入也会互相覆盖。
      */
-    suspend fun adoptFromWebView(urls: List<String> = ADOPT_URLS) {
+    suspend fun adoptFromWebView(urls: List<String> = ADOPT_URLS) = loginMutex.withLock {
         val cookies = webCookies.adopt(urls)
         if (cookies.isNotEmpty()) http.adoptCookies(cookies)
         vault.writeGate(LoginTarget.Jw, LoginGateRules.afterSuccess(clock()))

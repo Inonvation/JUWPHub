@@ -2,6 +2,7 @@ package edu.jxslu.schedule.data.session
 
 import edu.jxslu.schedule.data.jw.JwHttpSession.JwHttpException
 import java.io.IOException
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
@@ -195,6 +196,24 @@ class CasSessionTest {
         http.verifyResult = false
         assertEquals(CasEnsureResult.Ready(loggedInNow = true), newSession().ensureValid())
         assertEquals(1, http.loginCalls)
+    }
+
+    /**
+     * 带着失效 cookie 走完整登录前**必须清空 jar**（2026-12-30 用户报障）。
+     *
+     * jar 里还留着有效的 CAS TGC 时，`GET /cas/login?service=…` 直接 302 回业务系统并带 ticket，
+     * 不再渲染登录页，`execution` 取不到 → 「CAS 登录页缺少 execution 字段」；30 秒内重试又被
+     * 闸门显示成「教务链路异常，请稍后再试」。教务 JSESSIONID 先过期、TGC 还活着时必现，
+     * 手动进一次网页把教务 cookie 换成新的，所以用户看到的是偶发、进网页后刷新就好。
+     */
+    @Test
+    fun existingCookieButDeadSession_clearsJarBeforeLogin() = runBlocking {
+        store.cas = SessionCredentials("1", "p")
+        http.cookiePresent = true
+        http.verifyResult = false
+        assertEquals(CasEnsureResult.Ready(loggedInNow = true), newSession().ensureValid())
+        assertEquals(1, http.clearCalls)
+        assertEquals("登录时 jar 必须是空的", false, http.cookiePresentAtLogin)
     }
 
     /**
@@ -517,6 +536,32 @@ class CasSessionTest {
         assertEquals(0, http.loginCalls)
     }
 
+    /**
+     * 回灌与登录共用 loginMutex（2026-12-30）：回灌写的是同一个 jar，登录在途时插进来一份
+     * CAS TGC，第 [2] 步的 CAS 登录页就变成 302，又报「CAS 登录页缺少 execution 字段」。
+     */
+    @Test
+    fun adoptFromWebView_waitsForInFlightLogin() = runBlocking {
+        store.cas = SessionCredentials("1", "p")
+        web.adoptResult = listOf(
+            Cookie.Builder().name("TGC").value("x")
+                .hostOnlyDomain("eapp2.juwp.edu.cn").path("/cas/").build(),
+        )
+        val session = newSession()
+        var adoptJob: Deferred<Unit>? = null
+        var adoptedDuringLogin = false
+        http.onLogin = {
+            adoptJob = async { session.adoptFromWebView() }
+            yield()
+            adoptedDuringLogin = web.adoptCalls > 0
+        }
+        assertEquals(CasEnsureResult.Ready(loggedInNow = true), session.ensureValid())
+        adoptJob?.await()
+        assertFalse("回灌不能插进在途登录", adoptedDuringLogin)
+        assertEquals(1, web.adoptCalls)
+        assertTrue(store.gate.lastSuccessMs > 0)
+    }
+
     @Test
     fun concurrentEnsureValid_logsInOnlyOnce() = runBlocking {
         store.cas = SessionCredentials("1", "p")
@@ -580,10 +625,15 @@ private class FakeCredentialStore(var cas: SessionCredentials? = null) : Credent
 
 private class FakeCasTransport : CasTransport {
     var loginCalls = 0
+    var clearCalls = 0
+    /** login() 被调用那一刻 jar 里还有没有 cookie（null = 还没登录过）。 */
+    var cookiePresentAtLogin: Boolean? = null
     var verifyCalls = 0
     var fetchHtmlCalls = 0
     var postFormCalls = 0
     var loginError: Throwable? = null
+    /** login() 在途时调用（挂起）——给并发用例制造交错用。 */
+    var onLogin: (suspend () -> Unit)? = null
     var verifyError: Throwable? = null
     var fetchHtmlError: Throwable? = null
     var postFormError: Throwable? = null
@@ -598,8 +648,10 @@ private class FakeCasTransport : CasTransport {
 
     override suspend fun login(username: String, password: String) {
         loginCalls++
+        cookiePresentAtLogin = cookiePresent
         // 让出一次，给并发用例制造真正的交错（否则异步分支永远顺序执行）
         yield()
+        onLogin?.invoke()
         loginError?.let { throw it }
         cookiePresent = true
     }
@@ -639,6 +691,7 @@ private class FakeCasTransport : CasTransport {
     }
 
     override fun clearCookies() {
+        clearCalls++
         cookiePresent = false
     }
 
