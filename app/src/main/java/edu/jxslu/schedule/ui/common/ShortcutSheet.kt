@@ -27,6 +27,7 @@ import edu.jxslu.schedule.ui.common.AppDropdownMenu as DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -51,6 +52,7 @@ import me.rerere.hugeicons.stroke.ChevronUp
 import me.rerere.hugeicons.stroke.Edit02
 import me.rerere.hugeicons.stroke.Link01
 import me.rerere.hugeicons.stroke.PackageSearch01
+import me.rerere.hugeicons.stroke.Settings01
 
 /**
  * 取快递弹窗（从下弹出）：预设归「取快递」段、自定义归「其他」段，中间一条分割线；
@@ -78,6 +80,8 @@ fun ShortcutSheet(
     onEdit: (String) -> Unit,
     onAdd: () -> Unit,
     onOpenCainiao: () -> Unit,
+    /** 右上角设置入口：进「设置 → 外观与功能 → 侧栏」页（2026-12-30 用户口径）。 */
+    onOpenSettings: () -> Unit,
 ) {
     val presets = settings.items.filter { it.presetIndex >= 0 }
     val customs = settings.items.filter { it.presetIndex < 0 }
@@ -93,7 +97,26 @@ fun ShortcutSheet(
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
         ) {
-            Text("快捷方式", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "快捷方式",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(onClick = { dismiss { onOpenSettings() } }) {
+                    AppIcon(
+                        imageVector = HugeIcons.Settings01,
+                        contentDescription = "侧栏设置",
+                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+                        modifier = Modifier.size(20.dp),
+                        size = 20.dp,
+                    )
+                }
+            }
             Text(
                 text = "点一下直接跳转，长按可编辑",
                 style = MaterialTheme.typography.bodySmall,

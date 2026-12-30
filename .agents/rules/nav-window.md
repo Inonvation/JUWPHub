@@ -100,16 +100,20 @@
   （`data/prefs/DisplayPrefsStoreSidebar.kt`，键 `sidebar_app_order` / `sidebar_app_hidden`；
   缺省全开、默认顺序）。`SideDrawer` 按 `visible` 循环渲染、隐藏项整行不渲染；一卡通账号
   固定在段首、不参与。拖动排序用 `sh.calvin.reorderable:reorderable:3.1.0`：只有可见卡片包
-  `ReorderableItem`（key = 应用 id，隐藏区 key 前缀 `hidden:`），左侧拖动柄 `draggableHandle`；
+  `ReorderableItem`，**两区卡片共用 `app.id` 当 item key**（同一张卡跨区移动才播 `animateItem` 位移动画），左侧拖动柄 `draggableHandle`；
   `onMove` 只改本地顺序，松手才 `setSidebarOrder` 落盘一次（一次拖动一个事务）。开关走
-  `setSidebarAppVisible`：关 → 隐藏区；开 → 追加到可见区最底部并滚到新位置。百宝箱开关也从
+  `setSidebarAppVisible`：关 → 隐藏区；开 → 追加到可见区最底部，**不自动滚动**——视口首项就是被开关的卡片时由 `ui/me/SidebarSettingsOrder.kt` 的 `pinnedSidebarIndex` 算新下标、`SideEffect` 里 `requestScrollToItem` 钉回（见 ui-common.md 的 LazyColumn 锚点条目）。默认主题拖动中卡片底色 `surfaceContainerHigh` + 3dp 投影，别改回主色 10% 半透明（在白底上像坏卡）。百宝箱开关也从
   设置根页挪进本页「其他」——侧栏显示开关只有这一个入口，别在根页加回来。
   **快捷方式设置也在这页**（2026-12-29 由独立设置页并入，不再嵌套入口）：`其他` 之后是
-  「快捷方式」分区（在今日页显示开关 + 预设 / 自定义条目 + 添加快捷方式）与「重置」分区
+  「快捷方式」分区（**在侧栏显示**开关 + 预设 / 自定义条目 + 添加快捷方式）与「重置」分区
   （恢复全部默认），编辑弹层 / 删除 / 重置确认弹窗挂在 `SidebarSettingsScreen` 外层；
   编辑件（`ShortcutRow` / `ShortcutEditSheet` / `ShortcutSettingsViewModel`）在
   `ui/me/ShortcutSettingsUi.kt`。`SubpageScreen.SHORTCUTS` 旧路由指到本页并传 `focusItemId`
   （进页即展开该条目的编辑弹层）。
+  **「在侧栏显示」开关（2026-12-30 改名，原「在今日页显示」）真正管侧栏「生活」段的「取快递」行**：
+  关掉整行不渲染，两行都关时「生活」段标题也不留（此前该开关没有任何消费方，关掉不生效）。
+  两个直达本页的入口：取快递弹窗标题右侧的设置齿轮（`ShortcutSheet.onOpenSettings`）、
+  侧栏「江水生活」段头右侧的「编辑」（`DrawerSection(actionLabel/onAction)` ← `onOpenSidebarSettings`）。
 - **点普通入口不收侧栏**（2026-10-21 用户口径）：二级页 / 设置是独立窗口，直接盖在侧栏上，
   返回后侧栏仍展开（与设置同一姿势）。`openFromDrawer` 里**不要再调用 `drawer.close()`**：
   先收侧栏再推窗口的叠层动画观感别扭。只有「动作」类出口仍先收：扫一扫、

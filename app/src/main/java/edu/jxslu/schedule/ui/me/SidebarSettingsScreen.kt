@@ -310,8 +310,10 @@ fun SidebarSettingsScreen(
                         .animateItem()
                         .padding(top = 8.dp),
                 ) {
+                    // 快捷方式只出现在侧栏「取快递」弹窗里（2026-12-30 用户口径）：
+                    // 开关文案叫「在侧栏显示」，关掉后侧栏「生活」段的「取快递」行整行不渲染。
                     SettingSwitchRow(
-                        title = "在今日页显示",
+                        title = "在侧栏显示",
                         checked = shortcutState.enabled,
                         onCheckedChange = shortcutViewModel::setEnabled,
                         icon = HugeIcons.Flash,
@@ -456,7 +458,9 @@ private fun SidebarAppCard(
     val container by animateColorAsState(
         targetValue = when {
             dragging && apple -> colors.raisedSurface
-            dragging -> MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
+            // 默认主题拖动中抬到 surfaceContainerHigh（与 AppCard.highlighted 同一档）：
+            // 旧写法叠主色 10% 在白底上是半透明粉卡，字发灰、像坏掉的卡（2026-12-30 用户反馈）
+            dragging -> MaterialTheme.colorScheme.surfaceContainerHigh
             apple -> colors.secondaryGroupedBackground
             else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
         },
@@ -468,8 +472,13 @@ private fun SidebarAppCard(
         animationSpec = Motion.state(),
         label = "sidebarCardScale",
     )
+    // 默认主题的投影是深色扩散，8dp 在浅底上像一块脏影子；抬 3dp 够看出「拿起来了」
     val elevation by animateDpAsState(
-        targetValue = if (dragging) 8.dp else 0.dp,
+        targetValue = if (dragging) {
+            if (apple) 8.dp else 3.dp
+        } else {
+            0.dp
+        },
         animationSpec = Motion.state(),
         label = "sidebarCardElevation",
     )

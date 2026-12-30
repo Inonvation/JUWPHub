@@ -206,6 +206,8 @@ fun SideDrawerContent(
     onOpenStudentInfo: () -> Unit,
     onOpenPayCode: () -> Unit,
     onOpenShortcuts: (String?) -> Unit,
+    /** 侧栏设置页（设置 → 外观与功能 → 侧栏）：快捷方式弹窗右上角与「江水生活」旁的「编辑」。 */
+    onOpenSidebarSettings: () -> Unit,
     onOpenCainiao: () -> Unit,
     /** U净：整行进二级页；右侧空闲状态点开的是入口弹窗（在案订单 + 扫码 + 概览）。 */
     onOpenUjing: () -> Unit,
@@ -458,17 +460,27 @@ fun SideDrawerContent(
                 // 2026-10-21 用户口径：百宝箱 / 天气从「工具」并入「生活」；
                 // 快趣 / 胖乖 / 趣智 / U净 / 问渠五张服务卡单列「江水生活」。
                 // 天气行 2026-11-21 删除：天气页只从今日页顶栏天气句进，侧栏不重复挂入口。
-                DrawerSection("生活") {
-                    DrawerRow(
-                        label = "取快递",
-                        icon = HugeIcons.Package01,
-                        onClick = { showShortcutSheet = true },
-                    )
-                    if (toolboxEnabled) {
-                        DrawerRow("百宝箱", HugeIcons.Toolbox, onClick = onOpenToolbox)
+                // 「取快递」快捷方式入口跟「在侧栏显示」开关走（2026-12-30 用户口径）：
+                // 关掉后整行不渲染（不是置灰）；两行都关掉时「生活」段标题也不留。
+                if (shortcutSettings.enabled || toolboxEnabled) {
+                    DrawerSection("生活") {
+                        if (shortcutSettings.enabled) {
+                            DrawerRow(
+                                label = "取快递",
+                                icon = HugeIcons.Package01,
+                                onClick = { showShortcutSheet = true },
+                            )
+                        }
+                        if (toolboxEnabled) {
+                            DrawerRow("百宝箱", HugeIcons.Toolbox, onClick = onOpenToolbox)
+                        }
                     }
                 }
-                DrawerSection("江水生活") {
+                DrawerSection(
+                    title = "江水生活",
+                    actionLabel = "编辑",
+                    onAction = onOpenSidebarSettings,
+                ) {
                     // 一卡通账号（2026-11-21 用户口径）：「江水生活」首行、快趣卡片之上。
                     // 图标用线性信用卡、不用水宝宝位图——品牌位图留给五张服务卡，
                     // 账号行与「账号与登录」页的「一卡通 · 电费」共用同一颗。
@@ -569,6 +581,10 @@ fun SideDrawerContent(
             onOpenCainiao = {
                 showShortcutSheet = false
                 onOpenCainiao()
+            },
+            onOpenSettings = {
+                showShortcutSheet = false
+                onOpenSidebarSettings()
             },
         )
     }
@@ -1155,14 +1171,45 @@ private fun formatTime(at: Long?): String = at
     ?: "—"
 
 @Composable
-private fun DrawerSection(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Text(
-        text = title,
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
-        // 2026-10-21 收窄：上一版段头上下 18/4dp，钱包区收成一行后仍显松，压到 14/2dp
-        modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 14.dp, bottom = 2.dp),
-    )
+private fun DrawerSection(
+    title: String,
+    /** 段头右侧的文字入口（如「江水生活」旁的「编辑」）；null = 不显示。 */
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val haptics = rememberAppHaptics()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(
+                start = 24.dp,
+                end = 16.dp,
+                // 2026-10-21 收窄：上一版段头上下 18/4dp，钱包区收成一行后仍显松，压到 14/2dp。
+                // 2026-12-30 带文字入口时段头行自身要撑出触达区，上下留白减到 8/0。
+                top = if (actionLabel != null) 8.dp else 14.dp,
+                bottom = if (actionLabel != null) 0.dp else 2.dp,
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
+            modifier = Modifier.weight(1f),
+        )
+        if (actionLabel != null && onAction != null) {
+            Text(
+                text = actionLabel,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClickLabel = actionLabel) { haptics.tap(); onAction() }
+                    .padding(horizontal = 10.dp, vertical = 10.dp),
+            )
+        }
+    }
     Column(content = content)
 }
 

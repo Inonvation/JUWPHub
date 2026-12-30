@@ -1620,6 +1620,8 @@ internal fun JuwApp(
                 onOpenStudentInfo = { openFromDrawer(SubpageScreen.STUDENT_INFO, null) },
                 onOpenPayCode = { openFromDrawer(SubpageScreen.PAY_CODE, null) },
                 onOpenShortcuts = { itemId -> openFromDrawer(SubpageScreen.SHORTCUTS, itemId) },
+                // 「江水生活」旁的「编辑」与取快递弹窗右上角的设置入口：都进侧栏设置页（2026-12-30）
+                onOpenSidebarSettings = { openFromDrawer(SubpageScreen.SIDEBAR_SETTINGS, null) },
                 onOpenCainiao = { openFromDrawer(SubpageScreen.TOOLBOX_CAINIAO, null) },
                 // 三张卡（2026-10-21 用户口径）：行本体直接进二级页；右侧状态 / 余额才开弹窗。
                 // 弹窗挂在外壳层（侧栏 300dp 宽会被裁），所以进页与开弹窗是两条回调
