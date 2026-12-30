@@ -104,6 +104,10 @@ class CampusNoticeRepository(
         val newlyBaselined = HashSet<String>()
         var anyOk = false
         val newKeys = ArrayList<String>()
+        // 保留期外的旧条目（列表页首屏常挂着几年前的置顶通知）不落库：它们每轮都会被当成
+        // 「新通知」以未读插入、紧接着被 pruneBefore 删掉，角标因此先亮后灭（2026-12-30 用户报
+        // 「每次启动今日页公告角标闪一下」）。过滤口径与 pruneBefore 一致：publishedAt < cutoff 才删。
+        val cutoff = now - MAX_AGE_MILLIS
         withContext(Dispatchers.IO) {
             for (source in sources) {
                 val html = fetchText(source.listUrl) ?: continue
@@ -113,7 +117,7 @@ class CampusNoticeRepository(
                 // 首次抓这个来源（或全局基线还没建）：这一批是历史存量，按已读写入。
                 val firstForSource = !baselineDone || source.id !in baselinedBefore
                 if (source.id !in baselinedBefore) newlyBaselined += source.id
-                val rows = items.map { item ->
+                val rows = items.filter { it.publishedAt >= cutoff }.map { item ->
                     CampusNoticeEntity(
                         key = "${source.id}|${item.articleId}",
                         sourceId = source.id,

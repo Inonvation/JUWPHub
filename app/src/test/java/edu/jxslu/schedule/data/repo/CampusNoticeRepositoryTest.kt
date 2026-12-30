@@ -357,6 +357,31 @@ class CampusNoticeRepositoryTest {
     }
 
     @Test
+    fun `refresh skips items outside retention window instead of inserting unread then pruning`() = runBlocking {
+        val dao = FakeDao()
+        val prefs = FakePrefs()
+        prefs.baselineDoneFlag = true
+        prefs.baselined = setOf("jw_tzgg")
+        prefs.reminder.value = true
+        // 列表页首屏挂着的老通知（超过 90 天保留期）：不能当「新通知」以未读插入，
+        // 否则会先亮角标、随即被 pruneBefore 删掉（2026-12-30 用户报的启动角标闪现）。
+        val pages = mapOf(
+            jwUrl to """
+                <li><a href="../info/1040/11106.htm">新通知</a>[2026年12月29日]</li>
+                <li><a href="../info/1040/8456.htm">老通知</a>[2026年01月29日]</li>
+            """.trimIndent(),
+        )
+        val repo = CampusNoticeRepository(dao, prefs, fetchText = { pages[it] }, wallMillis = { NOW })
+
+        assertTrue(repo.refreshNow())
+        assertTrue(dao.rows.containsKey("jw_tzgg|1040/11106"))
+        assertFalse(dao.rows.containsKey("jw_tzgg|1040/8456"))
+        // 只留下真正的新通知，未读恰好 1 条且被提醒；老通知从未进库
+        assertEquals(1, dao.rows.values.count { it.readAt == null })
+        assertEquals(NOW, dao.rows.getValue("jw_tzgg|1040/11106").promotedAt)
+    }
+
+    @Test
     fun `refreshIfStale throttles within thirty minutes`() = runBlocking {
         val dao = FakeDao()
         val prefs = FakePrefs()

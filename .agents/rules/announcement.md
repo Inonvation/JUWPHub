@@ -108,6 +108,9 @@
   清理、缓存这些分支。别在仓库里直接 new OkHttpClient 或直接用 `DisplayPrefsStore`，那样单测就断了。
 - **保留期**：`refreshNow` 末尾 `pruneSource(每来源 200 条)` + `pruneBefore(90 天)`（`CampusNoticeRepository.MAX_*`）。
   校园通知是第三方缓存，删掉可重抓；不要把清理扩到别的表。
+  列表页首屏常挂着超过保留期的老通知（校历 / 上课时间表 / 招生简章等），**插入前先按同一个
+  cutoff（`publishedAt >= now - MAX_AGE_MILLIS`）过滤掉**：不过滤就会每轮把它们当「新通知」以未读
+  插入、紧接着被 `pruneBefore` 删掉，今日页角标先亮后灭（2026-12-30 用户报「每次启动公告角标闪一下」）。
 - **刷新触发**：`MainActivity.onResume` 调 `refreshIfStale()`（30 分钟节流在仓库里，关闭显示 / 无来源直接返回）；
   切到校园通知页签也会调一次。别再把触发挂回 `TodayScreen` 的 `LaunchedEffect(Unit)`——后台回来不重跑。
 - **清缓存**：通知设置页「清除校园通知缓存」与 App 设置里的「清理缓存」（`AppCacheCleaner.clearFileCaches`）
