@@ -814,6 +814,7 @@ fun TodayScreen(
                     onRefresh = {
                         refreshHold.begin()
                         haptics.tap()
+                        edu.jxslu.schedule.data.diag.DiagLog.event("refresh", "manual_pull")
                         viewModel.refreshTick()
                         // 天气强制重取（2026-12-12，R3）：不 force 的话顶栏那句被 30 分钟
                         // TTL 挡住，下拉之后不会变。

@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.net.http.SslError
 import android.util.Log
+import android.webkit.ConsoleMessage
 import android.webkit.GeolocationPermissions
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.SslErrorHandler
@@ -351,6 +352,7 @@ fun XgFormScreen(form: XgForm, onBack: () -> Unit) {
                                     showCacheHint = false
                                     // **不要**在这里清 loadError：错误回调可能先于它到达
                                     // （见 loadError 旁的注释）。清理由 onPageFinished 按 URL 判定。
+                                    edu.jxslu.schedule.data.diag.DiagWebView.onPageStarted(view, url)
                                 }
 
                                 override fun onPageFinished(view: WebView?, url: String?) {
@@ -438,6 +440,7 @@ fun XgFormScreen(form: XgForm, onBack: () -> Unit) {
                                     if (request?.isForMainFrame != true) return
                                     val desc = error?.description?.toString().orEmpty()
                                     Log.w(TAG, "onReceivedError ${error?.errorCode} $desc ${request.url}")
+                                    edu.jxslu.schedule.data.diag.DiagWebView.onPageError(request.url.toString(), error?.errorCode ?: -1, desc)
                                     loadErrorUrl = request.url.toString()
                                     loadError = "打不开学工页面：${desc.ifBlank { "网络错误" }}"
                                     statusNote = loadError!!
@@ -452,6 +455,7 @@ fun XgFormScreen(form: XgForm, onBack: () -> Unit) {
                                     val code = errorResponse?.statusCode ?: return
                                     if (code < 400) return
                                     Log.w(TAG, "onReceivedHttpError $code ${request.url}")
+                                    edu.jxslu.schedule.data.diag.DiagWebView.onPageError(request.url.toString(), code, "")
                                     loadErrorUrl = request.url.toString()
                                     loadError = "学工返回 HTTP $code"
                                     statusNote = loadError!!
@@ -467,6 +471,12 @@ fun XgFormScreen(form: XgForm, onBack: () -> Unit) {
                                 ): Boolean = handleWebViewRendererGone(context, TAG, detail)
                             }
                             webChromeClient = object : WebChromeClient() {
+                                /** 诊断日志（DESIGN §4.55）：页面侧 XHR/fetch 钩子经 console 回传。 */
+                                override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
+                                    edu.jxslu.schedule.data.diag.DiagWebView.onConsole(consoleMessage?.message())
+                                    return super.onConsoleMessage(consoleMessage)
+                                }
+
                                 override fun onProgressChanged(view: WebView?, newProgress: Int) {
                                     progress = newProgress
                                 }

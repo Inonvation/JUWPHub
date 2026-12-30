@@ -8,6 +8,7 @@ import android.net.http.SslError
 import android.util.Log
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.ConsoleMessage
 import android.webkit.GeolocationPermissions
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.SslErrorHandler
@@ -76,6 +77,7 @@ import edu.jxslu.schedule.data.jw.ImportParseResult
 import edu.jxslu.schedule.data.jw.JwImportDiagnosis
 import edu.jxslu.schedule.data.jw.JwSchedulePage
 import edu.jxslu.schedule.data.jw.JwTeachingEval
+import edu.jxslu.schedule.data.diag.DiagWebView
 import edu.jxslu.schedule.data.jw.JwUrls
 import edu.jxslu.schedule.data.jw.JwVpnDetector
 import edu.jxslu.schedule.data.jw.JwAutoLogin
@@ -1255,6 +1257,7 @@ fun JwImportScreen(
                                         // （曾因此让 500 错误浮层被洗成「已登录教务…」）。
                                         // 标记由 onPageFinished 在「URL 相同」时一次性消费。
                                         Log.d(TAG, "onPageStarted ${view?.width}x${view?.height} ${JwTeachingEval.redactForLog(url)}")
+                                        DiagWebView.onPageStarted(view, url)
                                     }
 
                                     /** 首屏内容可见就先注入适配样式；等 onPageFinished 在图片多的页面上太晚。 */
@@ -1444,6 +1447,7 @@ fun JwImportScreen(
                                         val desc = error?.description?.toString().orEmpty()
                                         val failedUrl = request?.url?.toString()
                                         Log.d(TAG, "onReceivedError $code $desc ${JwTeachingEval.redactForLog(failedUrl)}")
+                                        DiagWebView.onPageError(failedUrl, code, desc)
                                         reportFailure(
                                             failedUrl,
                                             JwImportDiagnosis.networkFailure(
@@ -1474,6 +1478,7 @@ fun JwImportScreen(
                                         if (code < 400) return
                                         val failedUrl = request?.url?.toString()
                                         Log.d(TAG, "onReceivedHttpError $code ${JwTeachingEval.redactForLog(failedUrl)}")
+                                        DiagWebView.onPageError(failedUrl, code, "")
                                         reportFailure(
                                             failedUrl,
                                             JwImportDiagnosis.httpFailure(
@@ -1514,6 +1519,12 @@ fun JwImportScreen(
                                 ): Boolean = handleWebViewRendererGone(context, TAG, detail)
                                 }
                                 webChromeClient = object : WebChromeClient() {
+                                    /** 诊断日志（DESIGN §4.55）：页面侧 XHR/fetch 钩子经 console 回传。 */
+                                    override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
+                                        DiagWebView.onConsole(consoleMessage?.message())
+                                        return super.onConsoleMessage(consoleMessage)
+                                    }
+
                                     override fun onProgressChanged(view: WebView?, newProgress: Int) {
                                         progress = newProgress
                                         if (newProgress in 1..99 && pageState !is PageState.Error) {

@@ -241,6 +241,7 @@ internal fun AmapMapView(
                 // 不可能在 onCreate 调用栈内送达，所以挂在这里既无竞态、也不用碰 onCreate 之前
                 // 的 `map`（那时它是否可用取决于 SDK 实现，不赌）。
                 map.setOnMapLoadedListener {
+                    edu.jxslu.schedule.data.diag.DiagLog.event("map", "amap_loaded")
                     // 3D 楼块（2026-11-19 用户要求补回）：官方要求在 `onMapLoaded` 里设，早调会被
                     // 首帧渲染重置回默认。2026-11-18 为压拖动开销关过一版，用户随即报「楼没了」——
                     // 校园尺度下用户靠楼体辨认方位（「图书馆后面那排车桩」），这一层留着；
@@ -315,6 +316,11 @@ internal fun AmapMapView(
             }
         }.onFailure {
             Log.w(TAG_MAP, "高德 MapView 创建失败，回退 osmdroid 栅格", it)
+            edu.jxslu.schedule.data.diag.DiagLog.event(
+                "map",
+                "amap_create_failed",
+                mapOf("error" to it.javaClass.simpleName, "message" to (it.message ?: "")),
+            )
         }.getOrNull()
     }
     if (mapView == null) {

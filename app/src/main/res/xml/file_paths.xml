@@ -26,4 +26,9 @@
     <cache-path
         name="wenqu_cert"
         path="wenqu_cert/" />
+    <!-- diag_share/（DESIGN §4.55）：诊断日志导出 zip 的分享出口，一次性落 cacheDir，
+         只给临时授权的内容 Uri。 -->
+    <cache-path
+        name="diag_share"
+        path="diag_share/" />
 </paths>

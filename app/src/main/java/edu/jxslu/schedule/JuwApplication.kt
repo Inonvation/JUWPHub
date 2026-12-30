@@ -6,6 +6,7 @@ import android.content.ComponentCallbacks2
 import android.content.Context
 import android.os.StrictMode
 import androidx.work.Configuration
+import edu.jxslu.schedule.data.diag.DiagLog
 import edu.jxslu.schedule.data.repo.CrashReporter
 import edu.jxslu.schedule.data.net.NetworkGuard
 import edu.jxslu.schedule.data.session.AutoSyncRules
@@ -73,6 +74,10 @@ class JuwApplication : Application(), Configuration.Provider {
         }
         // 进程级 context 注入（Graph.appContext）：后台协程落盘等场景免持 Activity 引用
         Graph.contextProvider = { this }
+        // 诊断日志（DESIGN §4.55）：开关只在开启的那次运行内有效，这里把上一次的开关自动关掉。
+        // 必须在任何网络请求与 CrashReporter 装好之前完成。
+        DiagLog.install(this)
+        DiagLog.event("app", "cold_start", mapOf("version" to BuildConfig.VERSION_NAME, "debug" to BuildConfig.DEBUG))
         // VPN / 代理检测开关（DESIGN §4.52，默认开）：必须在 install 的同步首检前读到
         // 用户存量值，否则关掉检测的用户冷启动仍会被旧默认值拦一帧。这是 displayDataStore
         // 的进程首读；MainActivity 的启动快照随后读同一实例，不新增一次磁盘读。

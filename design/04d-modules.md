@@ -1846,6 +1846,9 @@ blocked 时也不武装开水胶囊的一次性令牌（`WaterAutoStart`），�
 - **保留期**：每次刷新末尾 `pruneSource(sourceId, 200)` + `pruneBefore(now - 90 天)`；校园通知是
   第三方缓存，删掉可重抓，不扩到别的表。**清缓存**（通知设置页 / App 的「清理缓存」）走
   `clearBodyCache()`：只清正文 / 附件 / 图片数，保留条目与已读状态。
+  列表页里的条目若 `publishedAt < now - 90 天`（首屏常挂着校历 / 上课时间表这类老通知），
+  **插入前就过滤掉**：它们本来就会被 `pruneBefore` 删掉，先插入会短暂多出未读、让今日页
+  角标闪一下再消失（2026-12-30 修复）。
 - **首次基线（按来源记账）**：偏好 `campus_notice_baseline_done`（全局，新装首抓）+ 
   `campus_notice_baselined_sources`（来源集合，一个来源第一次抓到时这批历史存量全部按已读写入，
   之后新出现的才未读）。新加的来源（学工处 / 研究生院 / 财务处）首次抓取同样算基线，
@@ -1886,3 +1889,28 @@ IGNORE 保留，草稿一旦进包就改不掉；等最终日志确认后再追�
 设置页「记录」只在内存保留本次运行最近 10 次请求：工具调用记时刻、工具名、成败与固定短原因（未授权、参数错误、读取失败、结果过大、已关闭），initialize 与 tools/list 各记一条成功，认证失败记一条令牌无效；不存参数、返回内容或调用方标识。停服务（含通知栏停止与系统回收）、重置令牌、退出登录时清空。退出教务账号时 MCP 的撤销回调失败不阻断 cookie 与凭证清理。
 
 各工具只构造约定的业务字段，CampusPrivacy 对展示文本再检查已知身份信息与常见敏感格式，命中后整格替换。没有按关键词选择课程的逻辑。成绩和学业权限默认关闭。本机监听和文本拦截无法阻止已获授权的客户端转发明细，授权页需在用户开启前明确说明。
+
+### 4.55 诊断日志（2026-12-30；UI 入口在「关于与更新」）
+
+目的：用户遇到问题时可一键导出本机日志发给开发者。入口在「设置 → 关于与更新 → 诊断」分区，不在「权限与存储」另开出口。
+
+开关「记录诊断日志」默认关，**只在开启的那一次运行内有效**：开启时把 `enabled=true` 写入 SharedPreferences（`diag_log`），下次进程启动 `DiagLog.install` 读到就自动关闭并写一条 `diag_auto_disabled` 事件。日志文件本身保留，等用户导出或清除。关闭后停止写入，不删已有日志。
+
+记录类别（一行一条 JSON Lines：`{t, cat, ev, …}`）：
+- `http`：`DiagLogInterceptor` 挂在 `AppHttp.base` 最前（在 VPN 闸门之前），覆盖所有走共享 OkHttp 的模块。记 method、脱敏 URL、状态码、耗时 ms、请求/响应大小、Content-Type、截断的响应体（≤2048 字符）；异常记 `failed`。`text/event-stream` 与二进制不读响应体。
+- `web`：教务导入 / 学工表单 / 盖章成绩单三个 WebView。`onPageStarted` 注入包裹 XMLHttpRequest / fetch 的脚本，结束时 `console.log('JUWPDIAG|类型|方法|URL|状态|耗时')`，`WebChromeClient.onConsoleMessage` 转成 `web` 事件；页面导航与加载失败记 `page_start` / `page_error`。
+- `ble`：`QzxyGattLink` 的连接状态、服务发现、MTU、收到的通知帧（UUID、hex、协议摘要）、写入与回包/超时/异常。
+- `map`：高德 SDK 内部瓦片与定位请求不走 OkHttp，应用层拦不到，只记 SDK 回调与回退：`host_path`（走哪条底图路径）、`amap_prepare`、`amap_loaded`、`amap_create_failed`。
+- `refresh`：触发源 `cold_start` / `foreground` / `manual_pull` / `widget` / `periodic`。
+- `app`：`cold_start`（版本、debug/release）、`diag_enabled` / `diag_disabled` / `diag_auto_disabled`、`crash`（接 `CrashReporter`，记 tag、异常类名、message、文件名）。
+
+脱敏（`DiagRedactor`）：敏感键名（password/token/sign/ticket/cookie/xh/phone/roomName 等，或 token/password/secret/signature 后缀）整段替换成 `***`，JSON 正文递归处理；文本里手机号、`20` 开头的 10–13 位学号样式数字串、MAC 地址按正则打码；URL 的 query 按键名脱敏，相对路径同样处理。单字段上限 2048 字符，超出截断。
+
+存储：`filesDir/diag/diag-yyyyMMdd-HHmmss.SSS.jsonl`，单文件 2MB 换新，最多保留 5 个（约 10MB），超出删最旧。写入走单线程有界队列（1024），满了丢最旧并计数；开关关着时 `event` 只做一次 volatile 读。日志只存本机，不联网。
+
+查看：「关于与更新 → 诊断 → 查看最近日志」在弹层里列出最近 200 行（`DiagLog.recentLines`），每行经 `DiagLogLineFormat` 转成一句可读短句（时间、类别、方法、URL、状态码、耗时；蓝牙帧给摘要），最新的在最上面。只读本机文件，开关关着也能看。
+
+导出：`DiagExporter` 把 `diag/` 日志与 `crash/` 崩溃记录打成一个 zip（附 `meta.txt`：版本、包名、机型、Android 版本、文件数）放 `cacheDir/diag_share/`，经 FileProvider（`diag_share` 路径）走系统分享。每次导出先清旧 zip。清除日志只删 `diag/` 下的文件，不动崩溃记录。
+
+「权限与存储」页的旧「导出诊断日志」（仅最近一份崩溃记录）已删除，导出统一走本入口。
+

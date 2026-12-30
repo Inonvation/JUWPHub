@@ -47,6 +47,12 @@ internal object AmapMaps {
      *   key 无效要等 `onMapLoaded`。
      */
     fun prepare(context: Context): Boolean {
+        val result = prepareInternal(context)
+        edu.jxslu.schedule.data.diag.DiagLog.event("map", "amap_prepare", mapOf("ready" to result))
+        return result
+    }
+
+    private fun prepareInternal(context: Context): Boolean {
         if (!privacyAgreed) return false
         // 构建没配 key（clone 仓库、或 keystore.properties 缺字段）就别去试了：
         // 否则要白等 10 秒超时才回退栅格，进页面就是一块空地图

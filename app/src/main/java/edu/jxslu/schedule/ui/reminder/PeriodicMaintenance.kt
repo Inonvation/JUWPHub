@@ -60,6 +60,7 @@ class MaintenanceWorker(
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
+        edu.jxslu.schedule.data.diag.DiagLog.event("refresh", "periodic")
         // 小组件：无实例绑定时是廉价空跑（内部先查 getGlanceIds）
         runCatching { TodayWidgetRefresh.refreshNow(applicationContext) }
         // 生活小组件（DESIGN §3.6 二条目改版）：电费副行是本地镜像（零网络）；

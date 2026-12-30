@@ -14,9 +14,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
@@ -35,6 +38,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
@@ -49,6 +53,9 @@ import edu.jxslu.schedule.Graph
 import edu.jxslu.schedule.R
 import edu.jxslu.schedule.SubpageActivity
 import edu.jxslu.schedule.SubpageScreen
+import edu.jxslu.schedule.data.diag.DiagExporter
+import edu.jxslu.schedule.data.diag.DiagLog
+import edu.jxslu.schedule.data.diag.DiagLogLineFormat
 import edu.jxslu.schedule.data.prefs.NoticeConsentRecord
 import edu.jxslu.schedule.data.repo.AppCacheCleaner
 import edu.jxslu.schedule.data.repo.CrashReporter
@@ -59,10 +66,13 @@ import edu.jxslu.schedule.domain.NoticeConsent
 import edu.jxslu.schedule.domain.RechargeDisclaimer
 import edu.jxslu.schedule.domain.UpdateManifest
 import edu.jxslu.schedule.startActivityOutsideApp
+import edu.jxslu.schedule.ui.common.AppAlertDialog
 import edu.jxslu.schedule.ui.common.AppConfirmDialog
 import edu.jxslu.schedule.ui.common.AppNoticeVisuals
 import edu.jxslu.schedule.ui.common.AppPermissions
 import edu.jxslu.schedule.ui.common.AppSnackbarHost
+import edu.jxslu.schedule.ui.common.AppTextButton
+import edu.jxslu.schedule.ui.common.DialogWindowFadeEffect
 import edu.jxslu.schedule.ui.common.DisclaimerDialog
 import edu.jxslu.schedule.ui.common.LicensesDialog
 import edu.jxslu.schedule.ui.common.NoticeDialog
@@ -76,7 +86,9 @@ import edu.jxslu.schedule.ui.common.pinnedStatusBars
 import edu.jxslu.schedule.ui.common.showNotice
 import edu.jxslu.schedule.ui.ebike.EbikeMapCache
 import edu.jxslu.schedule.ui.me.WidgetCapabilities
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import me.rerere.hugeicons.HugeIcons
 import me.rerere.hugeicons.stroke.Agreement01
 import me.rerere.hugeicons.stroke.Alert02
@@ -85,6 +97,8 @@ import me.rerere.hugeicons.stroke.Bug01
 import me.rerere.hugeicons.stroke.CalendarSetting01
 import me.rerere.hugeicons.stroke.Delete02
 import me.rerere.hugeicons.stroke.Energy
+import me.rerere.hugeicons.stroke.File02
+import me.rerere.hugeicons.stroke.FileDownload
 import me.rerere.hugeicons.stroke.Github
 import me.rerere.hugeicons.stroke.Image01
 import me.rerere.hugeicons.stroke.InformationCircle
@@ -160,6 +174,63 @@ fun AboutUpdateScreen(
         }
     }
 
+    // ---- 诊断日志（DESIGN §4.55）：开关只在本次运行有效，下次启动自动关闭 ----
+    var diagEnabled by remember { mutableStateOf(DiagLog.isEnabled) }
+    var diagSummary by remember { mutableStateOf(DiagLog.summary(context)) }
+    var diagCrashCount by remember { mutableStateOf(CrashReporter.listFiles(context).size) }
+    var showClearDiag by remember { mutableStateOf(false) }
+    var diagExporting by remember { mutableStateOf(false) }
+    var showDiagViewer by remember { mutableStateOf(false) }
+    var diagViewerLoading by remember { mutableStateOf(false) }
+    var diagLines by remember { mutableStateOf<List<String>>(emptyList()) }
+    fun refreshDiag() {
+        diagEnabled = DiagLog.isEnabled
+        diagSummary = DiagLog.summary(context)
+        diagCrashCount = CrashReporter.listFiles(context).size
+    }
+    fun exportDiag() {
+        if (diagExporting) return
+        diagExporting = true
+        scope.launch {
+            val file = withContext(Dispatchers.IO) {
+                runCatching { DiagExporter.export(context) }.getOrNull()
+            }
+            diagExporting = false
+            if (file == null) {
+                showNotice("暂无可导出的日志")
+                return@launch
+            }
+            runCatching {
+                val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                context.startActivityOutsideApp(
+                    Intent.createChooser(
+                        Intent(Intent.ACTION_SEND)
+                            .setType("application/zip")
+                            .putExtra(Intent.EXTRA_STREAM, uri)
+                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
+                        "诊断日志",
+                    ),
+                )
+            }.onFailure { showNotice("无法发起分享") }
+        }
+    }
+
+    fun loadDiagLines() {
+        diagViewerLoading = true
+        scope.launch {
+            // 读文件在 IO 线程；最新一条排最上面。
+            diagLines = withContext(Dispatchers.IO) {
+                DiagLog.recentLines(context, DIAG_VIEWER_LINES).map { DiagLogLineFormat.display(it) }.reversed()
+            }
+            diagViewerLoading = false
+        }
+    }
+    fun openDiagViewer() {
+        showDiagViewer = true
+        diagLines = emptyList()
+        loadDiagLines()
+    }
+
     SettingsScaffold(
         title = "关于与更新",
         onBack = onBack,
@@ -196,6 +267,54 @@ fun AboutUpdateScreen(
                         icon = HugeIcons.SystemUpdate01,
                     )
                 }
+            }
+
+            SettingsSection(
+                title = "诊断",
+                subtitle = "记录各功能请求与异常（密码、token、学号等已脱敏），只存本机；下次启动自动关闭",
+            ) {
+                SettingSwitchRow(
+                    title = "记录诊断日志",
+                    subtitle = "仅本次运行有效，下次启动自动关闭",
+                    checked = diagEnabled,
+                    onCheckedChange = { value ->
+                        DiagLog.setEnabled(context, value)
+                        refreshDiag()
+                    },
+                    icon = HugeIcons.Bug01,
+                )
+                SettingItem(
+                    title = "查看最近日志",
+                    subtitle = if (diagSummary.files == 0) "暂无日志" else "最新在最上面 · 最多 $DIAG_VIEWER_LINES 条",
+                    icon = HugeIcons.File02,
+                    enabled = diagSummary.files > 0,
+                    onClick = { openDiagViewer() },
+                )
+                SettingItem(
+                    title = "导出诊断日志",
+                    subtitle = when {
+                        diagExporting -> "正在打包…"
+                        diagSummary.files == 0 && diagCrashCount == 0 -> "暂无日志"
+                        else -> buildString {
+                            append("${diagSummary.files} 个日志文件")
+                            if (diagCrashCount > 0) append(" · $diagCrashCount 份崩溃记录")
+                        }
+                    },
+                    icon = HugeIcons.FileDownload,
+                    enabled = !diagExporting && (diagSummary.files > 0 || diagCrashCount > 0),
+                    onClick = { exportDiag() },
+                )
+                SettingItem(
+                    title = "清除日志",
+                    subtitle = if (diagSummary.files == 0) {
+                        "暂无日志"
+                    } else {
+                        "${diagSummary.files} 个文件 · ${edu.jxslu.schedule.domain.SizeText.format(diagSummary.bytes)}"
+                    },
+                    icon = HugeIcons.Delete02,
+                    enabled = diagSummary.files > 0,
+                    onClick = { showClearDiag = true },
+                )
             }
 
             SettingsSection(title = "开源") {
@@ -289,7 +408,66 @@ fun AboutUpdateScreen(
             onDismiss = { showRechargeNotice = false },
         )
     }
+    if (showClearDiag) {
+        AppConfirmDialog(
+            title = "清除日志？",
+            message = "将删除全部诊断日志（不影响崩溃记录与已导出的文件）。",
+            confirmLabel = "清除",
+            danger = true,
+            onConfirm = {
+                DiagLog.clear(context)
+                showClearDiag = false
+                refreshDiag()
+                scope.launch {
+                    snackbar.showNotice(AppNoticeVisuals("诊断日志已清除", tone = NoticeTone.Success))
+                }
+            },
+            onDismiss = { showClearDiag = false },
+        )
+    }
+    if (showDiagViewer) {
+        AppAlertDialog(
+            onDismissRequest = { showDiagViewer = false },
+            title = { Text("最近日志") },
+            text = {
+                DialogWindowFadeEffect()
+                when {
+                    diagViewerLoading -> Text(
+                        "正在读取…",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                    )
+                    diagLines.isEmpty() -> Text(
+                        "暂无日志",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                    )
+                    else -> LazyColumn(Modifier.heightIn(max = 420.dp)) {
+                        items(diagLines) { line ->
+                            Text(
+                                text = line,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontFamily = FontFamily.Monospace,
+                                modifier = Modifier.padding(vertical = 3.dp),
+                            )
+                        }
+                    }
+                }
+            },
+            dismissButton = {
+                AppTextButton(onClick = { loadDiagLines() }, enabled = !diagViewerLoading) {
+                    Text("刷新")
+                }
+            },
+            confirmButton = {
+                AppTextButton(onClick = { showDiagViewer = false }) { Text("关闭") }
+            },
+        )
+    }
 }
+
+/** 「查看最近日志」最多显示的条数：够看最近一轮请求，又不至于把整个文件读进内存。 */
+private const val DIAG_VIEWER_LINES = 200
 
 /**
  * 关于页顶部（GitHub 风格）：应用图标 + 应用名 + 版本号 + 一句身份说明。
@@ -344,7 +522,7 @@ private fun AboutHeader() {
  * 设置 → 数据与权限 → 权限与存储（DESIGN §3.12 / §3.3，2026-11-01 合并）。
  *
  * 权限与存储合并为一页：权限部分沿用「进页只读检测、点了才申请」的口径，
- * 存储部分保留缓存清理与诊断日志。通知 / 日历 / 定位 / 相册都从这里申请，
+ * 存储部分只保留缓存清理（诊断日志导出在「关于与更新」，DESIGN §4.55）。通知 / 日历 / 定位 / 相册都从这里申请，
  * 提醒页不再重复放「系统通知权限」行。
  */
 @Composable
@@ -354,11 +532,6 @@ fun PermissionsStorageScreen(
     val context = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    val showNotice: (String) -> Unit = { message ->
-        scope.launch {
-            snackbar.showNotice(AppNoticeVisuals(message, tone = NoticeTone.Warning))
-        }
-    }
 
     // ---- 权限状态（自原权限设置页合并）----
     var batteryWhitelisted by remember {
@@ -461,16 +634,12 @@ fun PermissionsStorageScreen(
         cacheBytes = AppCacheCleaner.measure(context)
     }
 
-    var crashRefresh by remember { mutableStateOf(0) }
-    val crashFiles = remember(crashRefresh) { CrashReporter.listFiles(context) }
-    val crashFileCount = crashFiles.size
     fun runClearCache() {
         if (clearingCache) return
         clearingCache = true
         scope.launch {
             val result = AppCacheCleaner.clear(context)
             cacheBytes = AppCacheCleaner.measure(context)
-            crashRefresh++
             clearingCache = false
             showClearCache = false
             scope.launch {
@@ -490,30 +659,6 @@ fun PermissionsStorageScreen(
                 )
             }
         }
-    }
-
-    var shareLatestCrash by remember { mutableStateOf(false) }
-    LaunchedEffect(shareLatestCrash) {
-        if (!shareLatestCrash) return@LaunchedEffect
-        shareLatestCrash = false
-        val files = CrashReporter.listFiles(context)
-        if (files.isEmpty()) return@LaunchedEffect
-        runCatching {
-            val uri = FileProvider.getUriForFile(
-                context,
-                "${context.packageName}.fileprovider",
-                files.first(),
-            )
-            context.startActivityOutsideApp(
-                Intent.createChooser(
-                    Intent(Intent.ACTION_SEND)
-                        .setType("text/plain")
-                        .putExtra(Intent.EXTRA_STREAM, uri)
-                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
-                    "崩溃记录",
-                ),
-            )
-        }.onFailure { showNotice("无法发起分享") }
     }
 
     SettingsScaffold(
@@ -608,7 +753,9 @@ fun PermissionsStorageScreen(
                     )
                 }
             }
-            SettingsSection(title = "存储与诊断") {
+            // 诊断日志导出已移到「关于与更新」（DESIGN §4.55）：日志与崩溃记录打成一个 zip，
+            // 这里只留缓存清理，不再各开一个出口。
+            SettingsSection(title = "存储") {
                 SettingItem(
                     title = "清理缓存",
                     subtitle = buildString {
@@ -617,14 +764,6 @@ fun PermissionsStorageScreen(
                     },
                     icon = HugeIcons.Delete02,
                     onClick = { showClearCache = true },
-                )
-                SettingItem(
-                    title = "导出诊断日志",
-                    subtitle = crashFileCount.takeIf { it > 0 }?.let { "$it 份崩溃记录" }
-                        ?: "没有崩溃记录",
-                    icon = HugeIcons.Bug01,
-                    showArrow = crashFileCount > 0,
-                    onClick = { shareLatestCrash = crashFileCount > 0 },
                 )
             }
     }

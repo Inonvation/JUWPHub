@@ -307,6 +307,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        edu.jxslu.schedule.data.diag.DiagLog.event("refresh", "foreground")
         // 更新检查在回前台时立即发起（IO 线程，不占首帧）；10 分钟内不重复请求，
         // 失败后的短退避与「稍后更新」都由 UpdateCenter 统一处理。
         Graph.updateCenter(this).onForeground()

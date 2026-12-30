@@ -77,6 +77,17 @@ object CrashReporter {
             }
             file.writeText(buffer.toString())
         }
+        // 诊断日志（DESIGN §4.55）开着时顺手记一条崩溃摘要，导出时与堆栈文件一起带走。
+        edu.jxslu.schedule.data.diag.DiagLog.event(
+            "app",
+            "crash",
+            mapOf(
+                "tag" to tag,
+                "error" to error.javaClass.name,
+                "message" to (error.message ?: ""),
+                "file" to file.name,
+            ),
+        )
         // 超出保留数就删最旧的：按 lastModified 排序并**排除刚写的这份**——
         // 不排除的话高频崩溃下 drop(5) 可能砍到最新一份
         listFiles(context)

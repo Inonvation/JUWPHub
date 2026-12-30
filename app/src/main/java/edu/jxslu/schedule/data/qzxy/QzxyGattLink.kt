@@ -11,7 +11,9 @@ import android.bluetooth.BluetoothProfile
 import android.bluetooth.BluetoothStatusCodes
 import android.content.Context
 import android.os.Build
+import edu.jxslu.schedule.data.diag.DiagLog
 import edu.jxslu.schedule.domain.QzxyFrame
+import edu.jxslu.schedule.domain.QzxyProtocol
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -117,6 +119,17 @@ class QzxyGattLink(private val context: Context) {
         get() = linkAlive && gatt != null
 
     /**
+     * 系统蓝牙当前是否开着。
+     *
+     * 开阀入口先看它：蓝牙没开时建链必然失败，继续跑完整条流程只会把
+     * 「请先打开蓝牙」淹没成一条「没连上热水器」的失败弹窗（2026-12-30 用户反馈）。
+     * 没有适配器、没给蓝牙权限都按「没开」处理——调用方只用来决定是否提前拦下。
+     */
+    val isBluetoothOn: Boolean
+        @SuppressLint("MissingPermission")
+        get() = runCatching { BluetoothAdapter.getDefaultAdapter()?.isEnabled == true }.getOrDefault(false)
+
+    /**
      * 是否已经连着**指定**设备。
      *
      * 调用方判断能否复用链路时必须用这个而不是 [isConnected]：连着另一台设备时
@@ -183,6 +196,7 @@ class QzxyGattLink(private val context: Context) {
         val device = adapter.getRemoteDevice(address)
         val callback = object : BluetoothGattCallback() {
             override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
+                DiagLog.event("ble", "state", mapOf("addr" to address, "status" to status, "state" to newState))
                 when (newState) {
                     BluetoothProfile.STATE_CONNECTED -> {
                         // 回调若比 connectGatt 返回更早，也要先认领当前 GATT，后面的服务发现才不会被旧连接守卫拦下。
@@ -211,6 +225,7 @@ class QzxyGattLink(private val context: Context) {
             }
 
             override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
+                DiagLog.event("ble", "services", mapOf("addr" to address, "status" to status, "count" to gatt.services.sumOf { it.characteristics.size }))
                 if (status != BluetoothGatt.GATT_SUCCESS) {
                     discovered.completeExceptionally(
                         IllegalStateException("服务发现失败（状态码 $status）"),
@@ -246,6 +261,7 @@ class QzxyGattLink(private val context: Context) {
             }
 
             override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
+                DiagLog.event("ble", "mtu", mapOf("mtu" to mtu, "status" to status))
                 if (status == BluetoothGatt.GATT_SUCCESS) {
                     this@QzxyGattLink.mtu = mtu
                 }
@@ -276,6 +292,7 @@ class QzxyGattLink(private val context: Context) {
                 characteristic: BluetoothGattCharacteristic,
                 value: ByteArray,
             ) {
+                logNotification(characteristic.uuid, value)
                 if (characteristic.uuid == FLOW_CONTROL_UUID) {
                     flowControl.trySend(value)
                     return
@@ -290,6 +307,7 @@ class QzxyGattLink(private val context: Context) {
             ) {
                 @Suppress("DEPRECATION")
                 val value = characteristic.value ?: return
+                logNotification(characteristic.uuid, value)
                 if (characteristic.uuid == FLOW_CONTROL_UUID) {
                     flowControl.trySend(value)
                     return
@@ -425,21 +443,51 @@ class QzxyGattLink(private val context: Context) {
             if (writeCharacteristics.isEmpty()) {
                 return@withContext Result.failure(IllegalStateException("设备没有可写特征值"))
             }
+            val startNs = System.nanoTime()
             try {
                 for (characteristic in writeCharacteristics) {
                     drainIncoming()
                     buffered = ByteArray(0)
                     writeChunked(current, characteristic, payload)
                     val response = withTimeoutOrNull(timeoutMillis.toLong()) { readUntilLineFeed() }
-                    if (response != null) return@withContext Result.success(response)
+                    if (response != null) {
+                        DiagLog.event(
+                            "ble",
+                            "write",
+                            mapOf(
+                                "hex" to QzxyFrame.bytesToHex(payload),
+                                "reply" to QzxyFrame.bytesToHex(response),
+                                "ms" to (System.nanoTime() - startNs) / 1_000_000,
+                            ),
+                        )
+                        return@withContext Result.success(response)
+                    }
                 }
                 // 每个候选都写过了，设备一声不吭。多半是链路已经废了（被别的 App 抢占、
                 // 或设备侧断开），把连接清掉，下一次操作重新建链，别继续复用死连接
+                DiagLog.event(
+                    "ble",
+                    "timeout",
+                    mapOf(
+                        "hex" to QzxyFrame.bytesToHex(payload),
+                        "ms" to (System.nanoTime() - startNs) / 1_000_000,
+                    ),
+                )
                 close()
                 Result.success(null)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
+                DiagLog.event(
+                    "ble",
+                    "error",
+                    mapOf(
+                        "hex" to QzxyFrame.bytesToHex(payload),
+                        "error" to error.javaClass.simpleName,
+                        "message" to (error.message ?: ""),
+                        "ms" to (System.nanoTime() - startNs) / 1_000_000,
+                    ),
+                )
                 Result.failure(error)
             }
         }
@@ -593,6 +641,30 @@ class QzxyGattLink(private val context: Context) {
         FLOW_CONTROL_UUID -> "流控"
         else -> null
     }
+
+    /** 诊断日志（DESIGN §4.55）：收到的通知帧记 UUID、hex 与协议摘要。 */
+    private fun logNotification(uuid: UUID, value: ByteArray) {
+        DiagLog.event(
+            "ble",
+            "notify",
+            mapOf(
+                "uuid" to uuid.toString(),
+                "hex" to QzxyFrame.bytesToHex(value),
+                "summary" to frameSummary(value),
+            ),
+        )
+    }
+
+    /** 回包帧的一句话摘要；解析不了就留空，hex 原文始终在。 */
+    private fun frameSummary(bytes: ByteArray): String =
+        runCatching { QzxyProtocol.decodeResponse(bytes)?.summary }.getOrNull()
+            ?: runCatching {
+                QzxyProtocol.parseDeviceState(bytes)?.let { state ->
+                    "设备状态 ${state.deviceState} ${QzxyProtocol.stateText(state.deviceState)}" +
+                        " 类型 ${QzxyProtocol.typeName(state.mainType)}"
+                }
+            }.getOrNull()
+            ?: ""
 
     private companion object {
         const val CONNECT_TIMEOUT_MILLIS = 15_000L

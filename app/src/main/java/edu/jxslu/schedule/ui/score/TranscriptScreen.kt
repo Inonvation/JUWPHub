@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.net.http.SslError
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.SslErrorHandler
@@ -660,6 +661,7 @@ private fun AuthorizationOverlay(
                                 url: String?,
                                 favicon: Bitmap?,
                             ) {
+                                edu.jxslu.schedule.data.diag.DiagWebView.onPageStarted(view, url)
                                 if (PtworkTranscript.isAuthorizedLanding(url)) authorizeOnce()
                             }
 
@@ -699,6 +701,7 @@ private fun AuthorizationOverlay(
                                 // 只有主框架失败才值得打扰用户：图标/CSS 这类子资源失败不影响登录
                                 if (request?.isForMainFrame == true) {
                                     problem = "登录页打不开：${error?.description?.toString().orEmpty()}"
+                                    edu.jxslu.schedule.data.diag.DiagWebView.onPageError(request.url.toString(), error?.errorCode ?: -1, error?.description?.toString().orEmpty())
                                 }
                             }
 
@@ -724,7 +727,13 @@ private fun AuthorizationOverlay(
                                 detail: RenderProcessGoneDetail?,
                             ): Boolean = handleWebViewRendererGone(context, AUTH_TAG, detail)
                         }
-                        webChromeClient = WebChromeClient()
+                        webChromeClient = object : WebChromeClient() {
+                            /** 诊断日志（DESIGN §4.55）：页面侧 XHR/fetch 钩子经 console 回传。 */
+                            override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
+                                edu.jxslu.schedule.data.diag.DiagWebView.onConsole(consoleMessage?.message())
+                                return super.onConsoleMessage(consoleMessage)
+                            }
+                        }
                         // 直接加载：登录由页面上的自动填表完成（DESIGN §4.27）。
                         // 这里不再预注入 cookie——注入在真机不被采用，等它还会让窗口白屏。
                         loadUrl(PtworkTranscript.CAS_ENTRY)

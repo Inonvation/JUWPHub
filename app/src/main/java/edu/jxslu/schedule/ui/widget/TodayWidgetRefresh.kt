@@ -53,6 +53,7 @@ internal object TodayWidgetRefresh {
     suspend fun refreshNow(context: Context) {
         // 没有任何实例绑在桌面时是纯空跑：不读库、不排闹钟（Application 每次冷启动都会调它）
         if (!runCatching { WidgetSnapshotStore.hasAnyBound(context) }.getOrDefault(false)) return
+        edu.jxslu.schedule.data.diag.DiagLog.event("refresh", "widget")
         // 调用方是 Application 冷启动协程与后台 Worker，绝不能把读库失败漏成进程崩溃
         runCatching {
             WidgetSnapshotStore.refreshAll(context)

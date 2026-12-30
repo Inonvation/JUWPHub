@@ -35,6 +35,7 @@
 | 教务课表导入 / 考试 / 成绩 / 教材 / 选课 / 教学日历 / 评教 / 实习基地 | `.agents/rules/import-jw.md` |
 | 登录 / 凭证 / 会话 / 自动填表 / 首启引导 | `.agents/rules/login-session.md` |
 | VPN / 代理前置拦截 / 启动闸门 / 拦截弹窗 | `.agents/rules/vpn-guard.md` |
+| 诊断日志（开关 · 记录范围 · 脱敏 · 导出） | `.agents/rules/diagnostics.md` |
 | 笔记 / 作业 / Markdown / 公式 / 课程备注 | `.agents/rules/notes-homework.md` |
 | 共享单车 / 使用方式 / 扫码 / 免费时长提醒 / 自动还车 | `.agents/rules/ebike.md` |
 | 附近单车地图 / 高德底图与 osmdroid 回退 / 图层 | `.agents/rules/ebike-map.md` |

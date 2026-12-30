@@ -2,6 +2,7 @@ package edu.jxslu.schedule.data.net
 
 
 import edu.jxslu.schedule.BuildConfig
+import edu.jxslu.schedule.data.diag.DiagLogInterceptor
 import okhttp3.Dispatcher
 import okhttp3.Dns
 import okhttp3.Interceptor
@@ -56,6 +57,8 @@ object AppHttp {
      */
     val base: OkHttpClient = OkHttpClient.Builder()
         .dns(Ipv4FirstDns)
+        // 诊断日志（DESIGN §4.55）：放最前，被 VPN 闸门拦下的请求也能记到；开关关着时只读一个 volatile。
+        .addInterceptor(DiagLogInterceptor())
         // VPN / 代理前置闸门（2026-12-12）：放第一个，派生 client 全部继承。
         // blocked 时抛 VpnBlockedException，调用方按普通 IO 异常处理；界面已被弹窗盖住。
         .addInterceptor(VpnGuardInterceptor())

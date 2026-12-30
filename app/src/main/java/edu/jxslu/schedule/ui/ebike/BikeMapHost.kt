@@ -150,6 +150,14 @@ internal fun BikeMapHost(
     }
     // 降级标记跟着选择走：设置里重新打开开关要能再试一次官方 SDK
     var unavailable by remember(amapChoice) { mutableStateOf(false) }
+    // 诊断日志（DESIGN §4.55）：记一次这次进地图走的是哪条底图路径。
+    androidx.compose.runtime.LaunchedEffect(sdkReady, unavailable) {
+        edu.jxslu.schedule.data.diag.DiagLog.event(
+            "map",
+            "host_path",
+            mapOf("amap" to (sdkReady && !unavailable), "sdkReady" to sdkReady, "unavailable" to unavailable),
+        )
+    }
 
     if (sdkReady && !unavailable) {
         AmapMapView(
