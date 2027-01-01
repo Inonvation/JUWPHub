@@ -28,7 +28,7 @@ val releaseStoreFile = keystoreProps.getProperty("storeFile")
 
 android {
     namespace = "edu.jxslu.schedule"
-    // compileSdk 37.1（Android 17）：Glasmio 0.1.7 的 AAR 元数据要求 minCompileSdk=37.1。
+    // compileSdk 37.1（Android 17）：Glasmio 0.1.8 的 AAR 元数据要求 minCompileSdk=37.1。
     // 用 AGP 9 的新 DSL 指定 minorApiLevel；targetSdk 先保持 36，行为变更后置。
     compileSdk {
         version = release(37) {
@@ -38,7 +38,7 @@ android {
 
     defaultConfig {
         applicationId = "edu.jxslu.schedule"
-        // Glasmio 0.1.7（仿 iOS 液态玻璃）AAR 的 minSdkVersion=31；Android 8–11 不再支持。
+        // Glasmio 0.1.8（仿 iOS 液态玻璃）AAR 的 minSdkVersion=31；Android 8–11 不再支持。
         minSdk = 31
         targetSdk = 36
         versionCode = 40
@@ -56,7 +56,7 @@ android {
     // 实测 resources.arsc 里 88% 的 string 值是外语，本项目纯中文用不上。
     androidResources {
         localeFilters += listOf("zh", "en")
-        // glasmio-icons 0.1.7 的 AAR 带整套 SF Symbols 目录（assets/glasmio/sfcompose/0..72.sfc + index/names，
+        // glasmio-icons 0.1.8 的 AAR 带整套 SF Symbols 目录（assets/glasmio/sfcompose/0..72.sfc + index/names，
         // 约 72MB）。苹果风只用脚本裁出的子集（app/src/main/assets/glasmio/sfcompose：73.sfc + index + names，
         // 约 1.0MB，见 scripts/trim-sf-symbols.ps1）：这里排除 AAR 的 0..72 切片，index.sfc / names.sfc
         // 由 app main assets 同名覆盖。升级 Glasmio 后若切片数变了，同步改这个范围并重跑脚本。
@@ -209,16 +209,16 @@ dependencies {
     // 显式声明（BOM 2026.12.00 管版本为 1.7.8）。
     implementation("androidx.compose.material:material-icons-core")
 
-    // 仿 iOS 主题：Glasmio 0.1.7。只用 ui（传递 core/glass）；icons 的 SF Symbols 目录
+    // 仿 iOS 主题：Glasmio 0.1.8。只用 ui（传递 core/glass）；icons 的 SF Symbols 目录
     // 不使用也不打包，scaffold/preference 未使用，不引入。
-    implementation("io.github.neoruaa.glasmio:glasmio-ui:0.1.7")
+    implementation("io.github.neoruaa.glasmio:glasmio-ui:0.1.8")
     implementation("io.github.kyant0:capsule:2.1.3")
 
     // 侧栏设置里第三方应用卡片的拖动排序（设置 → 侧栏）：LazyColumn 手柄即拖、边缘自动滚动、
     // 跨格用 animateItem 让位。Apache-2.0，声明见 THIRD_PARTY_NOTICES.md。
     implementation("sh.calvin.reorderable:reorderable:3.1.0")
 
-    implementation("com.squareup.retrofit2:retrofit:2.11.0")
+    implementation("com.squareup.retrofit2:retrofit:2.12.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     // 胖乖调试诊断用（BASIC 级，只打请求行不打 header，token/sign 不进日志）
     implementation("com.squareup.okhttp3:logging-interceptor:4.12.0")
@@ -241,13 +241,13 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.12.0")
 
     // 非传递：只用它的图标 AAR，不借它的依赖把 compose/core 的版本边界搅进来
-    implementation("com.github.rikkahub:hugeicons-compose:1.4") {
+    implementation("com.github.rikkahub:hugeicons-compose:1.5") {
         isTransitive = false
     }
 
     // 共享单车出码（DESIGN §3.9 / §4.18）：纯 Java 单 jar，无传递依赖；
     // 只用 core 的 QRCodeWriter，不引 zxing 的 Android 侧模块
-    implementation("com.google.zxing:core:3.5.3")
+    implementation("com.google.zxing:core:3.6.0")
 
     // 相机扫一扫（2026-09-29「车号识别联动」）：扫车身二维码识别车号。
     // journeyapps 封装了相机预览 + 连续解码 + 权限申请，自研 Camera2 方案成本不成比例；
@@ -257,13 +257,13 @@ dependencies {
     // U净 支付（DESIGN §4.37 P2）：官方支付宝 SDK，Maven Central 有正式坐标。
     // orderInfo 由 U净 服务端签发（payment/arguments），App 不经手资金；
     // 自带的 consumer proguard 规则随 AAR 生效，无需手动 keep。
-    implementation("com.alipay.sdk:alipaysdk-android:15.8.42")
+    implementation("com.alipay.sdk:alipaysdk-android:15.8.43")
 
-    // 附近单车地图（DESIGN §3.9 / §4.23）：osmdroid 6.1.18 的 POM 里没有 <dependencies>，
+    // 附近单车地图（DESIGN §3.9 / §4.23）：osmdroid 6.1.20 的 POM 里没有 <dependencies>，
     // 不会拉进任何传递依赖，也不影响 androidx.core 的版本边界（对比 HugeIcons 那边的教训）。
     // 瓦片源是自建的高德栅格地址（见 ui/ebike/OsmMapView.kt），不用它的在线默认源。
     // 2026-11-17 起它退居**回退路径**：高德 SDK 拿不到底图（key 失效 / 初始化失败）时顶上。
-    implementation("org.osmdroid:osmdroid-android:6.1.18")
+    implementation("org.osmdroid:osmdroid-android:6.1.20")
 
     // 高德地图 SDK（2026-11-17）：矢量底图，楼栋与 POI 名称比天地图新，任意缩放都清晰。
     // 只取 3dmap（地图显示 + 绘制），**不引 location / search**：定位仍走系统 LocationManager

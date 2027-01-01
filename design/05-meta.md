@@ -129,7 +129,7 @@
 | 来源 | 许可 | 用途 |
 |------|------|------|
 | [Kyant0/AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass)；采用 Maven `io.github.kyant0:backdrop:1.0.6` 的 sources jar | Apache-2.0 | **代码来源**：backdrop 的模糊 / vibrancy / AGSL 透镜与色散 / 高光 / 阴影，以及示例 `LiquidBottomTabs.kt`、`DampedDragAnimation.kt` 的移植蓝本。裁剪移植在 `app/src/main/java/com/kyant/backdrop/`，改动清单见 `third_party/kyant-backdrop/README.md`。2.0.2 要 Compose 1.13 / Kotlin 2.4，本项目不要直接升。 |
-| [NEORUAA/Glasmio](https://github.com/NEORUAA/Glasmio)；采用 Maven `io.github.neoruaa.glasmio:glasmio-ui:0.1.7` | Apache-2.0 | **仿 iOS 主题框架**：`GlasmioTheme`、玻璃材质/Backdrop、`GlasmioSwitch`、`GlasmioSegmentedControl`、`GlasmioAlertDialog`。许可与第三方声明见 `third_party/glasmio/` 与 `THIRD_PARTY_NOTICES.md`。不打包 SF Symbols / SF Pro。 |
+| [NEORUAA/Glasmio](https://github.com/NEORUAA/Glasmio)；采用 Maven `io.github.neoruaa.glasmio:glasmio-ui:0.1.8` | Apache-2.0 | **仿 iOS 主题框架**：`GlasmioTheme`、玻璃材质/Backdrop、`GlasmioSwitch`、`GlasmioSegmentedControl`、`GlasmioAlertDialog`。许可与第三方声明见 `third_party/glasmio/` 与 `THIRD_PARTY_NOTICES.md`。不打包 SF Symbols / SF Pro。 |
 | [Kyant0/Capsule](https://github.com/Kyant0/Capsule)；`io.github.kyant0:capsule:2.1.3` | Apache-2.0 | 连续圆角形状 `ContinuousRoundedRectangle`，用于 `GlasmioShapes` 与 `AppleStyle.CardShape`。许可见 `third_party/capsule/LICENSE`。 |
 | 酷安 16.6.5 `com.coolapk.market`（手机实测录屏 + APK 反查） | 闭源，仅参考观感/交互 | **直接观感基准**：iOS 26 风格五格底栏，dex 常量直接引用 Kyant 仓库。实测尺寸、颜色与交互拆解见 [apple-liquid-dock.md](apple-liquid-dock.md)。 |
 | FlClash（`chen08209/prism_ui` `navigation_dock.dart` 等）、Lsp-Root `base(3).apk` | 仅研究，未复制代码 | 早先自绘方案的历史参考，已否决；对应 `AppleLensShader` 等旧代码已删除。 |

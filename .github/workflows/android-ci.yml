@@ -43,12 +43,12 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      # AGP 9.4.1 + compileSdk 37.1：显式安装 SDK 平台与 build-tools（runner 预装版本可能不够新）
+      # AGP 9.5.3 + compileSdk 37.1：显式安装 SDK 平台与 build-tools（runner 预装版本可能不够新）
       - uses: android-actions/setup-android@v3
         with:
           packages: 'platforms;android-37.1 build-tools;37.0.0'
 
-      # 依赖与 wrapper 缓存：Public repo 免 secrets，Gradle 9.6.0 wrapper 直接可用
+      # 依赖与 wrapper 缓存：Public repo 免 secrets，Gradle 9.9.4 wrapper 直接可用
       - uses: gradle/actions/setup-gradle@v4
 
       # shell: pwsh —— 脚本是 .ps1，ubuntu-latest 自带 pwsh 7。

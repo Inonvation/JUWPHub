@@ -192,7 +192,7 @@
 
 #### 回退路径：osmdroid + 高德栅格
 
-- 依赖 `org.osmdroid:osmdroid-android:6.1.18`（Maven Central，AAR，POM 无 `<dependencies>`）。
+- 依赖 `org.osmdroid:osmdroid-android:6.1.20`（Maven Central，AAR，POM 无 `<dependencies>`）。
   加入后**第一次构建需要联网 resolve 一次**，之后 `--offline` 照常用。
 - 瓦片源用 `OnlineTileSourceBase` 自定义：512 像素档声明（源名 `AmapRoadHD9`），四个域名
   `wprd0[1-4].is.autonavi.com` 轮询，路径

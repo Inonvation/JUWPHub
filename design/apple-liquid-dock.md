@@ -1,4 +1,4 @@
-﻿# 苹果风液态玻璃底栏 · 参考仓库与实现方案（2026-12-18 定稿）
+# 苹果风液态玻璃底栏 · 参考仓库与实现方案（2026-12-18 定稿）
 
 > 目的：把「像酷安 / iOS 26」这件事沉淀成可复查的资料，后续调参或升级依赖先看这里。
 > 当前生效的规格与坑位以 `.agents/rules/nav-window.md` 和代码为准；本文件记录**参考来源、拆解数据、取舍与已否决路线**。
@@ -14,7 +14,7 @@
 | 来源 | 版本 / 位置 | 许可 | 用途与备注 |
 |------|-------------|------|------------|
 | [Kyant0/AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass) | 默认分支 `kmp`；本仓库移植的是 Maven `io.github.kyant0:backdrop:1.0.6` 的 sources jar：<https://repo1.maven.org/maven2/io/github/kyant0/backdrop/1.0.6/backdrop-1.0.6-sources.jar> | Apache-2.0 | **代码来源**。`backdrop` 负责捕获、RenderEffect 链、AGSL 透镜/色散、高光/阴影；示例 `app/.../catalog/components/LiquidBottomTabs.kt`、`LiquidBottomTab.kt`、`catalog/utils/DampedDragAnimation.kt`、`InteractiveHighlight.kt`、`DragGestureInspector.kt`、`catalog/destinations/BottomTabsContent.kt`、`androidMain/.../BackdropDemoScaffold.kt` 是底栏形态与弹簧参数的蓝本。源码已裁剪移植到 `app/src/main/java/com/kyant/backdrop/`，改动清单见 `third_party/kyant-backdrop/README.md`。 |
-| Maven `io.github.kyant0:backdrop` | 1.0.6（vendored 仍在用）/ 2.0.2（新） | Apache-2.0 | 2.0.2 要求 Compose 1.13 / Kotlin 2.4；本项目现为 Compose BOM 2026.12.00（1.13.1）/ Kotlin 2.5.0（见 `AGENTS.md`「工程实况」），但未评估升级 2.0.2，**不要直接升**；新的仿 iOS 主题走 Glasmio 0.1.7。上游示例里的 `io.github.kyant0:shapes`（`Capsule`）也没引，统一用 Compose `RoundedCornerShape(percent = 50)`。 |
+| Maven `io.github.kyant0:backdrop` | 1.0.6（vendored 仍在用）/ 2.0.2（新） | Apache-2.0 | 2.0.2 要求 Compose 1.13 / Kotlin 2.4；本项目现为 Compose BOM 2026.12.00（1.13.1）/ Kotlin 2.5.0（见 `AGENTS.md`「工程实况」），但未评估升级 2.0.2，**不要直接升**；新的仿 iOS 主题走 Glasmio 0.1.8。上游示例里的 `io.github.kyant0:shapes`（`Capsule`）也没引，统一用 Compose `RoundedCornerShape(percent = 50)`。 |
 | 酷安 16.6.5 `com.coolapk.market`（真机，versionCode 2610162，targetSdk 34） | 本地分析副本 `.tmp/coolapk-base.apk`（未入库）；录屏 `.tmp/coolapk-cap.mp4` | 商业闭源，仅研究交互/视觉，不复制代码 | **观感基准**。dex 字符串显示 `com.coolapk.market.widget.compose.liquid.LiquidBottomNavigationBar` 等类，并在常量里直接写了 `https://github.com/Kyant0/AndroidLiquidGlass`——它是把上游 `backdrop` + catalog 底栏改造成 5 格（首页/数码/中心加号/发现/我的）的官方风格实现。 |
 | [concord-net/FlClash](https://github.com/concord-net/FlClash)（子模块 `chen08209/prism_ui` 的 `lib/navigation_dock.dart`、`liquid_glass.dart`、`shaders/liquid_glass.frag`） | 2026-12-18 之前拆过，commit `56c7cded544e94a50071433107fa3757db9b00b3` | 仅参考视觉/交互，**未复制代码**（许可以仓库为准） | 历史参考：62dp 窄胶囊 + 托片 + Flutter AGSL 透镜。它做的是紧凑形态，不是酷安的三格宽形态；本项目已放弃照它自绘。 |
 | `base(3).apk` = Lsp-Root 1.1.0 `com.kernelelevate.app.debug` | 本地 `~/Downloads/base(3).apk`，反编译在 `.tmp/ref-apk` | 仅研究，未复制 | 历史参考：miuix Backdrop + Lens/Vibrancy/InnerShadow/CombinedBackdrop 的 Android 实现与 DampedDragAnimation 口径；用来确认 Kyant 这套思路在 Android 可行。 |

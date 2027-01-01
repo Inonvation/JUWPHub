@@ -15,7 +15,7 @@ description: Use this skill when the user wants to find or search HugeIcons by k
 
 ## 图标来源
 
-本项目依赖 `com.github.rikkahub:hugeicons-compose:1.4`（JitPack，`isTransitive = false`）。
+本项目依赖 `com.github.rikkahub:hugeicons-compose:1.5`（JitPack，`isTransitive = false`）。
 JAR 在 Gradle 缓存中，**不要在源码工程里找**。
 
 ## 检索步骤

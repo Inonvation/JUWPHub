@@ -99,17 +99,17 @@ Get-ChildItem -Recurse -Include *.md,*.kt | Select-String -Pattern '<旧说法>'
 
 | 项 | 现值 |
 |----|------|
-| Gradle Wrapper | **9.6.0**；跑 Gradle 必须 JDK 21（本机 JBR 路径与 `JAVA_HOME` 坑见「常用命令」） |
-| AGP | **9.4.1**（内置 Kotlin + 新 DSL；`android.builtInKotlin=true` / `android.newDsl=true`） |
+| Gradle Wrapper | **9.9.4**；跑 Gradle 必须 JDK 21（本机 JBR 路径与 `JAVA_HOME` 坑见「常用命令」） |
+| AGP | **9.5.3**（内置 Kotlin + 新 DSL；`android.builtInKotlin=true` / `android.newDsl=true`） |
 | Kotlin | **2.5.0**（compose / serialization 同版本；KSP `2.3.16`） |
-| SDK 档位 | minSdk **31** / compileSdk **37.1** / targetSdk **36**（Android 12+）。compileSdk 37.1 是 Glasmio 0.1.7 AAR 的 `minCompileSdk` 下限；本机需装 `platforms/android-37.1`。Android 12/12L 上 Glasmio 强制关闭 Liquid Glass、强制降低透明度并首次启动弹一次兼容提示 |
+| SDK 档位 | minSdk **31** / compileSdk **37.1** / targetSdk **36**（Android 12+）。compileSdk 37.1 是 Glasmio 0.1.8 AAR 的 `minCompileSdk` 下限；本机需装 `platforms/android-37.1`。Android 12/12L 上 Glasmio 强制关闭 Liquid Glass、强制降低透明度并首次启动弹一次兼容提示 |
 | AndroidX core | **1.20.0**（compileSdk 37.1 后可升，旧的 1.18 上限已解除） |
 | Room | **2.8.5**（KSP 2.3.16 / Kotlin 2.5；DB v24） |
-| 仿 iOS 主题 | Glasmio 0.1.7（`glasmio-ui`，Apache-2.0）+ capsule 2.1.3；`GlasmioTheme` 接入 `JuwRoot`；苹果风功能图标用 SF Symbols 子集（171 个 HugeIcons → 145 个 SF 符号，约 1.0MB，`scripts/trim-sf-symbols.ps1` 裁剪；不打包 SF Pro 字体）；许可见 `THIRD_PARTY_NOTICES.md` 与 `third_party/` |
+| 仿 iOS 主题 | Glasmio 0.1.8（`glasmio-ui`，Apache-2.0）+ capsule 2.1.3；`GlasmioTheme` 接入 `JuwRoot`；苹果风功能图标用 SF Symbols 子集（171 个 HugeIcons → 145 个 SF 符号，约 1.0MB，`scripts/trim-sf-symbols.ps1` 裁剪；不打包 SF Pro 字体）；许可见 `THIRD_PARTY_NOTICES.md` 与 `third_party/` |
 | Room DB | **v24**。表：`courses`（`kind` / `remark` / `timetableId`）· `time_slots` · `semester_config` · `timetables`（`term` 记数据学期）· `scores` · `scholar_groups` / `scholar_courses` · `ykt_turnovers`（`fromAccount` / `accType`）· `notes` · `homework` · `power_readings`（`roomName` 显示房号 / `roomId` 平台数字 id）· `textbooks` · `ride_records` · `course_selections` · `inbox_messages` · `date_overrides` · `curriculum_courses` · `kqcx_orders`（主键是业务键）· `announcement_notices` / `announcement_releases` / `announcement_meta`（只增不删）· `campus_notices`（主键 `<来源>|<文章>`，含附件/图片数列）。逐表版本与口径见各 `design/` §4.x 与 `.agents/rules/README.md`。迁移逐级 `ALTER TABLE` / `CREATE TABLE`，**禁止**改 destructive；实体 `@Index` 必须与迁移 `CREATE INDEX` 对齐；**实体带 Kotlin 默认值的列，迁移建表必须写 `DEFAULT`**（已踩：remark / roomName / 教材展示列） |
 | 作息表 | **11 小节**（每节 40 分钟，大节内 5 分钟、大节之间 20 分钟换教室），见 DESIGN §3.5 |
 | 课表网格 | 行号 = **小节号 1–11**（不是大节号）；`Course.startSection/endSection` 也是小节号 |
-| HugeIcons | `com.github.rikkahub:hugeicons-compose:1.4`（**JitPack**，**`isTransitive = false`**）。**不要**写 `me.rerere:hugeicons-compose:1.0.0`（Maven Central 不存在）；不要打开传递依赖（只用它的图标 AAR，打开会把它那一套 compose / core 版本带进来，与项目的版本边界打架） |
+| HugeIcons | `com.github.rikkahub:hugeicons-compose:1.5`（**JitPack**，**`isTransitive = false`**）。**不要**写 `me.rerere:hugeicons-compose:1.0.0`（Maven Central 不存在）；不要打开传递依赖（只用它的图标 AAR，打开会把它那一套 compose / core 版本带进来，与项目的版本边界打架） |
 | 图标用法 | 功能图标一律走 `ui/common/AppIcon.kt` 的 `AppIcon(imageVector, contentDescription, modifier, tint, size)`：默认主题画 HugeIcons（`import me.rerere.hugeicons.stroke.*` + `HugeIcons.Calendar01`，查名用本地 JAR，勿猜），苹果风按 `ImageVector.name` 查 `ui/theme/apple/AppleSymbolNames.kt` 换 SF Symbols 子集；映射源 `scripts/sf-symbols-map.tsv`，改映射要重跑 `scripts/trim-sf-symbols.ps1` 并重新生成 `AppleSymbolNames.kt` |
 | 高德地图 SDK | `com.amap.api:3dmap:10.0.600`（Maven Central，jar 里是 `lib/<abi>/*.so` 老布局，AGP 会解包）。**主底图**（2026-11-17）。两个 .so 合计 32MB：`jniLibs.useLegacyPackaging = true` + `dex.useLegacyPackaging = true` 压缩，`ndk.abiFilters` 只留 `arm64-v8a`，release ≈18MB（CI 有 20MB 护栏，2026-12-28 经用户同意从 17MB 放宽）。R8 必须 keep `com.amap.api.**`，否则 release 地图空白 |
 | Glance | `androidx.glance:glance-appwidget:1.2.0`（桌面小组件）；Compose 由 BOM 2026.12.00 统一到 1.13.1 |

@@ -53,7 +53,7 @@
 
 ## 🛠 开发
 
-环境：JDK 21 · Android SDK 37.1 · Gradle Wrapper 9.6.0（随仓库配置，minSdk 31 / targetSdk 36）。
+环境：JDK 21 · Android SDK 37.1 · Gradle Wrapper 9.9.4（随仓库配置，minSdk 31 / targetSdk 36）。
 命令行跑 Gradle 前先把 `JAVA_HOME` 指向 JDK 21（Android Studio 自带的 JBR 即可；JDK 17 能编译，但单测会报 `UnsupportedClassVersionError`）。
 
 ```bash

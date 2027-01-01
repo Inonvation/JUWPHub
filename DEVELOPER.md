@@ -541,10 +541,10 @@ GET  /berserker-search/search/personal/turnover?size&current   消费流水（�
 
 | 项 | 现值 / 坑 |
 |----|-----------|
-| Gradle / AGP / Kotlin | Wrapper 9.6.0 / AGP 9.4.1 / Kotlin 2.5.0（KSP 2.3.16）；minSdk 31 / compileSdk 37.1 / targetSdk 36，AndroidX core 1.20.0，Compose BOM 2026.12.00（Compose 1.13.1） |
+| Gradle / AGP / Kotlin | Wrapper 9.9.4 / AGP 9.5.3 / Kotlin 2.5.0（KSP 2.3.16）；minSdk 31 / compileSdk 37.1 / targetSdk 36，AndroidX core 1.20.0，Compose BOM 2026.12.00（Compose 1.13.1） |
 | Room | **2.8.5**（DB v22）；**禁 destructive migration**；实体 `@Index` 必须与迁移 `CREATE INDEX` 逐字对齐；实体带默认值的列迁移建表必须写 `DEFAULT` |
 | HugeIcons | `com.github.rikkahub:hugeicons-compose`（JitPack，**必须 `isTransitive = false`**，只用它的图标 AAR） |
-| osmdroid | 6.1.18（Maven Central，POM 无 `<dependencies>`）；**只作地图回退栅格**，主底图是高德 3dmap 10.0.600（2026-11-17 起）；加依赖后第一次构建要联网 resolve |
+| osmdroid | 6.1.20（Maven Central，POM 无 `<dependencies>`）；**只作地图回退栅格**，主底图是高德 3dmap 10.0.600（2026-11-17 起）；加依赖后第一次构建要联网 resolve |
 | WebView | MIUI 硬件合成层会丢 → 软件渲染兜底（否则「功能正常但整面白屏」）；教务页无 viewport meta → `useWideViewPort` |
 | debug/release | 两个 applicationId（`.debug` 后缀）可共存；启动 debug 包必须写全限定 Activity 名 |
 | 离线构建 | 依赖齐备后 `--offline` 秒级：`.\gradlew.bat :app:testDebugUnitTest :app:assembleDebug --offline` |

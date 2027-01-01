@@ -179,7 +179,7 @@ Description = `教师：xxx`，Location = 教室；含逗号/引号的字段按 
 
 | 项 | 值 |
 |----|-----|
-| 库 | `androidx.glance:glance-appwidget:1.2.0`（要求 compileSdk 35 / AGP 8.6+ / minSdk 23，本项目 37.1 / 9.4.1 / 31 均满足） |
+| 库 | `androidx.glance:glance-appwidget:1.2.0`（要求 compileSdk 35 / AGP 8.6+ / minSdk 23，本项目 37.1 / 9.5.3 / 31 均满足） |
 | 刷新 | 边界闹钟（`setAlarmClock` 精确闹钟，2026-09-24 起，理由见 §3.6）+ WorkManager 15 分钟周期 + 冷启动/数据变更主动刷；后台刷新 = 写状态 + `widget.update()` 双步（光写状态不重绘），首帧快照由 `provideGlance` 直接捕获进组合。15 分钟 Worker 里追加 `LifeWidgetSync.onPeriodicTick`（电费本地镜像 + 校园卡闸门取数，2026-09-27）与 `WaterWidgetSync.onPeriodicTick`（开水两卡本地镜像 + 胖乖/趣智余额闸门取数，2026-09-28） |
 | 尺寸 | **`SizeMode.Exact`**（2026-09-20）：宿主给多少 dp 就按多少算，`LocalSize` 量实测宽高后按 `WidgetScale` 分档（Compact / List / Week）；旧版是 `SizeMode.Responsive` 四档就近吸附 |
 | 条目 | **四条（按内容拆，2026-09-27 / 2026-09-28）**：4 个 `GlanceAppWidgetReceiver`——课表（`ScheduleWidgetReceiver` + `widget_info.xml`）、合并卡（`CampusCardWidgetReceiver` + `widget_campus_info.xml`）、胖乖开水（`QiekjWaterWidgetReceiver` + `widget_water_qiekj.xml`）与趣智开水（`QzxyWaterWidgetReceiver` + `widget_water_qzxy.xml`），`updatePeriodMillis="0"`；开水两卡**固定 2×2**（`resizeMode="none"`），前两条可拖。删条目会让桌面上旧实例失效，需重新添加——原 `PowerWidgetReceiver` 当天拆出来又合并回去，若桌面上加过电费条目需手动删掉 |
@@ -779,7 +779,7 @@ ui/campus/StatementScreen.kt           # 消费流水页（月汇总 + 月份跳
   **凭证状态不进 DataStore**（读 `YktCredentialStore.read() != null` 即可）。
 - 渲染：`domain/YktPayCode.kt` 出 QR + Code128 BitMatrix（纯 JVM 可测），Bitmap 着色走
   `ui/common/CodeBitmaps`（与共享单车共用，不复制）。
-- 依赖：无新增（`com.google.zxing:core:3.5.3` 已由 §4.18 引入；zxing 的
+- 依赖：无新增（`com.google.zxing:core:3.6.0` 已由 §4.18 引入；zxing 的
   `Code128Writer` 属 core 包）。
 
 #### 余额展示与消费流水（2026-09-20 追加，B1–B6；本地统计库 L1–L5）

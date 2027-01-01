@@ -7,8 +7,8 @@
 ### 4.1 工程形态
 
 - 单模块 `:app` 起步（M1 不搞多 module 仓库，降低脚手架复杂度）
-- Kotlin 2.5.0 + AGP 9.4.1 + Compose BOM 2026.12.00（Gradle 9.6.0 / JDK 21）
-- minSdk 31（Android 12+；Glasmio 0.1.7 AAR 的硬下限），compileSdk 37.1，targetSdk 36（2026-10-16 起；此前 35，为免费倒计时上灵动岛抬到 36）
+- Kotlin 2.5.0 + AGP 9.5.3 + Compose BOM 2026.12.00（Gradle 9.9.4 / JDK 21）
+- minSdk 31（Android 12+；Glasmio 0.1.8 AAR 的硬下限），compileSdk 37.1，targetSdk 36（2026-10-16 起；此前 35，为免费倒计时上灵动岛抬到 36）
 - 包名：`edu.jxslu.schedule`（已确认）；debug 构建变体加 `.debug` 后缀，与正式包可共存安装
 - 应用名：**JUWPHub**（2026-10-23 起）/ 工程名 JUWPHub；debug 变体显示「JUWPHub Debug」
 
