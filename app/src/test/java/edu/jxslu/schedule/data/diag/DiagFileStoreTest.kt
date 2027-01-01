@@ -47,6 +47,16 @@ class DiagFileStoreTest {
         assertEquals(6, store.tail(100).size)
     }
 
+    /** 同一毫秒内滚动出的多个文件必须仍按文件名排序为写入顺序（CI 上 6 次追加同毫秒，曾因此错序）。 */
+    @Test
+    fun tail_sameMillisecondRotationsStayInOrder() {
+        val dir = tempDir()
+        val store = DiagFileStore(dir, maxFileBytes = 10, maxFiles = 10, now = { 1_700_000_000_000L })
+        repeat(6) { store.append("line$it") }
+        assertEquals(6, store.files().size)
+        assertEquals(listOf("line3", "line4", "line5"), store.tail(3))
+    }
+
     @Test
     fun clear_removesAllLogFiles() {
         val dir = tempDir()

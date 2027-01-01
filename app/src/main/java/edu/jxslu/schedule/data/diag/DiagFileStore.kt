@@ -9,7 +9,9 @@ import java.util.Locale
 /**
  * 诊断日志的落盘与滚动（DESIGN §4.55）。
  *
- * 目录下按时间命名 `diag-yyyyMMdd-HHmmss.SSS.jsonl`，单文件超过 [maxFileBytes] 换新文件，
+ * 目录下按时间命名 `diag-yyyyMMdd-HHmmss.SSS~000.jsonl`（同毫秒内多次滚动用 `~` 加三位序号：
+ * `~` 排在 `.` 之后，按文件名排序仍是写入顺序，旧命名的 `diag-….jsonl` 也排在前面），
+ * 单文件超过 [maxFileBytes] 换新文件，
  * 总数超过 [maxFiles] 删最旧的。纯 JVM，单测直接指到临时目录。
  *
  * 追加失败一律吞掉：诊断日志不能反过来改变业务控制流。
@@ -18,6 +20,7 @@ class DiagFileStore(
     private val dir: File,
     private val maxFileBytes: Long = MAX_FILE_BYTES,
     private val maxFiles: Int = MAX_FILES,
+    private val now: () -> Long = System::currentTimeMillis,
 ) {
 
     /** 追加一行；写盘失败返回 false（调用方不处理）。 */
@@ -66,12 +69,12 @@ class DiagFileStore(
     private fun latestFile(): File? = files().lastOrNull()
 
     private fun newFile(): File {
-        var stamp = SimpleDateFormat("yyyyMMdd-HHmmss.SSS", Locale.ROOT).format(Date())
-        var file = File(dir, "diag-$stamp$SUFFIX")
-        var n = 1
+        val stamp = SimpleDateFormat("yyyyMMdd-HHmmss.SSS", Locale.ROOT).format(Date(now()))
+        var n = 0
+        var file = File(dir, "diag-$stamp~${String.format(Locale.ROOT, "%03d", n)}$SUFFIX")
         while (file.exists()) {
-            file = File(dir, "diag-$stamp-$n$SUFFIX")
             n++
+            file = File(dir, "diag-$stamp~${String.format(Locale.ROOT, "%03d", n)}$SUFFIX")
         }
         return file
     }

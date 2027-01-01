@@ -1906,7 +1906,7 @@ IGNORE 保留，草稿一旦进包就改不掉；等最终日志确认后再追�
 
 脱敏（`DiagRedactor`）：敏感键名（password/token/sign/ticket/cookie/xh/phone/roomName 等，或 token/password/secret/signature 后缀）整段替换成 `***`，JSON 正文递归处理；文本里手机号、`20` 开头的 10–13 位学号样式数字串、MAC 地址按正则打码；URL 的 query 按键名脱敏，相对路径同样处理。单字段上限 2048 字符，超出截断。
 
-存储：`filesDir/diag/diag-yyyyMMdd-HHmmss.SSS.jsonl`，单文件 2MB 换新，最多保留 5 个（约 10MB），超出删最旧。写入走单线程有界队列（1024），满了丢最旧并计数；开关关着时 `event` 只做一次 volatile 读。日志只存本机，不联网。
+存储：`filesDir/diag/diag-yyyyMMdd-HHmmss.SSS~000.jsonl`（同毫秒内多次滚动序号递增；`~` 排在 `.` 之后，按文件名排序即写入顺序，旧命名的 `diag-….jsonl` 排在同时间戳新文件之前），单文件 2MB 换新，最多保留 5 个（约 10MB），超出删最旧。写入走单线程有界队列（1024），满了丢最旧并计数；开关关着时 `event` 只做一次 volatile 读。日志只存本机，不联网。
 
 查看：「关于与更新 → 诊断 → 查看最近日志」在弹层里列出最近 200 行（`DiagLog.recentLines`），每行经 `DiagLogLineFormat` 转成一句可读短句（时间、类别、方法、URL、状态码、耗时；蓝牙帧给摘要），最新的在最上面。只读本机文件，开关关着也能看。
 
