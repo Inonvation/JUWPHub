@@ -2100,6 +2100,7 @@ private fun QzxyEntrySheetHost(
         onRetryOpen = { viewModel.retryOpenAfterFailure() },
         onClearFromRecovery = { viewModel.clearFromRecovery() },
         onDismissRecovery = { viewModel.dismissRecovery() },
+        onDismissBluetoothOff = { viewModel.dismissBluetoothOffDialog() },
         onDismissSettlement = { viewModel.dismissSettlement() },
         onOpenDiagnostics = onOpenDiagnostics,
         onOpenPage = onOpenPage,

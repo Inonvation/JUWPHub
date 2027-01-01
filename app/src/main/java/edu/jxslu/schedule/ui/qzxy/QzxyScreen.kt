@@ -829,6 +829,9 @@ private fun StatusCard(
             onDismiss = { viewModel.dismissRecovery() },
         )
     }
+    if (state.bluetoothOffDialog) {
+        QzxyBluetoothOffDialog(onDismiss = viewModel::dismissBluetoothOffDialog)
+    }
 }
 
 /**

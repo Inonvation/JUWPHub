@@ -1215,6 +1215,7 @@ private fun QzxyEntrySheetHost(
         onRetryOpen = { vm.retryOpenAfterFailure() },
         onClearFromRecovery = { vm.clearFromRecovery() },
         onDismissRecovery = { vm.dismissRecovery() },
+        onDismissBluetoothOff = { vm.dismissBluetoothOffDialog() },
         onDismissSettlement = { vm.dismissSettlement() },
         onOpenDiagnostics = onOpenDiagnostics,
         onOpenPage = onOpenPage,

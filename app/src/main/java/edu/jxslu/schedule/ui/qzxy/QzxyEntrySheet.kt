@@ -73,6 +73,8 @@ fun QzxyEntrySheet(
     onClearFromRecovery: () -> Unit,
     /** 关掉开阀失败弹窗（失败卡上的出口仍在）。 */
     onDismissRecovery: () -> Unit,
+    /** 关掉「请先打开蓝牙」弹窗。 */
+    onDismissBluetoothOff: () -> Unit,
     onDismissSettlement: () -> Unit,
     onOpenPage: () -> Unit,
     /** 失败详情里的「去诊断页」。参数是当前设备地址，诊断页据此选中同一台。 */
@@ -291,6 +293,9 @@ fun QzxyEntrySheet(
             },
             onDismiss = onDismissRecovery,
         )
+    }
+    if (state.bluetoothOffDialog) {
+        QzxyBluetoothOffDialog(onDismiss = onDismissBluetoothOff)
     }
 }
 /** 设备行文案：用水中报那台，否则报选中的 / 上次用过的，都没有就直说。 */

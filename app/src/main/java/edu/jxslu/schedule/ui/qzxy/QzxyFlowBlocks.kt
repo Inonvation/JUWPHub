@@ -24,6 +24,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import edu.jxslu.schedule.domain.QzxyWateringFormat
+import edu.jxslu.schedule.ui.common.AppConfirmDialog
 
 /**
  * 趣智校园流程三态（工作 / 结算 / 失败）的公共块（2026-11-13）。
@@ -218,4 +219,22 @@ internal fun QzxyFailureBlock(
             Text("详情")
         }
     }
+}
+
+/**
+ * 蓝牙没开时的提醒弹窗。
+ *
+ * 页面与今日页开水面板共用；弹窗走独立的 Dialog 窗口，叠在 ModalBottomSheet 之上，
+ * 不会被面板盖住（snackbar 会被盖住，见 QzxyUiState.bluetoothOffDialog）。
+ */
+@Composable
+internal fun QzxyBluetoothOffDialog(onDismiss: () -> Unit) {
+    AppConfirmDialog(
+        title = "请先打开蓝牙",
+        message = "开热水要连接热水器的蓝牙。打开手机蓝牙后，再点「开始用水」。",
+        confirmLabel = "知道了",
+        onConfirm = onDismiss,
+        onDismiss = onDismiss,
+        dismissLabel = "关闭",
+    )
 }

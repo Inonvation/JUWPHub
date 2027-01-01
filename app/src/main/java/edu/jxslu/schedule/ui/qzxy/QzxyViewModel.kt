@@ -165,6 +165,13 @@ data class QzxyUiState(
      * 失败卡上，再弹一层只会让用户先关窗再去点。
      */
     val recovery: QzxyRecoveryUi? = null,
+    /**
+     * 「请先打开蓝牙」弹窗。蓝牙没开时点开阀 / 重试置位，用户关掉弹窗或下次开阀时清掉。
+     *
+     * 不走一次性 snackbar：今日页的开水面板是 ModalBottomSheet，主界面的 snackbar
+     * 垫在面板下面，用户根本看不到（2027-01-01 用户反馈）。
+     */
+    val bluetoothOffDialog: Boolean = false,
     // ── 用水 ──
     /**
      * 进行中的用水（DESIGN §3.18）。非空 = 设备在放水，或上次开阀后一直没结算。
@@ -1048,6 +1055,7 @@ class QzxyViewModel(
             notice("请先扫描并选择设备", NoticeTone.Warning)
             return
         }
+        if (!requireBluetoothOn()) return
         viewModelScope.launch {
             if (!beginFlow()) return@launch
             try {
@@ -1318,6 +1326,7 @@ class QzxyViewModel(
     fun retryOpenAfterFailure() {
         val recovery = _uiState.value.recovery ?: return
         if (recovery.running) return
+        if (!requireBluetoothOn()) return
         val device = currentOrLastDevice()
         if (device == null) {
             notice("先在趣智校园页选一台热水器", NoticeTone.Warning)
@@ -1335,6 +1344,26 @@ class QzxyViewModel(
 
     /** 关掉自动修复弹窗。失败卡与它上面的出口都还在，用户随时可以手动再来。 */
     fun dismissRecovery() = _uiState.update { it.copy(recovery = null) }
+
+    /**
+     * 开阀前先看系统蓝牙。
+     *
+     * 蓝牙没开时建链必然失败，走完整条流程只会弹出「开阀没成功 / 重试」的自动修复弹窗，
+     * 让用户以为设备连不上。这里直接提醒先打开蓝牙：不进流程、不落失败卡、不弹弹窗。
+     */
+    private fun requireBluetoothOn(): Boolean {
+        if (link.isBluetoothOn) {
+            if (_uiState.value.bluetoothOffDialog) {
+                _uiState.update { it.copy(bluetoothOffDialog = false) }
+            }
+            return true
+        }
+        _uiState.update { it.copy(bluetoothOffDialog = true) }
+        return false
+    }
+
+    /** 关掉「请先打开蓝牙」弹窗。 */
+    fun dismissBluetoothOffDialog() = _uiState.update { it.copy(bluetoothOffDialog = false) }
 
     /** 弹窗兜底出口：手动清除设备记录（先收弹窗，再走原来的清除流程）。 */
     fun clearFromRecovery() {
