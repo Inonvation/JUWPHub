@@ -302,6 +302,8 @@ private fun ShortcutSheetTile(
                     .clip(RoundedCornerShape(16.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
                     .combinedClickable(
+                        // 触感由回调自己发，关掉 combinedClickable 内置的长按触感
+                        hapticFeedbackEnabled = false,
                         onClick = {
                             haptics.tap()
                             onLaunch()

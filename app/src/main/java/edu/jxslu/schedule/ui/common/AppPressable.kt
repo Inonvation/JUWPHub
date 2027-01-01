@@ -64,6 +64,9 @@ fun Modifier.appPressable(
             this.combinedClickable(
                 enabled = enabled,
                 onClickLabel = onClickLabel,
+                // 长按的触感由下面的 onLongClick 自己发；combinedClickable 默认还会
+                // 用系统 LongPress 语义再震一次，同一次长按会震两下
+                hapticFeedbackEnabled = false,
                 onLongClick = {
                     haptics.tap()
                     onLongClick()
@@ -106,6 +109,7 @@ fun Modifier.appPressable(
             enabled = enabled,
             onClickLabel = onClickLabel,
             onLongClickLabel = null,
+            hapticFeedbackEnabled = false,
             onLongClick = {
                 haptics.tap()
                 onLongClick()

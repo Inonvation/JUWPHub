@@ -199,7 +199,6 @@ fun PowerRoomPickerSheet(
                         ) {
                             items(filtered) { option ->
                                 OptionRow(option = option, onClick = {
-                                    haptics.tap()
                                     search = ""
                                     focusManager.clearFocus()
                                     viewModel.selectOption(option)

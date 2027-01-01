@@ -132,7 +132,8 @@ fun WheelPicker(
                                 Modifier.clickable(
                                     onClickLabel = values[i],
                                 ) {
-                                    haptics.tick()
+                                    // 停稳后的 tick 由上面的 isScrollInProgress 收尾统一发，
+                                    // 这里再 tick 一次就是同一次点击震两下
                                     scope.launch { state.animateScrollToItem(i) }
                                 }
                             }

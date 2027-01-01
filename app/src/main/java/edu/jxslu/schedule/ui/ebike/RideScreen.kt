@@ -860,7 +860,6 @@ fun RideScreen(
                         mode = useMode,
                         locked = riding,
                         onClick = {
-                            haptics.tap()
                             if (riding) {
                                 showNotice(
                                     scope,
@@ -1404,7 +1403,6 @@ fun RideScreen(
             onCarInput = ebikeViewModel::onCarInput,
             onPickRecent = {
                 prefs.recentIds.firstOrNull()?.let { carNum ->
-                    haptics.tap()
                     qrRequest = EbikeQr.resolveCarNum(carNum)
                     ebikeViewModel.onPickRecent(carNum)
                 }
@@ -1439,15 +1437,12 @@ fun RideScreen(
             onlyAvailable = state.onlyAvailable,
             batchFilter = state.batchFilter,
             onToggleOnlyOurCampus = {
-                haptics.tap()
                 viewModel.setOnlyOurCampus(!state.onlyOurCampus)
             },
             onToggleOnlyAvailable = {
-                haptics.tap()
                 viewModel.setOnlyAvailable(!state.onlyAvailable)
             },
             onToggleBatch = { batch ->
-                haptics.tap()
                 viewModel.setBatchEnabled(batch, batch !in state.batchFilter)
             },
             onDismiss = { showFilterSheet = false },
@@ -1459,7 +1454,6 @@ fun RideScreen(
         RideModeSheet(
             mode = useMode,
             onSelect = { mode ->
-                haptics.tap()
                 scope.launch { Graph.displayPrefs(context).setEbikeUseMode(mode) }
                 showModeSheet = false
                 showNotice(

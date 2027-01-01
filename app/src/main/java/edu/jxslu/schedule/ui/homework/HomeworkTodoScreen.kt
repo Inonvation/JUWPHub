@@ -45,7 +45,6 @@ import edu.jxslu.schedule.ui.common.ImageViewerDialog
 import edu.jxslu.schedule.ui.common.LoadingHint
 import edu.jxslu.schedule.ui.common.NoticeTone
 import edu.jxslu.schedule.ui.common.SectionHeader
-import edu.jxslu.schedule.ui.common.rememberAppHaptics
 import edu.jxslu.schedule.ui.common.appleEdgeOuterPadding
 import edu.jxslu.schedule.ui.common.showNotice
 import edu.jxslu.schedule.ui.reminder.ClassReminder
@@ -79,7 +78,6 @@ fun HomeworkTodoScreen(
     val courses by scheduleRepo.courses.collectAsStateWithLifecycle(initialValue = emptyList())
     val all by repo.observePending().collectAsStateWithLifecycle(initialValue = null)
     val snackbar = remember { SnackbarHostState() }
-    val haptics = rememberAppHaptics()
     val today = LocalDate.now()
     // 默认全展开：collapsed 集合记录用户手动收起的课程（与「默认展开」语义对齐）
     val collapsed = remember { mutableStateMapOf<String, Boolean>() }
@@ -139,7 +137,6 @@ fun HomeworkTodoScreen(
                             courses = courses,
                             expanded = expanded,
                             onToggle = {
-                                haptics.tap()
                                 collapsed[courseName] = expanded
                                 if (!expanded) listState.scrollToReveal(courseName, revealSpacePx, scope)
                             },

@@ -103,7 +103,6 @@ fun HomeworkLibraryScreen(
     val groupsState by repo.observeGroups().collectAsStateWithLifecycle(initialValue = null)
     val allItems by repo.observeAll().collectAsStateWithLifecycle(initialValue = null)
     val courses by scheduleRepo.courses.collectAsStateWithLifecycle(initialValue = emptyList())
-    val haptics = rememberAppHaptics()
     val expanded = remember { mutableStateMapOf<String, Boolean>() }
     val snackbar = remember { SnackbarHostState() }
     val listState = rememberLazyListState()
@@ -166,7 +165,6 @@ fun HomeworkLibraryScreen(
                         courses = courses,
                         expanded = expanded[group.courseName] == true,
                         onToggle = {
-                            haptics.tap()
                             val opening = expanded[group.courseName] != true
                             expanded[group.courseName] = opening
                             if (opening) listState.scrollToReveal(group.courseName, revealSpacePx, scope)

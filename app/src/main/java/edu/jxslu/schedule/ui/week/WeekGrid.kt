@@ -47,7 +47,6 @@ import edu.jxslu.schedule.ui.common.GhostCourseCard
 import edu.jxslu.schedule.ui.common.GridCellStyle
 import edu.jxslu.schedule.ui.common.GridCourseCard
 import edu.jxslu.schedule.ui.common.SingleSectionCard
-import edu.jxslu.schedule.ui.common.rememberAppHaptics
 import edu.jxslu.schedule.domain.SHORT_DAY_FORMAT
 import java.time.LocalDate
 
@@ -175,7 +174,6 @@ internal fun WeekPage(
     val onSurface = MaterialTheme.colorScheme.onSurface
     val primary = MaterialTheme.colorScheme.primary
     val outline = MaterialTheme.colorScheme.outlineVariant
-    val haptics = rememberAppHaptics()
 
     // 列号一律由 visibleDays 的下标决定，不能用 day-1：
     // 单独隐藏周六后，周日在可见序列里是第 6 列（下标 5）而不是第 7 列。
@@ -392,10 +390,8 @@ internal fun WeekPage(
                         SingleSectionCard(
                             course = display,
                             days = days,
-                            onClick = {
-                                haptics.tap()
-                                onOpenCourse(course)
-                            },
+                            // 触感由卡片组件内部统一触发，调用方不要再震一次
+                            onClick = { onOpenCourse(course) },
                             modifier = cardModifier,
                             style = cellStyle,
                         )
@@ -403,10 +399,7 @@ internal fun WeekPage(
                         GridCourseCard(
                             course = display,
                             days = days,
-                            onClick = {
-                                haptics.tap()
-                                onOpenCourse(course)
-                            },
+                            onClick = { onOpenCourse(course) },
                             modifier = cardModifier,
                             style = cellStyle,
                         )

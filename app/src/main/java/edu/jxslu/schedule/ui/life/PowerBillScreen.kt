@@ -206,11 +206,9 @@ fun PowerBillScreen(
                             state = state,
                             months = months,
                             onPrev = {
-                                haptics.tap()
                                 viewModel.prevMonth()
                             },
                             onNext = {
-                                haptics.tap()
                                 viewModel.nextMonth()
                             },
                             onPick = { showMonthPicker = true },

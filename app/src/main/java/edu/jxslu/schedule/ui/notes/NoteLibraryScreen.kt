@@ -91,7 +91,6 @@ fun NoteLibraryScreen(
     val groupsState by repo.observeGroups().collectAsStateWithLifecycle(initialValue = null)
     val allNotes by repo.observeAll().collectAsStateWithLifecycle(initialValue = null)
     val courses by scheduleRepo.courses.collectAsStateWithLifecycle(initialValue = emptyList())
-    val haptics = rememberAppHaptics()
     val scope = rememberCoroutineScope()
     val expanded = remember { mutableStateMapOf<String, Boolean>() }
     val listState = rememberLazyListState()
@@ -150,7 +149,6 @@ fun NoteLibraryScreen(
                         courses = courses,
                         expanded = expanded[group.courseName] == true,
                         onToggle = {
-                            haptics.tap()
                             val opening = expanded[group.courseName] != true
                             expanded[group.courseName] = opening
                             if (opening) listState.scrollToReveal(group.courseName, revealSpacePx, scope)
