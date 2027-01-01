@@ -147,6 +147,12 @@
   最终 `status=5 / workStatus=1 / amount=353` 才进入结算，`creating` 返回正式 `orderId/orderNo`
   且 `orderStatus=2`，`order/detail` 成功落本地快照。**别再退回 `requireData` 把空 data 当
   致命错误**（那是「未知错误 code -1」的来源），也别拿空 data 连击当会话结束。
+  - **`sync` 不能当暂停信号（2026-12-30 真机复采）**：同机型再测一次「中途暂停 + 结算」，
+    整段 27 拍 `sync` 全部落盘：预检 `status=6/workStatus=1`，出水 25 拍连续
+    `status=1/workStatus=2/amount=null`，结束拍 `status=5/workStatus=1/amount=815`。
+    暂停没产生 `data:null`，`status`/`workStatus` 也没变，响应体只有这四个字段。
+    12-16 的空 data 属偶发、复现不出来。**别用 `sync` 推断暂停**：界面要做暂停态只能靠本地
+    状态或设备侧信息；倒计时冻结/续走是纯展示改动，与结算判定无关。
 - **设备状态显示已删**（2026-10-16 用户拍板，取代 2026-10-08「常驻说明」与 2026-10-14
   「状态感知一行」）：今日页开水面板（`ui/water/WaterEntrySheet.kt`）底部只在**未选设备**时
   报「未选择设备：请先到开水页选择饮水机」；开水页设备行的副行恢复「已选中 · 点右侧可换」

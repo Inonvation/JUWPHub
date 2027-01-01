@@ -804,6 +804,9 @@ Graph.kt                     增 qiekjRepository(context) 单例
    修正后真机样本：暂停期间空 data 与 `status=1/workStatus=2` 交替，最终
    `status=5/workStatus=1/amount=353` 才进入结算，`creating` 返回正式 `orderId/orderNo` 且
    `orderStatus=2`，`order/detail` 成功落本地快照。
+   **`sync` 不能当暂停信号**（2026-12-30 真机复采）：中途暂停 + 结算的 27 拍 `sync` 全部落盘，
+   出水 25 拍连续 `status=1/workStatus=2/amount=null`，暂停没产生 `data:null`、`status` 也没变，
+   响应体只有 `status/workStatus/amount/identify` 四个字段。12-16 的空 data 属偶发，别据此做暂停态。
    **别按候选单号翻 `order/list` 找回**（2026-12-16 删除）：平台随后真正结算生成的 22 位正式
    单号与 `unlock.orderNo` / `sync.identify` 不同，`order/list` 按候选单号永远匹配不到；上一版
    的「3 轮 × 3 页 order/list + 隔 1 秒重试 creating」兜底已整块删除。正常收尾时

@@ -222,6 +222,11 @@ payType:null}`，随后真正结算的账单丢掉。现行 `noDataPollAction`�
 序列：暂停期间空 data 与 `status=1/workStatus=2` 交替，最终 `status=5/workStatus=1/amount=353`
 才进入结算，`creating` 返回正式 `orderId/orderNo` 且 `orderStatus=2`，`order/detail` 成功。
 
+**`sync` 不能当暂停信号（2026-12-30 真机复采）**：再测一次中途暂停 + 结算，27 拍 `sync`
+全部落盘，出水 25 拍连续 `status=1/workStatus=2/amount=null`，暂停没产生 `data:null`，
+`status`/`workStatus` 也没变，响应体只有 `status/workStatus/amount/identify` 四个字段。
+12-16 的空 data 属偶发，别拿 `sync` 推断暂停。
+
 **别按候选单号翻 `order/list` 找回订单（2026-12-16 删除）**：提前调用 `creating` 的四个字段
 全 null；平台真正结算后的 22 位正式单号与 `unlock.orderNo` / `sync.identify` 不同，
 `order/list` 按候选单号永远匹配不到。正常 `status==5` 后 `creating` 用 `sync.identify`（缺省
